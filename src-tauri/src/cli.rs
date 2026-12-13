@@ -148,6 +148,13 @@ impl Cli {
         self.tabs.lock().unwrap().get(tab).and_then(|t| t.transcript.clone())
     }
 
+    /// False only when the agent named a transcript that isn't on disk yet —
+    /// a session nobody has written to, which `--resume` can't bring back.
+    /// A session whose hooks never reported a path isn't held back by this.
+    pub fn has_transcript(&self, tab: &str) -> bool {
+        self.transcript(tab).is_none_or(|path| std::path::Path::new(&path).exists())
+    }
+
     /// How the latest turn ended, if it has and no `wait` has been told yet;
     /// else a receiver that gets it when it does. Each end is handed out
     /// once, so a second `wait` waits for the next turn rather than getting
@@ -386,6 +393,19 @@ mod tests {
 
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()
+    }
+
+    #[test]
+    fn a_session_has_a_transcript_once_its_file_exists() {
+        let cli = Cli::default();
+        assert!(cli.has_transcript("unknown"), "no path reported: not held back");
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("s.jsonl");
+        cli.set_transcript("t", path.to_string_lossy().into_owned());
+        assert!(!cli.has_transcript("t"), "named but not written yet");
+        std::fs::write(&path, "{}\n").unwrap();
+        assert!(cli.has_transcript("t"));
     }
 
     #[test]

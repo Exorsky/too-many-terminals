@@ -432,10 +432,13 @@ export default function App() {
   }, [dispatch]);
 
   /** Sleep a session that's off screen — auto-sleep, or Sleep from its menu:
-   *  its terminal keeps only its last screen. One that's on screen is left
-   *  alone; being shown would wake it straight back up. */
-  const sleepOffScreen = useCallback((tabId: string) => {
+   *  its terminal keeps only its last screen. Left alone: one that's on
+   *  screen (being shown would wake it straight back up), and one nobody has
+   *  written to yet — there's no transcript for `--resume` to bring back. */
+  const sleepOffScreen = useCallback(async (tabId: string) => {
     if (visibleTabIdsRef.current.has(tabId)) return;
+    if (!(await ipc.hasTranscript(tabId).catch(() => true))) return;
+    if (visibleTabIdsRef.current.has(tabId)) return; // shown while we asked
     sleepTab(tabId);
     trimScrollback(tabId);
   }, [sleepTab]);
@@ -881,7 +884,7 @@ export default function App() {
         }
         const since = idleSinceRef.current.get(tab.id);
         if (since === undefined) idleSinceRef.current.set(tab.id, now);
-        else if (now - since >= threshold) sleepOffScreen(tab.id);
+        else if (now - since >= threshold) void sleepOffScreen(tab.id);
       }
     }, SLEEP_CHECK_MS);
     return () => clearInterval(timer);
@@ -1193,7 +1196,7 @@ export default function App() {
                 }}
                 onOpenDirectory={(dir) => ipc.openDirectory(dir)}
                 onOpenInVscode={handleOpenInVscode}
-                onSleep={sleepOffScreen}
+                onSleep={(tabId) => { void sleepOffScreen(tabId); }}
                 onCreateTask={handleCreateTaskFromSession}
                 onOpenInWorkspace={(tabId, tool) => addToWorkspace(sessionContent(tabId, tool))}
                 onOpenPalette={() => setPaletteOpen(true)}

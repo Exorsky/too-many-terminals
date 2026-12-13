@@ -78,6 +78,10 @@ Guards, so nothing you're using disappears:
 
 - Only **Claude** tabs with a captured `resumeSessionId` sleep — shell tabs have no resumable
   state, and a Claude tab we couldn't resume is left alone.
+- Nor one nobody has written to yet. Its id is known from the SessionStart hook before
+  the agent writes a transcript, and `--resume` of it finds nothing ("No conversation
+  found"). Before sleeping, `sleepOffScreen` asks `has_transcript` (`Cli::has_transcript`:
+  the hook-reported transcript path exists on disk); manual **Sleep** does nothing then.
 - The tab **on screen** never sleeps, nor does one that's `working`. The per-tab idle timer
   (`idleSinceRef`) resets the moment a tab stops being eligible.
 - The pty-exit from a sleep kill is expected, so `App.tsx` tracks those ids (`sleepingRef`)

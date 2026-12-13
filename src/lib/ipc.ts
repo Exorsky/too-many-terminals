@@ -158,6 +158,12 @@ export function cliReply(requestId: string, reply: Record<string, unknown>): Pro
   return invoke('cli_reply', { requestId, reply });
 }
 
+/** False for a session its agent hasn't written a transcript for yet (no
+ *  message sent): `--resume` would find nothing, so it isn't put to sleep. */
+export function hasTranscript(tabId: string): Promise<boolean> {
+  return invoke<boolean>('has_transcript', { tabId });
+}
+
 export function onTabNamed(
   callback: (tabId: string, name: string) => void,
 ): Promise<UnlistenFn> {

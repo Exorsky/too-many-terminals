@@ -76,6 +76,7 @@ pub fn run() {
             commands::pty_spawn,
             commands::qwen_models,
             commands::cli_reply,
+            commands::has_transcript,
             commands::create_worktree,
             commands::remove_worktree,
             commands::pty_write,

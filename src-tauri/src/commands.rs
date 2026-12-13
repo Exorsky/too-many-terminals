@@ -598,6 +598,13 @@ pub fn remove_worktree(repo: String, path: String, branch: String, force: bool) 
 }
 
 /// The frontend's answer to a `tmt start`: the session it opened, or an
+/// Whether a session has anything to resume — see `Cli::has_transcript`.
+/// Asked before a session is put to sleep.
+#[tauri::command(async)]
+pub fn has_transcript(cli: State<'_, crate::cli::Cli>, tab_id: String) -> bool {
+    cli.has_transcript(&tab_id)
+}
+
 /// error. See cli.rs.
 #[tauri::command]
 pub fn cli_reply(cli: State<'_, crate::cli::Cli>, request_id: String, reply: serde_json::Value) {

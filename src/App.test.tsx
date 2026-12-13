@@ -49,6 +49,7 @@ vi.mock('@/lib/ipc', () => {
     onTabNamed: ok(noop),
     onCliStart: ok(noop),
     cliReply: ok(undefined),
+    hasTranscript: ok(true),
     onTabWrite: ok(noop),
     getSessionActivity: ok(null),
     onPtyExit: ok(noop),
@@ -595,6 +596,20 @@ describe('resuming from History', () => {
       expect(spawns).toHaveLength(2);
       expect(spawns[1][0].resumeSessionId).toBe('sess-a');
     });
+  });
+
+  it('leaves a session nobody has written to awake: there is nothing to resume', async () => {
+    vi.mocked(ipc.hasTranscript).mockResolvedValueOnce(false);
+    render(<App />);
+    await ready();
+    fireEvent.click(sessionRow('Alpha'));
+    await waitFor(() => expect(vi.mocked(ipc.spawnPty).mock.calls.filter(([o]) => o.tabId === 'tab-alpha')).toHaveLength(1));
+    fireEvent.click(sessionRow('Beta'));
+
+    await openMenu(within(sessionRow('Alpha')).getByLabelText('Actions for Alpha'));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Sleep' }));
+    await waitFor(() => expect(ipc.hasTranscript).toHaveBeenCalledWith('tab-alpha'));
+    expect(ipc.killPty).not.toHaveBeenCalledWith('tab-alpha');
   });
 
   it('offers no Sleep for the session on screen', async () => {

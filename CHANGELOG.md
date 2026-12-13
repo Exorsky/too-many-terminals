@@ -48,6 +48,8 @@ listed here; see `git log` for the full history.
 
 ### Fixed
 
+- **A session you haven't written to isn't put to sleep.** Asleep, it came
+  back as "No conversation found": there was nothing yet to resume.
 - **Windows: a slept or exited session resumes when you come back to it.**
   In a tall window it could sit on "Resume this session with…" forever: its
   new terminal was started smaller than the screen it was drawn on, and
