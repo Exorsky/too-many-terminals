@@ -1,10 +1,11 @@
 # Command palette
 
 A fuzzy switcher over every open terminal, summoned from anywhere with
-**Ctrl/Cmd+Shift+P** — or the search icon button in the sidebar header, a
+**Ctrl/Cmd+Shift+P** — or the search field in the centre of the title bar, a
 visible entry point to the same shortcut for anyone who wouldn't otherwise
 discover it. Type a fragment of a tab's name, its folder, or a status word, and
-jump straight to it — the fast path for "which terminal was that?" without
+jump straight to it. Once you type, projects match too (a folder icon,
+"project"): picking one opens its session list — the rail shows only some. The fast path for "which terminal was that?" without
 scanning collapsed folders.
 
 ## Why Ctrl+Shift+P (not Ctrl+K)

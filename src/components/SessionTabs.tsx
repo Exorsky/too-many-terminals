@@ -1,9 +1,11 @@
-import { Plus, X } from 'lucide-react';
+import { useState } from 'react';
+import { ChevronDown, Plus, X } from 'lucide-react';
 import { sessionState, STATE_DOT } from '@/lib/sessions';
 import { cn, ICON_BUTTON } from '@/lib/utils';
 import type { Tab } from '@/types';
 import IssueChip, { useIssueName } from './IssueChip';
 import AgentTag from './AgentTag';
+import SessionMenu, { type SessionActions } from './SessionMenu';
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac/i.test(navigator.userAgent);
 
@@ -18,7 +20,10 @@ export interface SessionTabsProps {
   /** Take the tab off the strip. The session keeps running in the sidebar. */
   onHide: (id: string) => void;
   onNew: () => void;
-  /** The current session's controls: split, transcript, details. */
+  /** For each tab's session menu (▾ on the current tab, right-click on any). */
+  projects: string[];
+  actions: SessionActions;
+  /** The current session's view controls: split, transcript. */
   trailing?: React.ReactNode;
   /** A tab that isn't a session (the logbook), pinned at the leading edge. */
   extra?: { label: string; icon: React.ReactNode; active: boolean; onSelect: () => void; onClose: () => void } | null;
@@ -31,7 +36,7 @@ export interface SessionTabsProps {
  *  where a new tab lands by default (Settings › Sessions can switch it to
  *  "after the current tab"). See docs/features/session-workspace.md. */
 export default function SessionTabs({
-  open, tabs, current, paneCounts, onSelect, onHide, onNew, trailing, extra = null,
+  open, tabs, current, paneCounts, onSelect, onHide, onNew, projects, actions, trailing, extra = null,
 }: SessionTabsProps) {
   return (
     <div data-session-tabs className="flex items-stretch h-9 shrink-0 border-b border-border bg-card">
@@ -75,53 +80,95 @@ export default function SessionTabs({
         {open.map((id, i) => {
           const tab = tabs.find((t) => t.id === id);
           if (!tab) return null;
-          const active = id === current && !extra?.active;
-          const panes = paneCounts[id] ?? 1;
           return (
-            <div
+            <SessionTab
               key={id}
-              role="tab"
-              aria-selected={active}
-              data-session-tab
-              title={`${tab.name}${IS_MAC && i < 9 ? `  ⌘${i + 1}` : ''}`}
-              className={cn(
-                'group relative flex items-center gap-2 shrink-0 pl-3 pr-1.5 max-w-[240px] cursor-pointer',
-                'border-r border-border text-[12px] transition-colors duration-100',
-                active ? 'bg-background text-foreground' : 'text-muted-foreground hover:text-foreground hover:bg-hover',
-              )}
-              onMouseDown={(e) => { if (e.button === 0) onSelect(id); }}
-              onAuxClick={(e) => { if (e.button === 1) onHide(id); }}
-            >
-              {active && <span className="absolute inset-x-0 top-0 h-0.5 bg-primary" />}
-              <span className={cn('w-2 h-2 shrink-0 rounded-full box-border', STATE_DOT[sessionState(tab)])} />
-              {tab.agent === 'qwen' && <AgentTag agent="qwen" />}
-              <TabName name={tab.name} />
-              {panes > 1 && (
-                <span
-                  className="shrink-0 px-1 rounded-sm border border-border-hover font-mono text-[10.5px] leading-[15px] text-muted-foreground"
-                  title={`${panes} panes`}
-                >
-                  {panes}
-                </span>
-              )}
-              <button
-                type="button"
-                aria-label={`Close tab ${tab.name}`}
-                title="Close tab — the session keeps running"
-                className={cn(
-                  ICON_BUTTON, 'w-5 h-5 shrink-0',
-                  active ? '' : 'opacity-0 group-hover:opacity-100',
-                )}
-                onMouseDown={(e) => e.stopPropagation()}
-                onClick={(e) => { e.stopPropagation(); onHide(id); }}
-              >
-                <X size={12} />
-              </button>
-            </div>
+              tab={tab}
+              index={i}
+              active={id === current && !extra?.active}
+              panes={paneCounts[id] ?? 1}
+              projects={projects}
+              actions={actions}
+              onSelect={onSelect}
+              onHide={onHide}
+            />
           );
         })}
       </div>
       {trailing && <div className="flex items-center gap-0.5 ml-auto shrink-0 pl-2 pr-2">{trailing}</div>}
+    </div>
+  );
+}
+
+/** One session's tab. Its menu is the session's — the same `SessionMenu` the
+ *  sidebar row opens — on the ▾ of the current tab and on right-click of any. */
+function SessionTab({ tab, index, active, panes, projects, actions, onSelect, onHide }: {
+  tab: Tab;
+  index: number;
+  active: boolean;
+  panes: number;
+  projects: string[];
+  actions: SessionActions;
+  onSelect: (id: string) => void;
+  onHide: (id: string) => void;
+}) {
+  const [menu, setMenu] = useState(false);
+  const id = tab.id;
+  return (
+    <div
+      role="tab"
+      aria-selected={active}
+      data-session-tab
+      title={`${tab.name}${IS_MAC && index < 9 ? `  ⌘${index + 1}` : ''}`}
+      className={cn(
+        'group relative flex items-center gap-2 shrink-0 pl-3 pr-1.5 max-w-[260px] cursor-pointer',
+        'border-r border-border text-[12px] transition-colors duration-100',
+        active ? 'bg-background text-foreground' : 'text-muted-foreground hover:text-foreground hover:bg-hover',
+      )}
+      onMouseDown={(e) => { if (e.button === 0) onSelect(id); }}
+      onAuxClick={(e) => { if (e.button === 1) onHide(id); }}
+      onContextMenu={(e) => { e.preventDefault(); setMenu(true); }}
+    >
+      {active && <span className="absolute inset-x-0 top-0 h-0.5 bg-primary" />}
+      <span className={cn('w-2 h-2 shrink-0 rounded-full box-border', STATE_DOT[sessionState(tab)])} />
+      {tab.agent === 'qwen' && <AgentTag agent="qwen" />}
+      <TabName name={tab.name} />
+      {panes > 1 && (
+        <span
+          className="shrink-0 px-1 rounded-sm border border-border-hover font-mono text-[10.5px] leading-[15px] text-muted-foreground"
+          title={`${panes} panes`}
+        >
+          {panes}
+        </span>
+      )}
+      <SessionMenu tab={tab} projects={projects} actions={actions} current={active} open={menu} onOpenChange={setMenu} align="start">
+        {active ? (
+          <button
+            type="button"
+            aria-label={`Session menu for ${tab.name}`}
+            title="Session menu — or right-click the tab"
+            className={cn(ICON_BUTTON, 'w-5 h-5 shrink-0 data-[state=open]:bg-selected')}
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            <ChevronDown size={12} />
+          </button>
+        ) : (
+          <span aria-hidden="true" tabIndex={-1} className="absolute left-2 bottom-0 w-0 h-0" />
+        )}
+      </SessionMenu>
+      <button
+        type="button"
+        aria-label={`Close tab ${tab.name}`}
+        title="Close tab — the session keeps running"
+        className={cn(
+          ICON_BUTTON, 'w-5 h-5 shrink-0',
+          active ? '' : 'opacity-0 group-hover:opacity-100',
+        )}
+        onMouseDown={(e) => e.stopPropagation()}
+        onClick={(e) => { e.stopPropagation(); onHide(id); }}
+      >
+        <X size={12} />
+      </button>
     </div>
   );
 }

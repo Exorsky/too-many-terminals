@@ -327,4 +327,6 @@ export interface AppSettings {
    *  issues, with `{key}`, `{summary}`, `{url}` filled in. A missing or empty
    *  entry pastes the ticket itself. */
   jiraPromptTemplates?: Record<string, string>;
+  /** Project directories pinned to the project rail, in the user's order. */
+  pinnedProjects?: string[];
 }

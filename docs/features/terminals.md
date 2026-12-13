@@ -7,19 +7,19 @@
 
 ## The session list
 
-Two levels: **every session**, and **one project** you've gone into.
+One shape in every scope: the [project rail](#the-project-rail) picks **all sessions**, the
+**Inbox** or **one project**, and the list beside it shows that scope's sessions.
 
 ### Grouped by when
 
-Both levels group the same way (`sessionGroup` in `src/lib/sessions.ts`):
+Every scope groups the same way (`sessionGroup` in `src/lib/sessions.ts`):
 
 - **Now** — pinned, working, or waiting on you, however old. Only shown when
   something is in it.
-- **Today** — touched today, by the calendar. Always shown, even empty ("Nothing
-  yet today"), because it answers the first question you ask the list.
+- **Today** — touched today, by the calendar. Hidden when empty: a heading over
+  "nothing" pushed the real sessions down for no information.
 - **Yesterday / This week / Earlier** — folded, one row with a count each. A day
-  opens when you click it, when you search (a match can't hide in a folded day),
-  when it holds the session you're looking at, or when the project is small
+  opens when you click it, when it holds the session you're looking at, or when the project is small
   enough (≤ 8 sessions) to read as one list.
 
 Today is explicit on purpose. The first cut had a "desk" of everything touched in
@@ -27,30 +27,24 @@ the last twelve hours; that window was invisible, so the list rearranged itself
 for no reason you could see. Nothing is moved, archived or killed to change
 group — a session comes back to Now or Today the moment it does anything.
 
-### Going into a project
+### The header
 
-At the top level the groups mix every project (a row's second line names its
-project), and below them **Projects** lists the Inbox and each project: colour
-dot, open-session count, a status dot when one of its sessions is working or
-waiting on you, and a `›`. Clicking one goes **into** it:
+A 40px header names the scope (**All sessions**, **Inbox** or the project's folder name,
+full path in its tooltip), its open-session count, a dashed **`+`** — "New session in
+<project>", ⌘N, opening the New session dialog pointed there — and, for the Inbox or a
+project, **⋯** with the [project menu](#the-project-menu). The header is the same in every
+scope on purpose: no colour band, no `‹ All`. Where you are is the rail's job.
 
-- The sidebar becomes that project — a header in its colour (`‹ All`, dot, name,
-  count, `⋯` with the project's menu), a 2px line of the same colour along the
-  top, the folder path, and the same groups for that project alone.
-- Search and New session say "in <project>"; ⌘N opens the dialog pointed there,
-  and ⌘N twice starts Claude there.
-- If a session in *another* project is waiting on you, a "1 waiting in …" line
-  under the header says so and takes you to it — the one thing going into a
-  project must not hide.
-- If none of the project's sessions is on screen, the main area shows the
-  project's page (`ProjectHome.tsx`): New Claude session / Shell / Open folder
-  and the three most recent sessions to pick up. It goes away as soon as a
-  session opens.
+In **All sessions** a row's second line names its project; inside one project it doesn't.
 
-This replaced "projects as a filter": a project row that narrowed the list in
-place, with an "Only <project>" line above it. The filter worked, but nothing
-large said it was on, and the project you'd picked sat highlighted at the bottom
-of a list you'd scrolled away from.
+If none of a project's sessions is on screen when you pick it, the main area shows the
+project's page (`ProjectHome.tsx`): New Claude session / Shell / Open folder and the three
+most recent sessions to pick up. It goes away as soon as a session opens.
+
+This replaced "going into" a project: the sidebar switched to a mode with a tinted header in
+the project's colour, a 2px stripe, `‹ All`, its own ⋯, the folder path and a filter, while
+the projects themselves sat at the bottom of the All list. Switching projects went through
+the root, and the mode read as a separate place rather than as the same list narrowed.
 
 ### Order
 
@@ -117,197 +111,45 @@ looking at. `spineClass()` gives the bar to a live status ahead of the selected 
 `primary` bar: the row you're looking at is already obvious from its background tint, whereas
 a session that needs you is exactly what the column exists to surface.
 
-## The rail: folders and navigation
+## The project rail
 
-The expanded sidebar is **two columns**: a 44px rail, then the 236px list column. Everything
-in the rail is something the list can't answer — which folder to look at, where to navigate —
-so the column beside it holds only bands that narrow the list, the list itself, and the
-[usage meter](usage-meter.md).
+`ProjectRail.tsx` — a 48px column at the window's left edge, always shown (except in focus
+mode). Top to bottom:
 
-Top of the rail, an **All** square carrying the total session count, then one **square per
-open folder** (`App.tsx` `projects: string[]`), then a dashed **`+`** that adds a folder.
-Below a hairline, the app's destinations: **Home**, **Search sessions**, **History**,
-**File explorer**, **Settings**, **Hide sidebar**.
+- **All sessions** (with the open-session count) and **Inbox** (with a live dot when an Inbox
+  session is running or waiting on you).
+- **Pinned projects**, in the order you pinned them (`settings.pinnedProjects`).
+- Below a hairline, the **live and recent** projects (`railProjects` in `src/lib/rail.ts`):
+  any project with a session running or waiting on you, or touched in the last three days —
+  live first, then newest, at most six — plus the project you're in, so where you are always
+  has a square.
+- **⋯ N** — every other project, by last use, and Add a project folder…; ⌘K finds them by
+  name too.
+- A dashed **`+`** that adds a project folder.
+- At the foot: **To-Do** (open count), **My issues** (with Jira on), **History**, **Settings**.
 
-### Why a column and not a row
+A project square is two letters (`monogram`: the first letters of its first two words,
+`flight-tracker` → FT), a dot in the project's hue in one corner and a live dot (running or
+waiting) in the other. The active square carries the 2px primary edge a selected row has.
+Its tooltip gives the full name and path.
 
-Folders used to be pills in a row that **wrapped**: 34px of chrome with three folders open,
-90px with eight, and the first session pushed further down the screen every time you opened a
-project. Vertical space beside the list was empty anyway, so the squares grow into it and the
-bands above the list stop moving. The folder area scrolls on its own once it runs out of room;
-the navigation under it never does.
+**Why recent, not "has sessions".** Sessions pile up: in one real workspace 24 of 26 projects
+had open sessions, while 3 had been touched that day and 5 in three days. A rail of every
+project with sessions would scroll; a rail of what's live or recent fits and answers "where
+is something happening".
 
-A square is 28px, which is room for exactly one thing: the folder's **initial**
-(`squareInitial`, the name's own first letter — `one/api` and `two/api` are both "A"). Identity
-is carried by the **hue**, as it is everywhere else; the count rides the top-right corner and
-the [credentials glyph](env-loading.md) the bottom-left. The name is in the tooltip and the
-accessible label.
+### The project menu
 
-Clicking a square narrows the list to that folder; clicking it again, or the **All** square,
-goes back. Four things answer "which one did I click": the selected square is drawn in the
-folder's **own hue** at full strength against the others' 30%, **every other square fades to
-35% opacity**, the selected one scrolls itself into view, and the folder's name appears in the
-lens line above the list.
-
-The fade is opacity, not a hide, and hover brings a dimmed square straight back to full — the
-rail still has to answer "which folders are open" while you're filtered into one of them, and
-reaching for a different folder should never mean aiming at something greyed out.
-
-### The name panel
-
-One letter identifies a folder right up until two folders share it. `clients/api` and
-`internal/api` are both **A** — the hue tells them apart, the letter doesn't — and the
-per-square tooltip is no help there, because it shows one name at a time, which is exactly
-what makes two of them impossible to *compare*.
-
-So hovering the folder group opens a panel of **every open folder's full name**, butted
-against the rail's right edge: `All folders`, one row per folder, `Add folder…`. It doesn't
-move or widen the rail. Rows run at the same 32px pitch as the squares, so row *i* sits
-beside square *i* and **the square works as that row's icon** — which is why the panel
-repeats neither the hue dot nor the credentials glyph: both are already six pixels to the
-left, and saying it twice on one line is noise.
-
-Rows are the same filter the squares are, so the panel is also how you pick a folder by name
-when you can't remember its letter. Hovering a row lights its square and vice versa
-(`hot` state) — the only thing that teaches the letter-to-name pairing, after which the panel
-stops being needed.
-
-**Timing.** Hover waits **300ms**; focus opens it immediately. The rail sits on the way to
-the list, so a pointer crossing it hasn't asked for anything — 300ms is the floor
-[Baymard measured](https://baymard.com/blog/dropdown-menu-flickering-issue) for hover-opened
-content, below which the flicker starts. Moving focus onto a square is already deliberate, so
-making the keyboard serve a pointer's grace period would read as broken. Closing has a
-**120ms** grace so cutting the corner between two rows doesn't dismiss it.
-
-There is no "safe triangle" and no invisible bridge: the panel is **flush** against the rail
-(`left-full`), so the pointer never crosses a gap on its way over, which is the whole of the
-diagonal problem those hacks exist to patch.
-
-Everything in the rail shares one 32px rhythm — 28px squares, 4px gaps — because the panel's
-rows have to land on them. That replaced a mismatched 6px gap inside the folder column.
-
-`FolderNames` aligns to the rail's **unscrolled** position; the folder column only scrolls
-past roughly a dozen open folders, and a `ponytail:` note in the source says to mirror its
-`scrollTop` if that ever becomes normal.
-
-### Naming a square
-
-`pillLabel()` shows just the folder name until two open folders share one, at which point
-**both** grow their nearest ancestor (`one/api`, `two/api`) and nothing else does. It feeds the
-tooltip and the accessible name; `squareInitial` strips that ancestor back off for the glyph.
-This replaced the old **Show folder paths** preference: telling two identically-named folders
-apart is correctness rather than taste — not something to leave off behind a toggle.
-
-### A folder's context menu
-
-Right-click a square for **New Claude session** / a shell per `ShellOption`, **Open
-directory**, **Import session…**, or **Remove folder** (kills its open tabs, no confirmation —
-closing tabs isn't destructive, transcripts stay on disk). These live in a context menu rather
-than permanent icons so a 44px rail isn't carrying rarely-used actions at all times.
+Right-click a square (or ⋯ in the sidebar header): **New Claude / Shell / Claude + Shell**,
+**Pin to rail** / **Unpin from rail**, **Open directory**, **Import session…**, **Remove
+project** (asks first; its sessions move to the Inbox). The Inbox's menu has only the three
+New items. `ProjectMenuItems` is the one list both places render.
 
 ## Starting a session
 
-A **New session** row sits directly above the list, in the list's own rhythm: same width, same
-26px height, a dashed border instead of a fill. It's the one control in the panel that
-*creates* rather than narrows, which is why it gets a row of its own rather than an icon in a
-corner.
-
-The row **names its destination** — "New session · api" — so clicking it is never a guess
-about where the session lands. That folder is the one selected in the rail, or the only open
-one; with several open and none selected the row says nothing and the menu asks.
-
-Opening it (`NewMenu`):
-
-- A folder is selected (or only one is open) → a flat menu of **Claude** plus each shell,
-  landing in that folder.
-- Several folders open and none selected → one submenu per folder, each with the same items.
-- Always, at the bottom: **Add folder…**, which opens the native picker
-  (`@tauri-apps/plugin-dialog`, `ipc.pickFolder`) and appends a new project; picking an
-  already-open folder is a no-op.
-
-This is **not** the per-folder "New session" row v0.21 removed. That one cost one row *per open
-folder*, forever, to offer something you use a few times a day; this is one row for the whole
-list. The rail's dashed **`+`** is a different button doing a different job — it adds a
-*folder* — and the two never compete because each sits against the thing it creates.
-
-## Pinning a session
-
-Any session can be pinned from its right-click menu (**Pin session** / **Unpin**,
-`Tab.pinned`) so it doesn't need a scroll to reach. A pinned session sorts above everything
-else and carries a small `primary` pin glyph on its row; it also gets a **pinned** chip in the
-[session ledger](attention-inbox.md), which filters the list to just those. Pin state persists
-like the rest of the workspace (see [workspace persistence](workspace-persistence.md)).
-
-## Searching sessions
-
-A **Search sessions** square sits in the rail — the same command palette Ctrl+Shift+P opens
-(see [command-palette.md](command-palette.md)). For narrowing the list while you keep looking
-at it, use the filter field above the list instead; the palette is modal and closes.
-
-## Reordering folders (drag & drop)
-
-Folder squares can be reordered by dragging (native HTML5 DnD; Tauri's own file-drop handler is
-turned off via `dragDropEnabled: false` in `tauri.conf.json` so the webview receives the drag
-events). Grab a square, drop it onto another — `App.tsx` `handleReorderProject` splices the
-`projects` array, the new order persists with the rest of the workspace, and the squares re-hue
-by their new index.
-
-Sessions are **not** draggable: the list derives its own order from status, so there is
-nothing to rearrange.
-
-### The drop indicator
-
-The valid drop target renders a `DropLine` — a glowing 2px accent bar (`bg-primary`) sitting
-in the gap the square will fall into rather than outlining it (an outline can't say *before* vs
-*after*). The rail runs down rather than across, so the line is **horizontal** and the side is
-decided by `dropSideY()`: cursor above the square's vertical midpoint → `before`, below →
-`after`. That `'before' | 'after'` flows through `onReorderProject` into the array splice —
-which is why a drop can land *after* the last square, something a plain insert-before couldn't
-reach. Each square stores its own `dropPos` and sets it only when the side changes (React bails
-out of identical-value updates), so the line never flickers.
-
-## Sidebar collapse
-
-Collapsing (`PanelLeftClose`/`PanelLeftOpen` toggle, `App.tsx` `collapsed` state) drops the
-list column and leaves a 44px rail: sessions as icon-only buttons (flat across all projects),
-under a stacked copy of the [ledger counts](attention-inbox.md#collapsed-rail). That rail is
-still its own component rather than the expanded one narrowed — it shows *sessions* where the
-expanded rail shows folders — so it carries its own Home / Search / History / Files / Add
-folder / Settings squares. The width transition rides a single shared root element
-(`transition-[width]`); swapping between two early-return roots would remount instead of
-animating.
-
-### What the collapsed rail shows
-
-**The same list, narrowed the same way.** The rail reads `visible` — the folder
-filter, the status chip and the query already applied, ordered by recency —
-not the raw `sessions` array. It used to read the raw one, which meant folding
-the sidebar away silently dropped whatever filter you had set and reshuffled
-what was left back into the order the tabs happened to be opened in. Collapsing
-narrows the sidebar; it does not hand you a different one.
-
-**Minus the sleepers.** `railWorthy()` leaves out **auto-slept** sessions and
-nothing else. At 44px a session is one status glyph — no name, no folder, no
-time — so a column of them reads as a bar chart with no labels, and a dormant
-session is the one kind guaranteed to have nothing to report: its process is
-freed and it is waiting to be resumed. Shells keep their square (no Claude
-status, but perfectly capable of running a build), and so do **exited**
-sessions: the process is gone, its scrollback isn't, and reading what a command
-printed before it died is a normal reason to click one. The session you're
-looking at is always kept, asleep or not.
-
-**Told apart by hue.** Two sessions of the same status are otherwise identical
-squares, so each carries its folder's hue as a background tint while the glyph
-goes on saying the status — the same two-channel split the
-[name panel](#the-name-panel) uses, and no new colors.
-
-**The toggle itself doesn't move.** It is the **first** square in both rails, 6px from the
-top, so collapse and expand happen under the cursor. It briefly didn't: the collapsed rail
-kept its toggle in a header at the top while the expanded rail kept it at the foot, which
-threw the button the full height of the sidebar on every click and made you go find it again.
-Which end it lives at is taste; that both ends agree is not.
-
-The "+" menu opens terminal tabs of two kinds:
+The dashed **`+`** in the sidebar header, ⌘N, or the `+` at the start of the tab strip opens
+the New session dialog, pointed at the scope the rail has selected. ⌘N twice starts Claude
+there. A session can be:
 
 - **Claude** — runs the `claude` CLI (Claude Code) in a pty.
 - **OS shells** — provided by `src-tauri/src/shell.rs` per platform:
@@ -317,6 +159,39 @@ The "+" menu opens terminal tabs of two kinds:
 
   The list is static per platform (a shell may not be installed; spawning then fails and
   the tab is marked exited).
+
+## Pinning a session
+
+Any session can be pinned from its menu (**Pin** / **Unpin**, `Tab.pinned`). A pinned session
+sorts above everything else in its group and carries a small pin glyph on its row. Pin state
+persists like the rest of the workspace (see [workspace persistence](workspace-persistence.md)).
+
+## Searching
+
+One search: the field in the centre of the title bar, or ⌘K, opens the command palette
+(see [command-palette.md](command-palette.md)). It finds sessions by name, project, folder or
+status, and — once you type — projects too. The sidebar no longer has a filter field of its
+own: two search boxes one above the other, with the same ⌘K hint, did two different things.
+
+## Sidebar collapse
+
+⌘B, or the toggle in the title bar's left corner, hides the session list. The project rail
+stays, so where you are and where you can go are still one click away.
+
+## The session menu
+
+Everything you can do to one session is one menu, `SessionMenu.tsx`: **Edit…**, **Pin**,
+**Move to project…**, **Create To-Do…**, **Open beside current**, **Open directory**,
+**Open in VS Code** and **Export session…** (Claude sessions with a transcript), **Archive**,
+**Close session**. It opens from:
+
+- the ⋯ that appears on a sidebar row's hover, or a right-click on the row;
+- the ▾ on the current session tab, or a right-click on any tab;
+- ⋯ in the session details panel's header.
+
+The actions themselves are one `SessionActions` object built in `App.tsx`. There used to be
+three hand-kept copies — the row's ⋯, a ⋯ at the tab strip's end, and an Actions list in the
+inspector — in three different orders, with Edit and Pin in only one of them.
 
 ## Editing a session (rename, Jira issue, project, pin)
 
@@ -337,23 +212,6 @@ still renames in place.
 The dialog is built on `src/components/ui/dialog.tsx` (`ModalDialog`), the shell New session
 uses too: overlay, titled header with ✕, body, footer bar and the two footer button styles.
 
-## Tab context menu
-
-Right-clicking a tab row opens an app-native menu (Radix `ContextMenu`, wrapped in
-`src/components/ui/context-menu.tsx`) with four actions:
-
-- **Edit…** — opens the same Edit session dialog as double-click.
-- **Open directory** — opens the tab's `cwd` (its project folder) in the OS file manager,
-  via `ipc.openDirectory` → the opener plugin's `openPath`. Needs the
-  `opener:allow-open-path` permission in `capabilities/default.json`.
-- **Pin session** / **Unpin** — see [Pinning a session](#pinning-a-session) above.
-- **Close** — same as the row's `X` (`pty_kill` + tab removal).
-
-The webview's own browser-style menu (Inspect/Reload) is still suppressed app-wide
-(`main.tsx`, a single `document`-level `contextmenu` listener that calls `preventDefault()`);
-Radix's trigger opens our menu on the same event. Everywhere *outside* a tab row, right-click
-does nothing — the terminal's old copy-on-select/paste-on-right-click is gone.
-
 ## Flow
 
 1. `App.tsx` `spawnTab()` creates a `Tab` (id = `crypto.randomUUID()`), dispatches `add`,
@@ -373,34 +231,28 @@ does nothing — the terminal's old copy-on-select/paste-on-right-click is gone.
 
 ## Files
 
-- `src/App.tsx`, `src/components/Sidebar.tsx` (`SidebarLens`, `FolderBar`/`FolderPill`,
-  `NewMenu`, `TabRow`/`RowMeta`, `recencyOf`/`segOf`, `useLastUsed`, `pillLabel`),
-  `src/components/SidebarFooter.tsx` (app navigation), `src/components/Terminal.tsx`,
-  `src/components/terminalCache.ts`, `src/components/ui/context-menu.tsx` (tab right-click menu),
-  `src/lib/tabs.ts`, `src/lib/utils.ts` (`folderName`, `parentPath`),
-  `src/main.tsx` (global contextmenu suppression)
-- `src-tauri/src/pty.rs`, `shell.rs`, `claude.rs`, `commands.rs`
+- `src/App.tsx` — scope, the `SessionActions` / `ProjectActions` objects, the title bar
+- `src/components/ProjectRail.tsx` — the rail, `ProjectMenuItems`
+- `src/components/SessionsSidebar.tsx` — the session list, `SessionRow`, `StatusDot`
+- `src/components/SessionMenu.tsx` — the one session menu
+- `src/lib/rail.ts` — `railProjects`, `projectRecency`, `monogram`, `groupWrites`
+- `src/lib/sessions.ts` — `recencyOf`, `sessionGroup`, `sessionState`
+- `src/components/Terminal.tsx`, `src/components/terminalCache.ts`, `src/lib/tabs.ts`,
+  `src/lib/utils.ts` (`folderName`, `parentPath`), `src/main.tsx` (global contextmenu suppression)
+- `src-tauri/src/pty.rs`, `shell.rs`, `claude.rs`, `commands.rs`; `settings.rs` (`pinned_projects`)
 
 ## Tests
 
+- `src/lib/rail.test.ts` — which projects get a square (pinned order, live and recent, the
+  cap, the current project), monograms, folding repeated writes
+- `src/App.test.tsx` — picking a project on the rail and back to All sessions, the project
+  menu's Remove, ⌘N inside a project, ⌘K finding a project, and the tab, row and inspector
+  opening the same session menu
 - `src/lib/tabs.test.ts` — tab state transitions, including `rename` and `pin`
-- `src/lib/utils.test.ts` — `parentPath` (nearest-two-ancestors, ellipsis, fewer-than-two,
-  root-level, forward-slash paths, custom level count)
-- `src/components/Sidebar.test.tsx` — session rows and the flat list's order (newest
-  first whatever each session is doing, a just-opened session above an older idle one,
-  pinned kept on top however stale, stable when nothing has a clock yet), the two-line row (folder on its own line, second line dropped when
-  it would say nothing, activity target highlighted, elapsed and last-used), the session
-  ledger and filter field (see [attention-inbox.md](attention-inbox.md)), folder pills
-  (counts, narrowing, the lens naming the selection, pressed state, per-row folder line
-  dropped once one folder deep, falling back to All when the selected folder is removed,
-  the context menu, drag-reorder), the "+" menu in all three shapes, footer and rail
-  navigation, `bucketsOf`, `pillLabel` and `matchesQuery`
-- `src/components/SessionEditDialog.test.tsx` — the Edit session dialog: linking a Jira
-  issue, moving and pinning in one save, splitting an existing key out of the name and
-  unlinking it, refusing text that isn't a key
+- `src/lib/sessions.test.ts` — order, groups and states
+- `src/components/SessionEditDialog.test.tsx` — the Edit session dialog
+- `cargo test settings::` — `pinned_projects` round-trips through settings.json
 - `cargo test shell::` / `claude::` — per-platform shell lists and claude command shape
-- `cargo test workspace::` — includes the `pinned` field round-tripping and loading as
-  unpinned from a workspace file saved before the field existed
 
 Manual PTY verification checklist: docs/development.md.
 

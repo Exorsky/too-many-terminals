@@ -13,6 +13,15 @@ listed here; see `git log` for the full history.
 
 ### Added
 
+- **Project rail.** A narrow column at the window's left edge holds All
+  sessions, the Inbox, the projects you pin, and the ones that are running,
+  waiting on you or were used in the last three days — each a two-letter
+  square with a live dot. The rest are one click away under ⋯, and ⌘K finds
+  them by name. Right-click a square to pin it, start a session there, open
+  its folder or remove it. To-Do, History and Settings sit at the rail's foot.
+- **One session menu.** The ▾ on the current tab, a right-click on any tab or
+  sidebar row, and ⋯ in the session details all open the same menu, in the
+  same order.
 - **Qwen Code sessions.** New Session has an Agent choice: Claude or Qwen.
   A Qwen session gets the same live status, "what it's doing" caption,
   desktop notifications and auto-naming as a Claude one. You pick its server
@@ -32,6 +41,22 @@ listed here; see `git log` for the full history.
   follow-up. The new session is listed
   under the one that started it, so you see who delegated what, and you answer
   its questions in the app as usual.
+
+### Changed
+
+- **Sidebar.** It is now just the session list of whatever the rail has
+  selected — the same header in every scope (name, count, + for a new session
+  there, ⋯ for the project) — instead of switching into a tinted project mode
+  with a "‹ All" button. The second search field is gone: ⌘K in the title bar
+  is the one search, and it finds projects as well as sessions.
+- **Title bar.** The centre holds the search; the session details toggle moved
+  to the right corner, matching the sidebar toggle in the left one.
+- **Tab strip.** Split and Transcript are labelled buttons; the ⋯ and the
+  details icon left the strip.
+- **Session details.** The name is edited in the panel's header, what the
+  session is reads as one line, folder and id copy with a click, tokens fit on
+  one line, and repeated writes fold into one row with a count. Its action
+  list is replaced by the session menu.
 
 ### Fixed
 

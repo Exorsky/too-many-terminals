@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import * as ipc from '@/lib/ipc';
 import { formatCompact, sessionTokens, summarize } from '@/lib/stats';
+import { groupWrites } from '@/lib/rail';
 import type { SessionStat, Tab } from '@/types';
 
 function clock(iso: string | null): string {
@@ -47,43 +48,45 @@ export default function SessionActivity({ session, onWritesSeen, Label }: {
   if (!stat) return null;
   const { cacheHitPct } = summarize([stat]);
 
+  const runs = groupWrites(stat.writes);
+  const count = stat.writes.length;
+
   return (
     <>
+      {/* Cost first: one line, the three numbers you'd compare across sessions. */}
+      <div data-session-tokens className="flex items-baseline gap-1.5 px-3 pt-3 font-mono tabular-nums text-[11.5px] text-muted-foreground">
+        <span className="text-foreground">{formatCompact(sessionTokens(stat))}</span><span>tokens</span>
+        <span className="text-faint">·</span>
+        <span className="text-foreground">{cacheHitPct === null ? '—' : `${cacheHitPct}%`}</span><span>cache</span>
+        <span className="text-faint">·</span>
+        <span className="text-foreground">{stat.turns}</span><span>turns</span>
+      </div>
+
       <Label>
         <span className="flex items-baseline">
           <span className="flex-1">Activity</span>
           <span className="font-mono tabular-nums normal-case tracking-normal font-normal">
-            {stat.writes.length === 0 ? 'read-only' : `${stat.writes.length} write${stat.writes.length === 1 ? '' : 's'}`}
+            {count === 0 ? 'read-only' : `${count} write${count === 1 ? '' : 's'}`}
           </span>
         </span>
       </Label>
       <div data-session-activity className="px-1">
-        {stat.writes.map((w, i) => (
-          <div key={i} className="grid grid-cols-[40px_12px_1fr] gap-1.5 items-start px-2 py-1 rounded-sm text-[12px] hover:bg-hover">
-            <span className="font-mono tabular-nums text-[10.5px] leading-[18px] text-muted-foreground">{clock(w.atIso)}</span>
-            <ArrowUpRight size={12} className="mt-[3px] text-dim" />
-            <span className="min-w-0 break-words font-mono text-[11px] leading-[18px] text-dim" title={w.label}>{w.label}</span>
+        {/* Repeats fold into one line with a count: six publishes in a row are
+            one thing you did. The span of times says how long it went on. */}
+        {runs.map((w, i) => (
+          <div key={i} className="grid grid-cols-[40px_1fr_auto] gap-1.5 items-baseline px-2 py-[3px] rounded-sm hover:bg-hover" title={w.label}>
+            <span className="font-mono tabular-nums text-[10.5px] text-muted-foreground">{clock(w.lastIso)}</span>
+            <span className="min-w-0 truncate font-mono text-[11px] text-dim">
+              <ArrowUpRight size={11} className="inline -mt-0.5 mr-1 text-muted-foreground" />{w.label}
+            </span>
+            <span className="font-mono tabular-nums text-[10.5px] text-muted-foreground">{w.count > 1 ? `×${w.count}` : ''}</span>
           </div>
         ))}
-        <div className="flex gap-3 px-2 py-1 font-mono tabular-nums text-[11px] text-muted-foreground">
+        <div className="flex gap-3 px-2 pt-1 font-mono tabular-nums text-[11px] text-muted-foreground">
           <span>{stat.reads} reads</span>
           <span>{stat.shell} shell</span>
           <span>{stat.edits} edits</span>
         </div>
-      </div>
-
-      <Label>Tokens</Label>
-      <div className="grid grid-cols-3 gap-1.5 px-3">
-        {[
-          [formatCompact(sessionTokens(stat)), 'total'],
-          [cacheHitPct === null ? '—' : `${cacheHitPct}%`, 'cache hit'],
-          [String(stat.turns), 'turns'],
-        ].map(([value, label]) => (
-          <div key={label} className="px-2 py-1.5 rounded-sm border border-border">
-            <div className="font-mono tabular-nums text-[13px] text-foreground">{value}</div>
-            <div className="text-[10.5px] text-muted-foreground">{label}</div>
-          </div>
-        ))}
       </div>
     </>
   );

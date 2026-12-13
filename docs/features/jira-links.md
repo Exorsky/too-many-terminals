@@ -1,7 +1,7 @@
 # Jira links
 
 Issue keys like `PROJ-4821` are links wherever they show up: session names, the
-session tab strip, the title-bar breadcrumb, terminal output and transcripts.
+session tab strip, terminal output and transcripts.
 Hovering one shows a card with the issue's title and status. The app only ever
 **reads** from Jira — one GET per issue, nothing else.
 
@@ -83,7 +83,7 @@ rather than failing to parse a login page.
 
 ## My issues
 
-With Jira on, **My issues** joins the navigation block (and the folded rail):
+With Jira on, **My issues** joins the project rail's foot:
 your open issues — `assignee = currentUser() AND resolution = Unresolved`,
 latest update first, at most 50 — grouped In progress, then To do.
 

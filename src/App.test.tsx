@@ -252,11 +252,51 @@ describe('navigation', () => {
     await ready();
 
     fireEvent.keyDown(window, { key: 'k', metaKey: true });
-    const dialog = await screen.findByRole('dialog', { name: 'Jump to a session' });
+    const dialog = await screen.findByRole('dialog', { name: 'Jump to a session or project' });
     fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'beta' } });
     fireEvent.keyDown(within(dialog).getByRole('textbox'), { key: 'Enter' });
 
     await waitFor(() => expect(painted()).toEqual(['tab-beta']));
+  });
+
+  it('⌘K finds a project too, and opens its list', async () => {
+    render(<App />);
+    await ready();
+
+    fireEvent.keyDown(window, { key: 'k', metaKey: true });
+    const dialog = await screen.findByRole('dialog', { name: 'Jump to a session or project' });
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'proj' } });
+    fireEvent.click(dialog.querySelector('[data-palette-project]')!);
+
+    await waitFor(() => expect(document.querySelector('[data-scope-header]')).toHaveTextContent('proj'));
+  });
+
+  it('a tab, its sidebar row and the inspector open the same session menu', async () => {
+    render(<App />);
+    await ready();
+    fireEvent.click(sessionRow('Alpha'));
+    const tab = await waitFor(() => {
+      const found = [...document.querySelectorAll('[data-session-tab]')].find((t) => t.textContent?.includes('Alpha'));
+      expect(found).toBeTruthy();
+      return found!;
+    });
+    const items = async () => {
+      const names = (await screen.findAllByRole('menuitem')).map((m) => m.textContent);
+      await userEvent.keyboard('{Escape}');
+      return names;
+    };
+
+    fireEvent.contextMenu(tab);
+    const fromTab = await items();
+    fireEvent.contextMenu(sessionRow('Alpha'));
+    const fromRow = await items();
+    fireEvent.click(screen.getByLabelText('Session details'));
+    await openMenu(screen.getByLabelText('Session actions'));
+    const fromInspector = await items();
+
+    expect(fromTab).toContain('Close session');
+    expect(fromRow).toEqual(fromTab);
+    expect(fromInspector).toEqual(fromTab);
   });
 
   it('⌘⇧F hides the sidebar and the inspector, leaving the terminal', async () => {
@@ -292,7 +332,7 @@ describe('My issues', () => {
     const { patchSettings, resetSettingsForTest } = await import('@/lib/settings-store');
     render(<App />);
     await ready();
-    const main = () => screen.getAllByRole('navigation', { name: 'Main' })[0];
+    const main = () => screen.getByRole('navigation', { name: 'Projects' });
     expect(within(main()).queryByRole('button', { name: /My issues/ })).toBeNull();
 
     act(() => patchSettings({ jiraEnabled: true, jiraBaseUrl: 'https://jira.example.com', jiraTokenVar: 'JIRA_API_TOKEN' }));
@@ -417,7 +457,7 @@ describe('persistence', () => {
   it('closing a project keeps its sessions, in the Inbox', async () => {
     render(<App />);
     await ready();
-    fireEvent.contextMenu(document.querySelector('[data-project-row]')!);
+    fireEvent.contextMenu(document.querySelector('[data-rail-project]')!);
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove project' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Remove project' }));
 
@@ -446,10 +486,10 @@ describe('grouped by day', () => {
     expect(sessionRow('Beta')).toBeInTheDocument();
   });
 
-  it('going into a project shows only its sessions, under its name, with a way back', async () => {
+  it('picking a project on the rail shows only its sessions, under its name, with a way back', async () => {
     render(<App />);
     await ready();
-    await userEvent.click(document.querySelector('[data-project-row]')!);
+    await userEvent.click(document.querySelector('[data-rail-project]')!);
 
     const header = document.querySelector('[data-scope-header]') as HTMLElement;
     expect(header).toHaveTextContent('proj');
@@ -460,15 +500,15 @@ describe('grouped by day', () => {
     // project rather than a terminal from elsewhere.
     expect(screen.getByRole('heading', { name: 'proj' })).toBeInTheDocument();
 
-    await userEvent.click(screen.getByLabelText('Back to all projects'));
-    expect(document.querySelector('[data-scope-header]')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /All sessions/ }));
+    expect(document.querySelector('[data-scope-header]')).toHaveTextContent('All sessions');
     expect(sessionRow('Loose thought')).toBeInTheDocument();
   });
 
   it('⌘N inside a project offers that project first', async () => {
     render(<App />);
     await ready();
-    await userEvent.click(document.querySelector('[data-project-row]')!);
+    await userEvent.click(document.querySelector('[data-rail-project]')!);
     fireEvent.keyDown(window, { key: 'n', metaKey: true });
     expect(await screen.findByRole('radio', { name: /proj/ })).toHaveAttribute('aria-checked', 'true');
   });
