@@ -6,8 +6,8 @@
 
 **Every agent. Every shell. One window.**
 
-All your Claude Code sessions in one place: see which ones are working, which are done
-and which are waiting on you.
+All your Claude Code and Qwen Code sessions in one place: see which ones are working,
+which are done and which are waiting on you.
 
 [**Download**](https://github.com/Exorsky/too-many-terminals/releases/latest) ·
 [Features](#features) ·
@@ -19,11 +19,12 @@ https://github.com/user-attachments/assets/a6bcf677-890a-474a-8cd7-1411fa9ebd1d
 
 ## Why
 
-Working with [Claude Code](https://claude.com/claude-code) usually means juggling a pile of
-terminal windows: one per project, one per session, and no easy way to tell which one is
-waiting on you. Too Many Terminals puts them all in one window. Claude sessions and your own
-shells sit side by side, each with a live status, so you know where you're needed without
-checking every tab.
+Working with [Claude Code](https://claude.com/claude-code) or
+[Qwen Code](https://github.com/QwenLM/qwen-code) usually means juggling a pile of terminal
+windows: one per project, one per session, and no easy way to tell which one is waiting on
+you. Too Many Terminals puts them all in one window. Agent sessions and your own shells sit
+side by side, each with a live status, so you know where you're needed without checking
+every tab.
 
 Built with Tauri 2, so the builds are small native binaries (about 10–25 MB) for
 Windows, macOS and Linux.
@@ -39,24 +40,37 @@ Get the latest build from [**Releases**](https://github.com/Exorsky/too-many-ter
 | macOS (Intel) | `Too.Many.Terminals_<version>_x64.dmg` |
 | Linux | `.AppImage` or `.deb` |
 
-You need [Claude Code](https://claude.com/claude-code) installed for the Claude sessions.
-Native shells work without it.
+You need [Claude Code](https://claude.com/claude-code) or
+[Qwen Code](https://github.com/QwenLM/qwen-code) installed for the agent sessions. Native
+shells work without either.
 
 ## Features
 
 ### Know who's waiting
 - **Sessions with a live status.** Each session is a row with a status dot (idle, working,
   waiting on you) and its age. The list is grouped into Now, Today, Yesterday, This week and
-  Earlier, with Inbox and Projects in the sidebar.
+  Earlier, and the project rail down the left edge picks which project you're looking at.
 - **Desktop notifications** when an unfocused session finishes or needs your input.
-- **Tabs name themselves** from your first message and show what Claude is doing right now.
+- **Tabs name themselves** from your first message and show what the agent is doing right now.
 
-### Claude and your shells, side by side
-- **A tab is a session.** Split it right or down to open a native shell next to Claude:
+### Claude, Qwen and your shells
+- **Pick the agent per session.** New Session asks Claude or Qwen. A Qwen session gets the
+  same live status, "what it's doing" caption, notifications and auto-naming, and you choose
+  its server from the ones in your `~/.qwen/settings.json` — one that isn't answering can't
+  be picked. Once a Qwen session exists, a small **C** or **Q** tags every session in the
+  list and in the command palette.
+- **A tab is a session.** Split it right or down to open a native shell next to the agent:
   PowerShell or CMD on Windows, Zsh or Bash on macOS, Bash, Zsh or Fish on Linux.
 - **Read a session like a document.** The transcript renders beside the live terminal and
-  follows along as Claude answers. It has Markdown with mermaid diagrams, a find bar and
+  follows along as the agent answers. It has Markdown with mermaid diagrams, a find bar and
   copy buttons.
+- **An own branch per session.** For a project session, tick **Own branch** and it runs in a
+  git worktree of its own on a `tmt/…` branch, so two agents in one project don't edit the
+  same files. Closing the session removes the worktree — and asks first if it holds work.
+- **Agents can start each other.** From inside a session, `"$TMT" start --agent qwen` opens
+  a session in the same project and hands it your task; `wait` and `read` bring back its
+  answer, `send` hands it a follow-up. The new session is listed under the one that started
+  it, so you see who delegated what.
 
 ### Every path is clickable
 - **Peek inside a file.** Hover any path in the terminal or the transcript to preview it as
@@ -98,7 +112,8 @@ Native shells work without it.
 - **To-Do** list that can hand work to Claude.
 - **`.env` loading.** A folder's `.env` reaches the session at spawn, so secrets never get
   pasted into the conversation.
-- **Auto-sleep.** An idle, off-screen session's process stops and resumes when you return.
+- **Auto-sleep.** An idle, off-screen session's process stops and resumes when you return,
+  and **Sleep** in the session menu does it at once.
 - **Command palette.** `Ctrl+Shift+P` jumps to any open terminal.
 - **Workspace persistence.** Your folders and tabs come back on the next launch.
 - **Themes.** The Charcoal Orange default plus 15 popular presets (light ones included), a
