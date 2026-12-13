@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Tab } from '@/types';
 import { agentCounts, modelShortName, pickModel } from './agents';
-import { isUnnamed, nestChildren, restoreTab, toSavedTab } from './sessions';
+import { isUnnamed, nestChildren, restoreTab, rowDetail, toSavedTab } from './sessions';
 
 const basalt = { id: 'Qwen4-35B-A3B', name: 'Qwen4 35B-A3B NVFP4 (Basalt)', baseUrl: 'http://127.0.0.1:8081/v1', up: true };
 const strata = { id: 'qwen4-udq4', name: 'Qwen4 (Strata)', baseUrl: 'http://127.0.0.1:8080/v1', up: false };
@@ -48,6 +48,15 @@ it('a Qwen session in a worktree survives a restart', () => {
   expect(back.worktree).toEqual({ path: '/w/x', branch: 'tmt/x' });
   // A Claude tab saves no agent field at all — files stay as they were.
   expect('agent' in toSavedTab(tab({}))).toBe(false);
+});
+
+describe('rowDetail', () => {
+  it('keeps who opened a session in view while it works', () => {
+    expect(rowDetail('reading a.ts', 'Main', 'repo')).toBe('from Main · reading a.ts');
+    expect(rowDetail(undefined, 'Main', 'repo')).toBe('from Main');
+    expect(rowDetail('reading a.ts', undefined, 'repo')).toBe('reading a.ts');
+    expect(rowDetail(undefined, undefined, 'repo')).toBe('repo');
+  });
 });
 
 describe('nestChildren', () => {

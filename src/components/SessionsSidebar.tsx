@@ -7,7 +7,7 @@ import { TAB_MIME } from '@/lib/dnd';
 import * as ipc from '@/lib/ipc';
 import { useSettings } from '@/lib/settings-store';
 import {
-  agentOf, bySessionOrder, nestChildren, compactAge, matchesQuery, recencyOf, sessionGroup, sessionState, STATE_DOT, STATE_LABEL,
+  agentOf, bySessionOrder, nestChildren, rowDetail, compactAge, matchesQuery, recencyOf, sessionGroup, sessionState, STATE_DOT, STATE_LABEL,
   type SessionGroup,
 } from '@/lib/sessions';
 import { ACTION_ROW, cn, folderName } from '@/lib/utils';
@@ -187,9 +187,11 @@ function SessionRow({
   const age = compactAge(recencyOf(tab, lastUsedAt), now);
   // One second line at most: what Claude is doing (or asking) beats where it lives.
   const asking = tab.status === 'requires_response' ? tab.statusDetail : undefined;
-  const detail = (tab.status === 'working' ? tab.statusDetail : asking)
-    ?? (parentName ? `from ${parentName}` : undefined)
-    ?? (showProject && tab.projectDir ? folderName(tab.projectDir) : undefined);
+  const detail = rowDetail(
+    tab.status === 'working' ? tab.statusDetail : asking,
+    parentName,
+    showProject && tab.projectDir ? folderName(tab.projectDir) : undefined,
+  );
   // The branch rides on that line: which branch a session is on is the thing
   // you can't see from its name, and the mistake it catches — two sessions
   // in one repo, one on the wrong branch — is an expensive one.

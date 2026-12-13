@@ -185,6 +185,10 @@ session gets its path in `$TMT`:
   follows 1 s after it. `-i <prompt>` would avoid both, but `cmd.exe /c`
   cuts an argument at its first newline and would interpret `&`, `|` and `%`
   in it.
+  If no turn has started 5 s after Enter (`PROMPT_RETRY_MS`), Enter goes once
+  more: an agent that turns input on later than usual (a slow MCP server,
+  a cold disk) drops the first one. On an empty prompt the second does
+  nothing.
   `--branch` gives it an own branch (above); in the Inbox that's an error.
 - **wait** blocks until the session's turn ends: it stopped (`done`), it asks
   you something (`needs_input`, with the question), or it quit (`exited`). If
@@ -211,7 +215,9 @@ session gets its path in `$TMT`:
 
 The sidebar nests a session an agent opened under the one that opened it,
 joined by a small elbow; if the two are in different groups the row says
-"from <name>" instead. The link (`Tab.parentId`) is saved with the workspace.
+"from <name>" instead — ahead of what it's doing while it works, so a
+running session (it sits in Now, apart from its parent) still shows who
+opened it. The link (`Tab.parentId`) is saved with the workspace.
 
 How it travels: the CLI writes one JSON line on the hook pipe
 (`TOO_MANY_TERMINALS_PIPE`, as the caller's tab) and reads one line back —

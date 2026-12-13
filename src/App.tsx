@@ -114,6 +114,8 @@ const QWEN_INPUT_DELAY_MS = 1500;
 /** On Windows, Qwen ignores an Enter that comes within 500ms of a paste
  *  (its `pasteWorkaround`), so the submit waits longer than that. */
 const QWEN_ENTER_DELAY_MS = 1000;
+/** How long a submitted prompt may take to start a turn before Enter goes again. */
+const PROMPT_RETRY_MS = 5000;
 
 /** The task, as the session receives it. Deliberately just the task: a title
  *  line and whatever you wrote, with no invented instructions around it. */
@@ -262,6 +264,8 @@ export default function App() {
   /** Sessions whose queued prompt is also submitted — ones opened by
    *  `tmt start`, where an agent handed over a task (docs/features/qwen.md). */
   const submitPromptRef = useRef<Set<string>>(new Set());
+  /** Sessions that started working since their queued prompt was submitted. */
+  const tookPromptRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     const unlisten = ipc.onPtyExit((tabId) => {
@@ -321,6 +325,7 @@ export default function App() {
     const unlisten = ipc.onTabStatus((tabId, status, detail) => {
       const prev = prevStatusRef.current.get(tabId);
       prevStatusRef.current.set(tabId, status);
+      if (status === 'working') tookPromptRef.current.add(tabId);
       dispatch({ type: 'status', tabId, status, detail });
       maybeNotify(tabId, prev, status, detail);
       // A run just ended: whatever it changed is on disk now, so the branch
@@ -339,7 +344,17 @@ export default function App() {
           ipc.writeToPty(tabId, bracketedPaste(pending));
           // Enter as its own keystroke, a beat after the paste: a TUI that's
           // still reading the paste would take it as a newline inside it.
-          if (submit) setTimeout(() => ipc.writeToPty(tabId, '\r'), qwen ? QWEN_ENTER_DELAY_MS : 400);
+          if (!submit) return;
+          setTimeout(() => {
+            tookPromptRef.current.delete(tabId);
+            ipc.writeToPty(tabId, '\r');
+            // Still not working a while later: the Enter was dropped (an agent
+            // that turned input on later than it said it was ready). Once
+            // more — on an empty prompt, Enter does nothing.
+            setTimeout(() => {
+              if (!tookPromptRef.current.has(tabId)) ipc.writeToPty(tabId, '\r');
+            }, PROMPT_RETRY_MS);
+          }, qwen ? QWEN_ENTER_DELAY_MS : 400);
         };
         if (qwen) setTimeout(deliver, QWEN_INPUT_DELAY_MS);
         else deliver();

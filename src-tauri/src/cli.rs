@@ -116,6 +116,10 @@ impl Cli {
         if entry.phase == Phase::Starting || entry.phase == Phase::Exited {
             entry.phase = Phase::Idle;
         }
+        // Resumed: the exit it reported is over.
+        if entry.last == Some(Outcome::Exited) {
+            entry.last = None;
+        }
     }
 
     /// Clears the way for `tmt send`: refused unless the agent is at its
@@ -408,6 +412,9 @@ mod tests {
         assert_eq!(rx.try_recv(), Ok(Outcome::NeedsInput { asking: Some("Allow edit?".into()) }));
         cli.observe("q", Turn::Exited);
         assert_eq!(cli.wait("q").unwrap().unwrap(), Outcome::Exited);
+        // Resumed: waiting is for its next turn, not the exit before.
+        cli.ready("q");
+        let Ok(Err(_)) = cli.wait("q") else { panic!("a resumed session isn't exited") };
     }
 
     #[test]

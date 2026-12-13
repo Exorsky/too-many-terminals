@@ -909,6 +909,29 @@ describe('tmt start', () => {
     expect(Date.now() - pastedAt).toBeGreaterThan(500);
   });
 
+  it('presses Enter once more when the submitted task started nothing', async () => {
+    const { cli, status } = await boot();
+    const start = async (requestId: string) => {
+      await act(async () => {
+        cli()({ requestId, parentTabId: 'tab-alpha', agent: 'claude', model: null, name: null, branch: false, prompt: 'Go' });
+      });
+      await waitFor(() => expect(ipc.cliReply).toHaveBeenCalledWith(requestId, expect.anything()));
+      const [, reply] = lastCall(vi.mocked(ipc.cliReply).mock.calls) as [string, { session: string }];
+      act(() => status()(reply.session, 'idle'));
+      return reply.session;
+    };
+    const enters = (s: string) => vi.mocked(ipc.writeToPty).mock.calls.filter(([t, d]) => t === s && d === '\r').length;
+
+    // Taken: it started working, so one Enter was enough.
+    const taken = await start('r3');
+    await waitFor(() => expect(enters(taken)).toBe(1));
+    act(() => status()(taken, 'working'));
+    // Dropped: still idle a while after Enter, so Enter goes again.
+    const dropped = await start('r4');
+    await waitFor(() => expect(enters(dropped)).toBe(2), { timeout: 7000 });
+    expect(enters(taken)).toBe(1);
+  }, 10000);
+
   it('refuses a branch for a session in the Inbox, which has no repo to branch', async () => {
     const { cli } = await boot();
     await act(async () => {

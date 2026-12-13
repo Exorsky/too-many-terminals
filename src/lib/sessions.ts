@@ -16,6 +16,14 @@ export const UNNAMED_SESSION = 'Claude';
 /** A Qwen session's name until it's auto-named. */
 export const UNNAMED_QWEN = 'Qwen';
 
+/** A row's second line: who opened it stays in view while it works, ahead
+ *  of what it's doing; the folder only when there's nothing else to say. */
+export function rowDetail(activity?: string, parentName?: string, folder?: string): string | undefined {
+  const from = parentName ? `from ${parentName}` : undefined;
+  if (from && activity) return `${from} · ${activity}`;
+  return activity ?? from ?? folder;
+}
+
 /** Still carrying the placeholder name, so the auto-namer may name it. */
 export function isUnnamed(name: string): boolean {
   return name === UNNAMED_SESSION || name === UNNAMED_QWEN;

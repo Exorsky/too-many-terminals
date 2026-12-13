@@ -81,12 +81,15 @@ pub fn create(home: &Path, repo: &Path, name: &str) -> Result<Worktree, String> 
 /// Whether removing this worktree would lose anything: uncommitted changes in
 /// it, or commits on its branch that no other branch has.
 pub fn has_work(repo: &Path, wt: &Worktree) -> bool {
-    let dirty = run(Path::new(&wt.path), &["status", "--porcelain"]).map(|s| !s.trim().is_empty()).unwrap_or(false);
+    // A git that fails to answer counts as work: removing deletes the branch.
+    // A folder or branch already gone by hand holds nothing to lose.
+    let dirty = Path::new(&wt.path).exists()
+        && run(Path::new(&wt.path), &["status", "--porcelain"]).map(|s| !s.trim().is_empty()).unwrap_or(true);
     // `--exclude` before `--branches` takes the name without `refs/heads/`.
     let exclude = format!("--exclude={}", wt.branch);
-    let unmerged = run(repo, &["rev-list", "--count", &wt.branch, "--not", &exclude, "--branches"])
+    let unmerged = branch_exists(repo, &wt.branch) && run(repo, &["rev-list", "--count", &wt.branch, "--not", &exclude, "--branches"])
         .map(|n| n.trim() != "0")
-        .unwrap_or(false);
+        .unwrap_or(true);
     dirty || unmerged
 }
 
@@ -166,5 +169,15 @@ mod tests {
         assert!(Path::new(&wt.path).exists());
         assert_eq!(remove(&repo, &wt, true), Ok(Removed::Removed));
         assert!(!branch_exists(&repo, &wt.branch));
+
+        // Its folder and branch already removed by hand: nothing to ask about.
+        let third = create(&home, &repo, "Gone").unwrap();
+        g(&repo, &["worktree", "remove", "--force", &third.path]).unwrap();
+        g(&repo, &["branch", "-D", &third.branch]).unwrap();
+        assert!(!has_work(&repo, &third));
+        // A git that can't answer is not taken for "nothing to lose".
+        let plain = tmp.path().join("plain");
+        std::fs::create_dir(&plain).unwrap();
+        assert!(has_work(&repo, &Worktree { path: plain.display().to_string(), branch: "tmt/none".into() }));
     }
 }
