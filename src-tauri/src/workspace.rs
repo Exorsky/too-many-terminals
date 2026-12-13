@@ -46,6 +46,11 @@ pub struct SavedTab {
     /// pencil badge). Zero is left out of the file.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub writes: u32,
+    /// Every other field the frontend saves — which agent (`agent`), its
+    /// server (`model`), its worktree — passed through untouched. Rust never
+    /// reads them, so a session growing a field is a frontend-only change.
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -219,12 +224,12 @@ mod tests {
                 SavedTab {
                     id: "a".into(), kind: "claude".into(), name: "Alpha".into(), shell_id: None,
                     resume_session_id: None, cwd: "/proj".into(), project_dir: None,
-                    archived: false, pinned: false, git_start: None, writes: 0,
+                    archived: false, pinned: false, git_start: None, writes: 0, extra: Default::default(),
                 },
                 SavedTab {
                     id: "b".into(), kind: "claude".into(), name: "Loose".into(), shell_id: None,
                     resume_session_id: None, cwd: "/home/u/.tmt/scratch/x".into(),
-                    project_dir: None, archived: false, pinned: false, git_start: None, writes: 0,
+                    project_dir: None, archived: false, pinned: false, git_start: None, writes: 0, extra: Default::default(),
                 },
             ],
             ..Default::default()
@@ -246,7 +251,7 @@ mod tests {
             tabs: vec![SavedTab {
                 id: "a".into(), kind: "claude".into(), name: "Alpha".into(), shell_id: None,
                 resume_session_id: None, cwd: "/proj".into(), project_dir: None,
-                archived: false, pinned: false, git_start: None, writes: 0,
+                archived: false, pinned: false, git_start: None, writes: 0, extra: Default::default(),
             }],
             ..Default::default()
         };
@@ -302,7 +307,7 @@ mod tests {
                     cwd: "/home/x/project".to_string(),
                     project_dir: Some("/home/x/project".to_string()),
                     archived: false,
-                    pinned: true, git_start: None, writes: 0,
+                    pinned: true, git_start: None, writes: 0, extra: Default::default(),
                 },
                 SavedTab {
                     id: "tab-2".to_string(),
@@ -313,7 +318,7 @@ mod tests {
                     cwd: "/home/x/other".to_string(),
                     project_dir: None,
                     archived: true,
-                    pinned: false, git_start: None, writes: 0,
+                    pinned: false, git_start: None, writes: 0, extra: Default::default(),
                 },
             ],
             // Outlives its tab on purpose — "sess-2" has no tab here.
@@ -371,7 +376,7 @@ mod tests {
             tabs: vec![SavedTab {
                 id: "a".into(), kind: "claude".into(), name: "Alpha".into(), shell_id: None,
                 resume_session_id: None, cwd: "/proj".into(), project_dir: None,
-                archived: false, pinned: false, git_start: None, writes: 0,
+                archived: false, pinned: false, git_start: None, writes: 0, extra: Default::default(),
             }],
             ..Default::default()
         };
@@ -394,5 +399,15 @@ mod tests {
         let root = tmp.path().join("nested").join("dir");
         save_workspace(&root, &WorkspaceState::default()).unwrap();
         assert!(workspace_path(&root).exists());
+    }
+
+    #[test]
+    fn fields_rust_does_not_know_pass_through() {
+        let raw = r#"{"id":"a","kind":"claude","name":"Q","shellId":null,"resumeSessionId":null,"cwd":"/w","agent":"qwen","model":"Qwen4","worktree":{"path":"/w","branch":"tmt/q"}}"#;
+        let tab: SavedTab = serde_json::from_str(raw).unwrap();
+        assert_eq!(tab.extra["agent"], "qwen");
+        let back = serde_json::to_value(&tab).unwrap();
+        assert_eq!(back["model"], "Qwen4");
+        assert_eq!(back["worktree"]["branch"], "tmt/q");
     }
 }

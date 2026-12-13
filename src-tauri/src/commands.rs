@@ -1,10 +1,10 @@
 use portable_pty::CommandBuilder;
 use serde::Serialize;
 use tauri::ipc::{Channel, InvokeResponseBody};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
-use crate::claude::{claude_command, login_shell_path, resume_flags};
+use crate::claude::{claude_command, cli_command, login_shell_path, qwen_flags, resume_flags};
 use crate::dotenv;
 use crate::env_sources;
 use crate::files;
@@ -46,9 +46,17 @@ pub fn pty_spawn(
     cols: u16,
     rows: u16,
     on_data: Channel<InvokeResponseBody>,
+    agent: Option<String>,
+    model: Option<String>,
+    env_dir: Option<String>,
 ) -> Result<(), String> {
     let platform = Platform::current();
-    let (program, args) = if kind == "claude" {
+    // `kind == "claude"` is "an agent's terminal"; `agent` says which one.
+    // Absent means Claude, so every caller from before Qwen stays as it was.
+    let qwen = kind == "claude" && agent.as_deref() == Some("qwen");
+    let (program, args) = if qwen {
+        cli_command(platform, "qwen", &qwen_flags(model.as_deref(), resume_session_id.as_deref()))
+    } else if kind == "claude" {
         let flags = resume_session_id
             .as_deref()
             .map(resume_flags)
@@ -62,7 +70,9 @@ pub fn pty_spawn(
 
     // A fresh (non-resumed) Claude tab doesn't have a session id yet — snapshot
     // existing transcripts now so we can spot the new one once the CLI writes it.
-    let learn_session = kind == "claude" && resume_session_id.is_none();
+    // Qwen reports its session id in the SessionStart hook, and its transcripts
+    // live elsewhere (~/.qwen), so the poll is Claude's alone.
+    let learn_session = kind == "claude" && !qwen && resume_session_id.is_none();
     let session_watch = learn_session
         .then(projects_root)
         .flatten()
@@ -77,7 +87,10 @@ pub fn pty_spawn(
     // *before* our own variables below on purpose: that ordering, plus the
     // reserved-name filter in `dotenv`, means nothing in a `.env` can shadow
     // PATH/TERM or hijack the hook pipe.
-    let dotenv = dotenv::load(std::path::Path::new(&cwd));
+    // A session in a worktree runs in a checkout with no `.env` of its own
+    // (it's git-ignored): `env_dir` points back at the project's.
+    let env_root = env_dir.unwrap_or_else(|| cwd.clone());
+    let dotenv = dotenv::load(std::path::Path::new(&env_root));
     if let Some(loaded) = &dotenv {
         for (key, value) in &loaded.pairs {
             cmd.env(key, value);
@@ -88,15 +101,28 @@ pub fn pty_spawn(
     if let Some(path) = login_shell_path() {
         cmd.env("PATH", path);
     }
+    // With MSYSTEM set (the app was started from Git Bash), Qwen runs its
+    // hooks and shell commands through the first bash.exe on PATH — often
+    // WSL's, in System32, which can't run our hook exe, so every hook fails
+    // silently. Without it Qwen uses cmd.exe, as when the app starts from the
+    // Start menu. See docs/features/qwen.md.
+    if qwen {
+        cmd.env_remove("MSYSTEM");
+    }
 
     // Wire up Claude Code's own hooks (status updates, auto-naming) — see
     // docs/features/tab-status-and-naming.md. Silently skipped if we can't
     // resolve our own exe path; a Claude tab still works fine without them.
     if kind == "claude" {
-        if let Ok(exe) = std::env::current_exe() {
+        // Qwen's hooks are installed once, user-wide, at launch (lib.rs).
+        if let (false, Ok(exe)) = (qwen, std::env::current_exe()) {
             let _ = hooks::install_hooks(std::path::Path::new(&cwd), &exe.to_string_lossy());
         }
         cmd.env("TOO_MANY_TERMINALS_TAB_ID", tab_id.clone());
+        // `"$TMT" start|wait|read` — this exe as the orchestration CLI (cli.rs).
+        if let Ok(exe) = std::env::current_exe() {
+            cmd.env("TMT", exe);
+        }
         cmd.env("TOO_MANY_TERMINALS_PIPE", hook_env.pipe_path.clone());
         // A resumed tab already has a meaningful name — don't let the next
         // prompt trigger another auto-rename.
@@ -112,8 +138,8 @@ pub fn pty_spawn(
     // only kind they actually reach. Key names only; values stay in this
     // process. Sent before `on_data` moves into the closure below;
     // `Channel::send` only needs `&self`.
-    let receipt = env_sources::collect(std::path::Path::new(&cwd), dotenv.as_ref())
-        .receipt(kind == "claude");
+    let receipt = env_sources::collect(std::path::Path::new(&env_root), dotenv.as_ref())
+        .receipt(kind == "claude" && !qwen);
     if !receipt.is_empty() {
         let _ = on_data.send(InvokeResponseBody::Raw(receipt.into_bytes()));
     }
@@ -129,6 +155,7 @@ pub fn pty_spawn(
             let _ = on_data.send(InvokeResponseBody::Raw(bytes));
         },
         move || {
+            app.state::<crate::cli::Cli>().observe(&exit_tab_id, crate::cli::Turn::Exited);
             let _ = app.emit("pty-exit", PtyExitPayload { tab_id: exit_tab_id });
         },
     )?;
@@ -532,4 +559,40 @@ pub fn stat_paths(cwd: String, paths: Vec<String>) -> Vec<Option<files::PathInfo
 #[tauri::command(async)]
 pub fn write_file(path: String, root: String, contents: String) -> Result<(), String> {
     files::write_text(std::path::Path::new(&path), std::path::Path::new(&root), &contents)
+}
+
+/// The Qwen servers from `~/.qwen/settings.json`, each checked for whether it
+/// answers right now. Empty when Qwen Code isn't set up. See `qwen.rs`.
+#[tauri::command]
+pub async fn qwen_models() -> crate::qwen::QwenModels {
+    let Some(path) = dirs::home_dir().map(|h| h.join(".qwen").join("settings.json")) else {
+        return Default::default();
+    };
+    let settings = std::fs::read_to_string(path)
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default();
+    crate::qwen::check(crate::qwen::parse(&settings)).await
+}
+
+/// A worktree on a branch of its own for a new session in `repo`. See
+/// `worktree.rs`.
+#[tauri::command(async)]
+pub fn create_worktree(repo: String, name: String) -> Result<crate::worktree::Worktree, String> {
+    let home = dirs::home_dir().ok_or("no home directory")?;
+    crate::worktree::create(&home, std::path::Path::new(&repo), &name)
+}
+
+/// Removes a session's worktree and branch; with `force` false, only when
+/// nothing would be lost (otherwise answers `hasWork` and touches nothing).
+#[tauri::command(async)]
+pub fn remove_worktree(repo: String, path: String, branch: String, force: bool) -> Result<crate::worktree::Removed, String> {
+    crate::worktree::remove(std::path::Path::new(&repo), &crate::worktree::Worktree { path, branch }, force)
+}
+
+/// The frontend's answer to a `tmt start`: the session it opened, or an
+/// error. See cli.rs.
+#[tauri::command]
+pub fn cli_reply(cli: State<'_, crate::cli::Cli>, request_id: String, reply: serde_json::Value) {
+    cli.finish_start(&request_id, reply);
 }

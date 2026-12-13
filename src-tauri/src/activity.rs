@@ -38,7 +38,7 @@ const HTTP_CLIENTS: [&str; 4] = ["api", "http", "https", "xh"];
 /// A short label for a tool call that writes outside the machine, or `None`
 /// for a read, a local edit, or anything unrecognised.
 pub fn write_label(tool_name: &str, input: Option<&Value>) -> Option<String> {
-    if tool_name == "Bash" || tool_name == "PowerShell" {
+    if matches!(tool_name, "Bash" | "PowerShell" | "run_shell_command") {
         let command = input?.get("command")?.as_str()?;
         return command_segments(command).find(|s| segment_writes(s)).map(|s| truncate(s, LABEL_MAX_CHARS));
     }

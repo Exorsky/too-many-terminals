@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Archive, Code, FolderInput, FolderOpen, Inbox, Plus, Upload, X } from 'lucide-react';
 import * as ipc from '@/lib/ipc';
 import { compactAge, recencyOf, sessionState, STATE_LABEL } from '@/lib/sessions';
+import { agentOf } from '@/lib/sessions';
+import { AGENT_LABEL, modelShortName } from '@/lib/agents';
 import { ACTION_ROW, cn, folderName, ICON_BUTTON } from '@/lib/utils';
 import type { Task, Tab } from '@/types';
 import SessionActivity from './SessionActivity';
@@ -144,6 +146,16 @@ export default function SessionInspector({
 
       <SectionLabel>Info</SectionLabel>
       <Field label="State">{STATE_LABEL[sessionState(session)]}</Field>
+      {session.kind === 'claude' && (
+        <Field label="Agent">
+          {AGENT_LABEL[agentOf(session)]}{session.model ? ` · ${modelShortName(session.model)}` : ''}
+        </Field>
+      )}
+      {session.worktree && (
+        <Field label="Branch" title={session.worktree.path}>
+          <span className="font-mono text-[11.5px]">{session.worktree.branch}</span>
+        </Field>
+      )}
       <Field label="Project">
         {session.projectDir === null ? 'Inbox' : folderName(session.projectDir)}
       </Field>
@@ -153,7 +165,7 @@ export default function SessionInspector({
       {created && <Field label="Created">{created}</Field>}
       {age && <Field label="Last used">{age} ago</Field>}
       {session.resumeSessionId && (
-        <Field label="Claude id" title={session.resumeSessionId}>
+        <Field label="Session id" title={session.resumeSessionId}>
           <span className="text-[11px] text-muted-foreground">{session.resumeSessionId.slice(0, 8)}…</span>
         </Field>
       )}

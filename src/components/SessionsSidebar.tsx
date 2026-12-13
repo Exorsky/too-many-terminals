@@ -7,13 +7,14 @@ import { TAB_MIME } from '@/lib/dnd';
 import * as ipc from '@/lib/ipc';
 import { useSettings } from '@/lib/settings-store';
 import {
-  bySessionOrder, compactAge, matchesQuery, recencyOf, sessionGroup, sessionState, STATE_DOT, STATE_LABEL,
+  agentOf, bySessionOrder, nestChildren, compactAge, matchesQuery, recencyOf, sessionGroup, sessionState, STATE_DOT, STATE_LABEL,
   type SessionGroup,
 } from '@/lib/sessions';
 import { ACTION_ROW, cn, folderName } from '@/lib/utils';
 import { projectHue, type AppView, type SessionHistoryEntry, type SessionTool, type Tab } from '@/types';
 import IssueChip, { useIssueName } from './IssueChip';
 import GitBranch from './GitBranch';
+import AgentTag from './AgentTag';
 import SessionEditDialog from './SessionEditDialog';
 import { useGitStatus } from '@/lib/git';
 import {
@@ -132,7 +133,7 @@ function GroupLabel({ children, count }: { children: React.ReactNode; count?: nu
  *  it, and a close button on every row made a 20-session list look like a
  *  control panel. */
 function SessionRow({
-  tab, selected, depth, showProject, projects, compact, now, lastUsedAt,
+  tab, selected, depth, showProject, projects, compact, now, lastUsedAt, agentTags, child, parentName,
   onSelect, onClose, onRename, onSetProject, onArchive, onTogglePin, onOpenDirectory,
   onOpenInVscode, onCreateTask, onOpenInWorkspace,
 }: {
@@ -147,6 +148,13 @@ function SessionRow({
   compact: boolean;
   now: number;
   lastUsedAt?: number;
+  /** Tag every agent row with its agent — only once more than one agent is
+   *  in play, so a Claude-only list stays as it was. */
+  agentTags: boolean;
+  /** Opened by the session just above it (`tmt start`): drawn nested under it. */
+  child?: boolean;
+  /** The opener's name, for a session shown away from it (another group). */
+  parentName?: string;
   onSelect: (tabId: string) => void;
   onClose: (tabId: string) => void;
   onRename: (tabId: string, name: string) => void;
@@ -180,6 +188,7 @@ function SessionRow({
   // One second line at most: what Claude is doing (or asking) beats where it lives.
   const asking = tab.status === 'requires_response' ? tab.statusDetail : undefined;
   const detail = (tab.status === 'working' ? tab.statusDetail : asking)
+    ?? (parentName ? `from ${parentName}` : undefined)
     ?? (showProject && tab.projectDir ? folderName(tab.projectDir) : undefined);
   // The branch rides on that line: which branch a session is on is the thing
   // you can't see from its name, and the mistake it catches — two sessions
@@ -189,7 +198,7 @@ function SessionRow({
   const rowClass = cn(
     'group relative flex flex-col justify-center w-full shrink-0 h-[30px] pr-1.5 rounded-sm',
     'text-[13px] transition-colors duration-100 cursor-pointer',
-    depth === 1 ? 'pl-7' : 'pl-3',
+    child ? (depth === 1 ? 'pl-11' : 'pl-7') : depth === 1 ? 'pl-7' : 'pl-3',
     // A session's name is the thing you scan for, so it sits a tier above its
     // own timestamp and status text rather than level with them.
     selected ? 'bg-selected text-foreground' : 'text-dim hover:text-foreground hover:bg-hover',
@@ -217,8 +226,17 @@ function SessionRow({
       }}
     >
       {selected && <span className="absolute left-0 top-1 bottom-1 w-0.5 rounded-full bg-primary" />}
+      {/* The elbow from the opener's dot down to this row's: which session
+          started this one, read at a glance. */}
+      {child && (
+        <span
+          aria-hidden="true"
+          className={cn('absolute top-0 h-[15px] w-[9px] border-l border-b border-faint rounded-bl-[3px]', depth === 1 ? 'left-[31px]' : 'left-[15px]')}
+        />
+      )}
       <div className="flex items-center gap-2 w-full">
         <StatusDot tab={tab} />
+        {agentTags && tab.kind === 'claude' && <AgentTag agent={agentOf(tab)} />}
         <span data-session-name className="truncate flex-1">{issue.label}</span>
         {issue.key && <IssueChip text={issue.key} size="xs" />}
         {tab.pinned && <Pin size={10} className="shrink-0 text-muted-foreground" />}
@@ -480,11 +498,19 @@ export default function SessionsSidebar({
 
   const rowProps = {
     projects, compact: settings.compactList, now, showProject: scope === ALL,
+    agentTags: open.some((t) => t.agent === 'qwen'),
     onSelect, onClose, onRename, onSetProject, onArchive, onTogglePin,
     onOpenDirectory, onOpenInVscode, onCreateTask, onOpenInWorkspace,
   };
-  const rows = (list: Tab[], depth: 0 | 1) => list.map((tab) => (
-    <SessionRow key={tab.id} tab={tab} selected={tab.id === selectedId} depth={depth} lastUsedAt={ageOf(tab)} {...rowProps} />
+  // A session an agent opened sits under its opener when both are in the same
+  // list; otherwise its second line says who opened it.
+  const nameOf = (id: string) => all.find((t) => t.id === id)?.name;
+  const rows = (list: Tab[], depth: 0 | 1) => nestChildren(list).map(({ tab, child }) => (
+    <SessionRow
+      key={tab.id} tab={tab} selected={tab.id === selectedId} depth={depth} lastUsedAt={ageOf(tab)}
+      child={child} parentName={!child && tab.parentId ? nameOf(tab.parentId) : undefined}
+      {...rowProps}
+    />
   ));
 
   const newKinds = (dir: string | null, Item: typeof DropdownMenuItem | typeof ContextMenuItem) => NEW_SESSION_KINDS.map((kind) => (

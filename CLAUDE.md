@@ -31,6 +31,7 @@ Feature and architecture docs live in `docs/` — **keep them updated when featu
 - [docs/features/usage-meter.md](docs/features/usage-meter.md) — official 5h/7d rate-limit percentages
 - [docs/features/workspace-persistence.md](docs/features/workspace-persistence.md) — restoring folder/tabs across restarts
 - [docs/features/tab-status-and-naming.md](docs/features/tab-status-and-naming.md) — Claude Code hooks: live status + auto-naming
+- [docs/features/qwen.md](docs/features/qwen.md) — Qwen Code sessions beside Claude (server picker, agent tag) and own-branch worktrees
 - [docs/features/env-loading.md](docs/features/env-loading.md) — a folder's `.env` handed to the session at spawn
 - [docs/features/settings.md](docs/features/settings.md) — Settings view (grouped left rail: General / Claude Code / Integrations, one page and switch per integration)
 - [docs/features/themes.md](docs/features/themes.md) — theme presets + custom theme editor

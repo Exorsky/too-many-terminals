@@ -36,7 +36,7 @@ import {
   visibleSessionIds, type Edge, type Pane, type PaneContent,
 } from '@/lib/panes';
 import {
-  bySessionOrder, learnSessionNames, restoreTab, shellPtyId, toSavedTab, UNNAMED_SESSION,
+  agentOf, bySessionOrder, learnSessionNames, restoreTab, shellPtyId, toSavedTab, UNNAMED_QWEN, UNNAMED_SESSION,
 } from '@/lib/sessions';
 import { useSettings } from '@/lib/settings-store';
 import { addTask, linkSession, loadTasks, updateTask, useTasks } from '@/lib/tasks';
@@ -47,7 +47,8 @@ import { projectHue } from '@/types';
 import { confirmAction } from '@/lib/confirm';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import NewSessionDialog from '@/components/NewSessionDialog';
-import type { AppView, SessionHistoryEntry, ShellOption, Tab, TabStatus, Task } from '@/types';
+import type { AgentId, AppView, SessionHistoryEntry, SessionWorktree, ShellOption, Tab, TabStatus, Task } from '@/types';
+import { AGENT_LABEL, lastAgent, lastQwenModel, type NewSessionAgent } from '@/lib/agents';
 
 const INITIAL_COLS = 120;
 const INITIAL_ROWS = 40;
@@ -104,6 +105,15 @@ function readDragContent(dt: DataTransfer): PaneContent | null {
 function bracketedPaste(text: string): string {
   return `\x1b[200~${text}\x1b[201~`;
 }
+
+/** Qwen Code fires SessionStart while it is still starting up: its input is
+ *  enabled only after `config.initialize()` returns, and keys before that are
+ *  dropped. Usually ~0.1s later, so wait well past it before pasting.
+ *  ponytail: a fixed wait; Qwen has no "input ready" hook to wait on instead. */
+const QWEN_INPUT_DELAY_MS = 1500;
+/** On Windows, Qwen ignores an Enter that comes within 500ms of a paste
+ *  (its `pasteWorkaround`), so the submit waits longer than that. */
+const QWEN_ENTER_DELAY_MS = 1000;
 
 /** The task, as the session receives it. Deliberately just the task: a title
  *  line and whatever you wrote, with no invented instructions around it. */
@@ -249,6 +259,9 @@ export default function App() {
   /** Text queued for a session that isn't live yet — flushed by the status
    *  listener once Claude Code's SessionStart hook says it's up. */
   const pendingPromptRef = useRef<Map<string, string>>(new Map());
+  /** Sessions whose queued prompt is also submitted — ones opened by
+   *  `tmt start`, where an agent handed over a task (docs/features/qwen.md). */
+  const submitPromptRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     const unlisten = ipc.onPtyExit((tabId) => {
@@ -293,7 +306,9 @@ export default function App() {
     if (!notificationsRef.current || prev === undefined) return;
     if (document.hasFocus() && visibleTabIdsRef.current.has(tabId)) return;
     const tab = tabsRef.current.find((t) => t.id === tabId);
-    const name = tab?.name ?? 'Claude';
+    // A Qwen session says so: the notification is read away from the app,
+    // where the row's agent tag can't be seen.
+    const name = tab?.agent === 'qwen' ? `Qwen · ${tab.name}` : tab?.name ?? 'Claude';
     if (status === 'requires_response') {
       // Same words the row shows, so you can decide from the notification.
       const asking = askDetail(detail, tab?.status === 'working' ? tab.statusDetail : undefined);
@@ -314,11 +329,20 @@ export default function App() {
         const cwd = tabsRef.current.find((t) => t.id === tabId)?.cwd;
         if (cwd) void refreshGit(cwd, true);
       }
-      // Claude is up and listening: hand over anything queued for it.
+      // The agent is up and listening: hand over anything queued for it.
       const pending = pendingPromptRef.current.get(tabId);
       if (pending !== undefined) {
         pendingPromptRef.current.delete(tabId);
-        ipc.writeToPty(tabId, bracketedPaste(pending));
+        const submit = submitPromptRef.current.delete(tabId);
+        const qwen = tabsRef.current.find((t) => t.id === tabId)?.agent === 'qwen';
+        const deliver = () => {
+          ipc.writeToPty(tabId, bracketedPaste(pending));
+          // Enter as its own keystroke, a beat after the paste: a TUI that's
+          // still reading the paste would take it as a newline inside it.
+          if (submit) setTimeout(() => ipc.writeToPty(tabId, '\r'), qwen ? QWEN_ENTER_DELAY_MS : 400);
+        };
+        if (qwen) setTimeout(deliver, QWEN_INPUT_DELAY_MS);
+        else deliver();
       }
     });
     return () => { unlisten.then((fn) => fn()); };
@@ -347,6 +371,9 @@ export default function App() {
       cols: INITIAL_COLS,
       rows: INITIAL_ROWS,
       onData: (data) => writeToTerminal(tab.id, data),
+      agent: tab.agent,
+      model: tab.model,
+      envDir: tab.worktree ? tab.projectDir : null,
     }).catch(() => dispatch({ type: 'exited', tabId: tab.id }));
   }, [dispatch]);
 
@@ -384,7 +411,16 @@ export default function App() {
       kind: 'claude' | 'shell',
       shellId: string | null,
       name: string,
-      opts: { projectDir?: string | null; resumeSessionId?: string | null; prompt?: string } = {},
+      opts: {
+        projectDir?: string | null; resumeSessionId?: string | null; prompt?: string;
+        agent?: AgentId; model?: string; worktree?: SessionWorktree;
+        /** Submit `prompt` too, rather than leaving it in the input. */
+        submit?: boolean;
+        /** Open it without switching to it — an agent opened it, not you. */
+        background?: boolean;
+        /** The session whose agent opened this one. */
+        parentId?: string;
+      } = {},
     ): Tab => {
       const tab: Tab = {
         id: crypto.randomUUID(),
@@ -397,12 +433,20 @@ export default function App() {
         exited: false,
         status: 'new',
         createdAt: Date.now(),
+        ...(opts.agent === 'qwen' ? { agent: 'qwen' as const, model: opts.model } : {}),
+        ...(opts.worktree ? { worktree: opts.worktree } : {}),
+        ...(opts.parentId ? { parentId: opts.parentId } : {}),
       };
       if (opts.prompt) pendingPromptRef.current.set(tab.id, opts.prompt);
-      dispatch({ type: 'add', tab, at: newTabPositionRef.current });
+      if (opts.prompt && opts.submit) submitPromptRef.current.add(tab.id);
+      dispatch(opts.background ? { type: 'add', tab, select: false } : { type: 'add', tab, at: newTabPositionRef.current });
       // Where the repo stood when this session began — "This session" in the
       // Changes panel is everything after it. Outside a repo: nothing.
       void Promise.resolve().then(() => ipc.gitHead(atCwd)).then((oid) => { if (oid) dispatch({ type: 'gitStart', tabId: tab.id, oid }); }).catch(() => {});
+      if (opts.background) {
+        startPty(tab);
+        return tab;
+      }
       setView('sessions');
       setShowSettings(false);
       setShowArchive(false);
@@ -422,24 +466,67 @@ export default function App() {
    *  — which is a state, not a placeholder. ⌘N is this with both defaults, so
    *  the common case stays one keystroke with no modal and no folder picker.
    *  See docs/features/scratch-sessions.md. */
-  const newSession = useCallback(async (dir: string | null, kind: NewSessionKind = 'claude', name = '', prompt?: string) => {
-    const cwd = dir ?? await ipc.createScratchDir(crypto.randomUUID().slice(0, 8)).catch(() => null);
+  const newSession = useCallback(async (
+    dir: string | null, kind: NewSessionKind = 'claude', name = '', prompt?: string,
+    agentOpts: NewSessionAgent = { agent: lastAgent(), model: lastQwenModel() ?? undefined },
+    extra: { submit?: boolean; background?: boolean; parentId?: string } = {},
+  ): Promise<Tab | undefined> => {
+    // "Own branch": the session runs in a worktree of the project on a branch
+    // of its own, filed under the project all the same — see docs/features/qwen.md.
+    let worktree: SessionWorktree | undefined;
+    if (agentOpts.worktree && dir && kind !== 'shell') {
+      try {
+        // The branch is named from the session's name, else from its task.
+        worktree = await ipc.createWorktree(dir, name || prompt?.slice(0, 60) || 'session');
+      } catch (e) {
+        if (extra.background) throw e;
+        void confirmAction({ title: 'Couldn’t make a worktree', body: String(e), confirmLabel: 'OK' });
+        return;
+      }
+    }
+    const cwd = worktree?.path ?? dir ?? await ipc.createScratchDir(crypto.randomUUID().slice(0, 8)).catch(() => null);
     if (!cwd) return;
 
     if (kind === 'shell') {
       const shell = shellOptions[0];
       if (!shell) return;
-      spawnSessionAt(cwd, 'shell', shell.id, name || shell.label, { projectDir: dir });
-      return;
+      return spawnSessionAt(cwd, 'shell', shell.id, name || shell.label, { projectDir: dir });
     }
 
     // A name given up front sticks: the auto-namer only names unnamed sessions.
-    spawnSessionAt(cwd, 'claude', null, name || UNNAMED_SESSION, { projectDir: dir, prompt });
+    const tab = spawnSessionAt(cwd, 'claude', null, name || (agentOpts.agent === 'qwen' ? UNNAMED_QWEN : UNNAMED_SESSION), {
+      projectDir: dir, prompt, agent: agentOpts.agent, model: agentOpts.model, worktree, ...extra,
+    });
     // "Claude + Shell" is the layout decided up front: the second pane is put
     // there now rather than being something you go and add afterwards.
     // SessionWorkspace spawns the shell's pty as soon as its pane mounts.
     if (kind === 'both') dispatch({ type: 'splitShell', edge: 'right' });
+    return tab;
   }, [spawnSessionAt, shellOptions, dispatch]);
+
+  // `tmt start` from an agent in a session: open the session it asks for
+  // beside its own (same project), in the background, and submit the task.
+  // The new session is a row like any other — you watch it, answer it, stop
+  // it. See docs/features/qwen.md.
+  useEffect(() => {
+    const unlisten = ipc.onCliStart(async (req) => {
+      const reply = (r: Record<string, unknown>) => ipc.cliReply(req.requestId, r);
+      const parent = tabsRef.current.find((t) => t.id === req.parentTabId);
+      if (!parent) return reply({ error: 'the calling session isn’t open in the app' });
+      const dir = parent.projectDir;
+      if (req.branch && !dir) return reply({ error: '--branch needs a project, and this session is in the Inbox' });
+      try {
+        const tab = await newSession(dir, 'claude', req.name ?? '', req.prompt,
+          { agent: req.agent, model: req.model ?? undefined, worktree: req.branch },
+          { submit: true, background: true, parentId: parent.id });
+        if (!tab) return reply({ error: 'couldn’t open the session' });
+        return reply({ session: tab.id, agent: req.agent, branch: tab.worktree?.branch ?? null, cwd: tab.cwd });
+      } catch (e) {
+        return reply({ error: String(e) });
+      }
+    });
+    return () => { unlisten.then((fn) => fn()); };
+  }, [newSession]);
 
   // Restore the previous workspace once on startup. Restored sessions are
   // added *dormant* — no pty until one is first shown.
@@ -543,6 +630,26 @@ export default function App() {
     }
   }, []);
 
+  /** Removes a closed session's worktree and branch. Only on close: an
+   *  archived session is still resumable, and resuming needs its folder. */
+  const dropWorktree = useCallback(async (repo: string, wt: SessionWorktree) => {
+    // ponytail: a fixed wait for the killed process tree to let go of its
+    // files (Windows won't delete a folder a process has open); poll the pid
+    // instead if 1s ever proves too short.
+    await new Promise((r) => setTimeout(r, 1000));
+    try {
+      if (await ipc.removeWorktree(repo, wt, false) === 'removed') return;
+      const drop = await confirmAction({
+        title: `Delete branch ${wt.branch}?`,
+        body: `It has work that isn't on any other branch. Keep it to merge later — the worktree stays at ${wt.path}.`,
+        confirmLabel: 'Delete branch',
+      });
+      if (drop) await ipc.removeWorktree(repo, wt, true);
+    } catch (e) {
+      void confirmAction({ title: 'Couldn’t remove the worktree', body: `${wt.path}: ${String(e)}`, confirmLabel: 'OK' });
+    }
+  }, []);
+
   // Every way of closing a session from the UI comes through here, so this is
   // the one place it asks.
   const handleClose = useCallback(async (tabId: string) => {
@@ -550,7 +657,8 @@ export default function App() {
     const ok = await confirmAction({
       title: `Close ${tab ? `"${tab.name}"` : 'this session'}?`,
       body: tab?.kind === 'claude'
-        ? 'Stops Claude and takes it out of the sidebar. The conversation stays in History and can be resumed.'
+        ? `Stops ${AGENT_LABEL[agentOf(tab)]} and takes it out of the sidebar. The conversation stays in History and can be resumed.${
+          tab.worktree ? ` Its worktree (${tab.worktree.branch}) is removed too, unless it holds work — then you're asked.` : ''}`
         : 'Stops the shell and takes it out of the sidebar.',
       confirmLabel: 'Close session',
     });
@@ -566,7 +674,8 @@ export default function App() {
       return next;
     });
     dispatch({ type: 'close', tabId });
-  }, [dispatch, state.tabs, killShells]);
+    if (tab?.worktree && tab.projectDir) void dropWorktree(tab.projectDir, tab.worktree);
+  }, [dispatch, state.tabs, killShells, dropWorktree]);
 
   /** Archiving frees the process and takes the session out of the list. It
    *  keeps its transcript, its name and its place in the workspace file, so
@@ -1452,7 +1561,7 @@ export default function App() {
         defaultDir={scopeDir}
         projects={projects}
         counts={projectCounts}
-        onStart={(dir, kind, name, prompt) => { void newSession(dir, kind, name, prompt); }}
+        onStart={(dir, kind, name, prompt, agentOpts) => { void newSession(dir, kind, name, prompt, agentOpts); }}
         onAddProject={handleAddProject}
         initialIssue={newIssue}
         sessions={sessions}

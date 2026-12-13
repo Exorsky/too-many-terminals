@@ -1,0 +1,73 @@
+import { describe, expect, it } from 'vitest';
+import type { Tab } from '@/types';
+import { agentCounts, modelShortName, pickModel } from './agents';
+import { isUnnamed, nestChildren, restoreTab, toSavedTab } from './sessions';
+
+const basalt = { id: 'Qwen4-35B-A3B', name: 'Qwen4 35B-A3B NVFP4 (Basalt)', baseUrl: 'http://127.0.0.1:8081/v1', up: true };
+const strata = { id: 'qwen4-udq4', name: 'Qwen4 (Strata)', baseUrl: 'http://127.0.0.1:8080/v1', up: false };
+const ollama = { id: 'qwen4:35b', name: 'qwen4:35b', baseUrl: 'http://127.0.0.1:11434/v1', up: true };
+
+describe('pickModel', () => {
+  const list = { models: [strata, basalt, ollama], defaultId: 'Qwen4-35B-A3B' };
+
+  it('prefers the last pick, then Qwen’s default, then the first that answers', () => {
+    expect(pickModel(list, 'qwen4:35b')?.id).toBe('qwen4:35b');
+    expect(pickModel(list, null)?.id).toBe('Qwen4-35B-A3B');
+    expect(pickModel({ ...list, defaultId: null }, null)?.id).toBe('Qwen4-35B-A3B');
+  });
+
+  it('never preselects a server that is down', () => {
+    expect(pickModel(list, 'qwen4-udq4')?.id).toBe('Qwen4-35B-A3B');
+    expect(pickModel({ models: [strata], defaultId: 'qwen4-udq4' }, 'qwen4-udq4')).toBeNull();
+  });
+});
+
+it('modelShortName takes the label in parentheses', () => {
+  expect(modelShortName('Qwen4-35B-A3B', [basalt])).toBe('Basalt');
+  expect(modelShortName('qwen4:35b', [ollama])).toBe('qwen4:35b');
+  expect(modelShortName('unknown')).toBe('unknown');
+});
+
+const tab = (over: Partial<Tab>): Tab => ({
+  id: 'x', kind: 'claude', name: 'n', shellId: null, cwd: '/p', projectDir: '/p', resumeSessionId: null,
+  exited: false, status: 'idle', ...over,
+});
+
+it('agentCounts counts live agent sessions, an absent agent being Claude', () => {
+  const counts = agentCounts([
+    tab({}), tab({ agent: 'qwen' }), tab({ agent: 'qwen', archived: true }), tab({ kind: 'shell', shellId: 'pwsh' }),
+  ]);
+  expect(counts).toEqual({ claude: 1, qwen: 1 });
+});
+
+it('a Qwen session in a worktree survives a restart', () => {
+  const saved = toSavedTab(tab({ agent: 'qwen', model: 'Qwen4-35B-A3B', worktree: { path: '/w/x', branch: 'tmt/x' } }));
+  const back = restoreTab(saved);
+  expect(back.agent).toBe('qwen');
+  expect(back.model).toBe('Qwen4-35B-A3B');
+  expect(back.worktree).toEqual({ path: '/w/x', branch: 'tmt/x' });
+  // A Claude tab saves no agent field at all — files stay as they were.
+  expect('agent' in toSavedTab(tab({}))).toBe(false);
+});
+
+describe('nestChildren', () => {
+  const t = (id: string, parentId?: string) => ({ id, ...(parentId ? { parentId } : {}) });
+  const shape = (list: { id: string; parentId?: string }[]) =>
+    nestChildren(list).map(({ tab, child }) => (child ? `  ${tab.id}` : tab.id));
+
+  it('moves a session an agent opened to just under its opener', () => {
+    // The child is newer, so it sorts first — it still lands under its parent.
+    expect(shape([t('q', 'c'), t('x'), t('c'), t('q2', 'c')])).toEqual(['x', 'c', '  q', '  q2']);
+  });
+
+  it('leaves a session whose opener is elsewhere where it was, and drops nothing', () => {
+    expect(shape([t('q', 'gone'), t('a')])).toEqual(['q', 'a']);
+    expect(shape([t('a', 'b'), t('b', 'a')])).toEqual(['a', '  b']);
+  });
+});
+
+it('a Qwen session is unnamed as "Qwen" until auto-named', () => {
+  expect(isUnnamed('Qwen')).toBe(true);
+  expect(isUnnamed('Claude')).toBe(true);
+  expect(isUnnamed('Fix the build')).toBe(false);
+});

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/ipc');
@@ -65,7 +65,7 @@ describe('New session for a ticket that already has sessions', () => {
     const { onStart, onResume, dialog } = renderDialog([tab('a', 'ITA-7 · first try')]);
     fireEvent.keyDown(dialog, { key: 'Enter', metaKey: true });
     expect(onResume).not.toHaveBeenCalled();
-    expect(onStart).toHaveBeenCalledWith(null, 'claude', 'ITA-7 · Rotate cert', 'work on ITA-7');
+    expect(onStart).toHaveBeenCalledWith(null, 'claude', 'ITA-7 · Rotate cert', 'work on ITA-7', { agent: 'claude', worktree: false });
   });
 
   it('says nothing when the ticket has no session yet', () => {
@@ -73,5 +73,65 @@ describe('New session for a ticket that already has sessions', () => {
     expect(screen.queryByText(/already has/)).not.toBeInTheDocument();
     fireEvent.keyDown(dialog, { key: 'Enter' });
     expect(onStart).toHaveBeenCalledOnce();
+  });
+});
+
+describe('New session with Qwen', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    patchSettings({ jiraEnabled: false });
+    vi.mocked(ipc.qwenModels).mockResolvedValue({
+      defaultId: 'basalt',
+      models: [
+        { id: 'strata', name: 'Qwen4 (Strata)', baseUrl: 'http://127.0.0.1:8080/v1', up: false },
+        { id: 'basalt', name: 'Qwen4 (Basalt)', baseUrl: 'http://127.0.0.1:8081/v1', up: true },
+      ],
+    });
+  });
+
+  function renderPlain(sessions: Tab[] = [], defaultDir: string | null = '/p') {
+    const onStart = vi.fn();
+    render(
+      <NewSessionDialog
+        open onOpenChange={vi.fn()} defaultDir={defaultDir} projects={['/p']} counts={new Map()}
+        onStart={onStart} onAddProject={vi.fn()} sessions={sessions}
+      />,
+    );
+    return onStart;
+  }
+
+  it('lists the servers, keeps a down one out of reach, and starts on the one that answers', async () => {
+    const onStart = renderPlain();
+    fireEvent.click(screen.getByRole('radio', { name: /Qwen$/ }));
+    await waitFor(() => expect(screen.getByText('not answering')).toBeInTheDocument());
+    expect(screen.getByRole('radio', { name: /Strata/ })).toBeDisabled();
+    expect(screen.getByRole('radio', { name: /Basalt/ })).toHaveAttribute('aria-checked', 'true');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Start session' }));
+    expect(onStart).toHaveBeenCalledWith('/p', 'claude', '', undefined, { agent: 'qwen', model: 'basalt', worktree: false });
+    // Remembered: the next dialog, and ⌘N, start Qwen.
+    expect(localStorage.getItem('tmt.lastAgent')).toBe('qwen');
+  });
+
+  it('can’t start when no server answers', async () => {
+    vi.mocked(ipc.qwenModels).mockResolvedValue({
+      defaultId: null, models: [{ id: 'strata', name: 'Strata', baseUrl: 'http://x/v1', up: false }],
+    });
+    renderPlain();
+    fireEvent.click(screen.getByRole('radio', { name: /Qwen$/ }));
+    await waitFor(() => expect(screen.getByText(/None of them answers/)).toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Start session' })).toBeDisabled();
+  });
+
+  it('ticks "Own branch" when another session is already live in that project', () => {
+    const onStart = renderPlain([tab('a', 'busy')]);
+    expect(screen.getByRole('checkbox')).toBeChecked();
+    fireEvent.click(screen.getByRole('button', { name: 'Start session' }));
+    expect(onStart).toHaveBeenCalledWith('/p', 'claude', '', undefined, { agent: 'claude', worktree: true });
+  });
+
+  it('offers no branch in the Inbox — there is no repo to branch', () => {
+    renderPlain([], null);
+    expect(screen.queryByRole('checkbox')).toBeNull();
   });
 });

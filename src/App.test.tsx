@@ -47,6 +47,8 @@ vi.mock('@/lib/ipc', () => {
     envNames: ok({ vars: [], refused: [], unreadable: false, folderScoped: false }),
     onTabStatus: ok(noop),
     onTabNamed: ok(noop),
+    onCliStart: ok(noop),
+    cliReply: ok(undefined),
     onTabWrite: ok(noop),
     getSessionActivity: ok(null),
     onPtyExit: ok(noop),
@@ -845,5 +847,56 @@ describe('dragging tabs around the workspace', () => {
     await waitFor(() => expect(document.querySelectorAll('[data-pane]')).toHaveLength(2));
     expect(painted().sort()).toEqual(['tab-alpha', 'tab-beta']);
     expect(activeTabLabels().sort()).toEqual(['Beta', 'Claude']);
+  });
+});
+
+describe('tmt start', () => {
+  type CliStart = Parameters<typeof ipc.onCliStart>[0];
+  type Status = Parameters<typeof ipc.onTabStatus>[0];
+
+  async function boot() {
+    let cli: CliStart | null = null;
+    let status: Status | null = null;
+    vi.mocked(ipc.onCliStart).mockImplementation(async (cb) => { cli = cb; return () => {}; });
+    vi.mocked(ipc.onTabStatus).mockImplementation(async (cb) => { status = cb; return () => {}; });
+    render(<App />);
+    await ready();
+    return { cli: () => cli!, status: () => status! };
+  }
+
+  it('opens the session an agent asks for beside its own, in the background, and submits the task', async () => {
+    const { cli, status } = await boot();
+    await act(async () => {
+      cli()({ requestId: 'r1', parentTabId: 'tab-alpha', agent: 'qwen', model: 'basalt', name: null, branch: false, prompt: 'Summarize the logs' });
+    });
+    await waitFor(() => expect(ipc.cliReply).toHaveBeenCalled());
+    const [requestId, reply] = lastCall(vi.mocked(ipc.cliReply).mock.calls) as [string, { session: string; cwd: string }];
+    expect(requestId).toBe('r1');
+    expect(reply.cwd).toBe('/proj');
+
+    const spawn = lastCall(vi.mocked(ipc.spawnPty).mock.calls)[0];
+    expect(spawn).toMatchObject({ tabId: reply.session, agent: 'qwen', model: 'basalt', cwd: '/proj' });
+    // You were somewhere; an agent opening a session doesn't move you.
+    expect(currentSessionTab()).toBeNull();
+
+    // Once it's up: the task is pasted, then submitted as its own keystroke.
+    // Not at once: Qwen's SessionStart comes before its input is enabled, and
+    // it ignores an Enter right after a paste.
+    act(() => status()(reply.session, 'idle'));
+    expect(ipc.writeToPty).not.toHaveBeenCalled();
+    await waitFor(() => expect(ipc.writeToPty).toHaveBeenCalledWith(reply.session, '\x1b[200~Summarize the logs\x1b[201~'), { timeout: 2000 });
+    const pastedAt = Date.now();
+    expect(ipc.writeToPty).not.toHaveBeenCalledWith(reply.session, '\r');
+    await waitFor(() => expect(ipc.writeToPty).toHaveBeenCalledWith(reply.session, '\r'), { timeout: 1500 });
+    expect(Date.now() - pastedAt).toBeGreaterThan(500);
+  });
+
+  it('refuses a branch for a session in the Inbox, which has no repo to branch', async () => {
+    const { cli } = await boot();
+    await act(async () => {
+      cli()({ requestId: 'r2', parentTabId: 'tab-loose', agent: 'qwen', model: null, name: null, branch: true, prompt: 'x' });
+    });
+    await waitFor(() => expect(ipc.cliReply).toHaveBeenCalledWith('r2', { error: expect.stringContaining('Inbox') }));
+    expect(ipc.spawnPty).not.toHaveBeenCalled();
   });
 });

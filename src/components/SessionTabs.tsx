@@ -3,6 +3,7 @@ import { sessionState, STATE_DOT } from '@/lib/sessions';
 import { cn, ICON_BUTTON } from '@/lib/utils';
 import type { Tab } from '@/types';
 import IssueChip, { useIssueName } from './IssueChip';
+import AgentTag from './AgentTag';
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac/i.test(navigator.userAgent);
 
@@ -93,6 +94,7 @@ export default function SessionTabs({
             >
               {active && <span className="absolute inset-x-0 top-0 h-0.5 bg-primary" />}
               <span className={cn('w-2 h-2 shrink-0 rounded-full box-border', STATE_DOT[sessionState(tab)])} />
+              {tab.agent === 'qwen' && <AgentTag agent="qwen" />}
               <TabName name={tab.name} />
               {panes > 1 && (
                 <span

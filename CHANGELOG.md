@@ -11,6 +11,27 @@ listed here; see `git log` for the full history.
 
 ## [Unreleased]
 
+### Added
+
+- **Qwen Code sessions.** New Session has an Agent choice: Claude or Qwen.
+  A Qwen session gets the same live status, "what it's doing" caption,
+  desktop notifications and auto-naming as a Claude one. You pick its server
+  from the ones in your `~/.qwen/settings.json`, and a server that isn't
+  answering can't be picked. Once both agents are in use, every session row
+  and the command palette show which agent it is (a small C or Q), and
+  "qwen" in the palette finds Qwen sessions.
+- **Own branch.** A project session can run in a git worktree of its own on
+  a `tmt/…` branch, so two agents in one project don't edit the same files.
+  The option is on by default when another session is already live in that
+  project. Closing the session removes the worktree; if it holds work, you're
+  asked first.
+- **Agents can start each other's sessions.** From inside a session,
+  `"$TMT" start --agent qwen "<task>"` opens a Qwen (or Claude) session in the
+  same project, in the background, and hands it the task; `"$TMT" wait` and
+  `"$TMT" read` wait for it and read its answer. The new session is listed
+  under the one that started it, so you see who delegated what, and you answer
+  its questions in the app as usual.
+
 ## [0.32.0] - 2026-11-17
 
 ### Added

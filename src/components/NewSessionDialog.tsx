@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import ModalDialog, { DIALOG_BUTTON, DIALOG_PRIMARY, DialogClose } from './ui/dialog';
-import { History, Inbox, Pencil, Plus } from 'lucide-react';
+import { GitBranch, History, Inbox, Pencil, Plus } from 'lucide-react';
 import { projectHue, type Tab } from '@/types';
 import { cn, folderName } from '@/lib/utils';
 import { fetchIssue, issuePrompt, jiraOn, parseIssueInput, sessionsForIssue } from '@/lib/jira';
 import { compactAge, recencyOf } from '@/lib/sessions';
 import { useSettings } from '@/lib/settings-store';
 import type { NewSessionKind } from './SessionsSidebar';
+import type { AgentId } from '@/types';
+import * as ipc from '@/lib/ipc';
+import { AGENT_LABEL, lastAgent, lastQwenModel, pickModel, rememberAgent, rememberModels, type NewSessionAgent } from '@/lib/agents';
+import AgentTag from './AgentTag';
 
 const KINDS: { kind: NewSessionKind; label: string; hint: string }[] = [
   { kind: 'claude', label: 'Claude', hint: 'A Claude Code session.' },
@@ -37,7 +41,7 @@ export interface NewSessionDialogProps {
   counts: Map<string, number>;
   /** `prompt` is set when the session starts from a Jira issue: the key, its
    *  title and link, handed to Claude without pressing Enter. */
-  onStart: (dir: string | null, kind: NewSessionKind, name: string, prompt?: string) => void;
+  onStart: (dir: string | null, kind: NewSessionKind, name: string, prompt: string | undefined, agent: NewSessionAgent) => void;
   onAddProject: () => void;
   /** Open with this Jira issue filled in (from an issue card). */
   initialIssue?: { key: string; summary: string } | null;
@@ -64,6 +68,11 @@ export default function NewSessionDialog({
 }: NewSessionDialogProps) {
   const [dir, setDir] = useState<string | null>(null);
   const [kind, setKind] = useState<NewSessionKind>('claude');
+  const [agent, setAgent] = useState<AgentId>('claude');
+  /** Null while the servers are being asked. */
+  const [qwen, setQwen] = useState<ipc.QwenModels | null>(null);
+  const [model, setModel] = useState<string | null>(null);
+  const [ownBranch, setOwnBranch] = useState(false);
   const [name, setName] = useState('');
   const [issueInput, setIssueInput] = useState('');
   const [summary, setSummary] = useState<{ key: string; text: string } | null>(null);
@@ -104,12 +113,33 @@ export default function NewSessionDialog({
     if (!open) return;
     setDir(defaultDir);
     setKind('claude');
+    setAgent(lastAgent());
+    setQwen(null);
     setName('');
     setIssueInput(initialIssue?.key ?? '');
     // An empty summary (the card hadn't loaded yet) is no summary: leave it
     // to the lookup, or the session ends up named after the bare key.
     setSummary(initialIssue?.summary ? { key: initialIssue.key, text: initialIssue.summary } : null);
   }, [open, defaultDir, initialIssue]);
+
+  // Qwen's servers are asked only once Qwen is the pick: each check can take
+  // up to two seconds on a server that's down.
+  useEffect(() => {
+    if (!open || agent !== 'qwen' || qwen) return;
+    let alive = true;
+    ipc.qwenModels()
+      .then((list) => { rememberModels(list.models); if (alive) { setQwen(list); setModel(pickModel(list, lastQwenModel())?.id ?? null); } })
+      .catch(() => { if (alive) setQwen({ models: [], defaultId: null }); });
+    return () => { alive = false; };
+  }, [open, agent, qwen]);
+
+  // A second live session in the same project is the case where two agents
+  // trip over each other's files — so that's when "Own branch" starts ticked.
+  const liveHere = dir !== null && sessions.some((t) =>
+    t.kind === 'claude' && t.projectDir === dir && !t.archived && !t.exited && !t.dormant);
+  useEffect(() => { setOwnBranch(liveHere); }, [liveHere, open]);
+  const agentKind = kind !== 'shell';
+  const qwenBlocked = agentKind && agent === 'qwen' && !model;
 
   // A folder added from here is the one you meant to start in.
   const known = useRef(projects);
@@ -123,14 +153,21 @@ export default function NewSessionDialog({
   const resume = (tabId: string) => { onOpenChange(false); onResume?.(tabId); };
   const start = (forceNew = false) => {
     if (!forceNew && existing.length) { resume(existing[0].id); return; }
+    if (qwenBlocked) return;
     onOpenChange(false);
-    if (!issueKey) { onStart(dir, kind, name.trim()); return; }
+    const picked: NewSessionAgent = {
+      agent,
+      ...(agent === 'qwen' && model ? { model } : {}),
+      worktree: agentKind && dir !== null && ownBranch,
+    };
+    if (agentKind) rememberAgent(agent, picked.model);
+    if (!issueKey) { onStart(dir, kind, name.trim(), undefined, picked); return; }
     const title = issueTitle ? `${issueKey} · ${issueTitle}` : issueKey;
     // The ticket, or the project's template from Settings › Jira — and it
     // lands unsubmitted, the same as starting a session from a To-Do.
     const prompt = kind === 'shell' ? undefined
       : issuePrompt(settings.jiraPromptTemplates ?? {}, issueKey, issueTitle, jiraBaseUrl);
-    onStart(dir, kind, name.trim() || title.slice(0, 80), prompt);
+    onStart(dir, kind, name.trim() || title.slice(0, 80), prompt, picked);
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -166,7 +203,7 @@ export default function NewSessionDialog({
       footer={(
         <>
           <span className="text-[11.5px] text-muted-foreground">
-            <kbd className="px-1 rounded-sm border border-border bg-raised font-mono text-[11px] text-dim">⌘N</kbd> again starts Claude in {defaultDir ? folderName(defaultDir) : 'the Inbox'}
+            <kbd className="px-1 rounded-sm border border-border bg-raised font-mono text-[11px] text-dim">⌘N</kbd> again starts {AGENT_LABEL[lastAgent()]} in {defaultDir ? folderName(defaultDir) : 'the Inbox'}
           </span>
           <DialogClose className={cn(DIALOG_BUTTON, 'ml-auto')}>
             Cancel
@@ -183,6 +220,7 @@ export default function NewSessionDialog({
           <button
             type="button"
             className={DIALOG_PRIMARY}
+            disabled={qwenBlocked && existing.length === 0}
             onClick={() => start()}
           >
             {existing.length > 0 ? 'Resume latest' : 'Start session'}
@@ -236,6 +274,42 @@ export default function NewSessionDialog({
             ))}
           </div>
 
+          {agentKind && (
+            <div className="flex flex-col gap-1.5">
+              <div className="text-[12px] font-semibold text-muted-foreground">Agent</div>
+              <div role="radiogroup" aria-label="Agent" className="flex gap-2">
+                {(['claude', 'qwen'] as const).map((a) => (
+                  <button
+                    key={a}
+                    type="button"
+                    role="radio"
+                    aria-checked={agent === a}
+                    onClick={() => setAgent(a)}
+                    className={cn(
+                      'flex items-center gap-2 h-[30px] px-2.5 rounded-sm border cursor-pointer font-inherit text-[13px]',
+                      agent === a ? 'border-primary bg-primary/10 text-foreground' : 'border-border bg-transparent text-dim hover:border-border-hover',
+                    )}
+                  >
+                    <AgentTag agent={a} />{AGENT_LABEL[a]}
+                  </button>
+                ))}
+              </div>
+              {agent === 'qwen' && <QwenServers list={qwen} value={model} onChange={setModel} />}
+            </div>
+          )}
+
+          {agentKind && dir !== null && (
+            <label className="flex items-start gap-2 text-[12.5px] text-dim cursor-pointer">
+              <input type="checkbox" checked={ownBranch} onChange={(e) => setOwnBranch(e.target.checked)} className="mt-[3px]" />
+              <span>
+                <span className="inline-flex items-center gap-1 text-foreground"><GitBranch size={12} /> Own branch</span>
+                <span className="block text-[11.5px] text-muted-foreground">
+                  A worktree on <span className="font-mono">tmt/…</span>, so it doesn’t edit the same files as other sessions here.
+                </span>
+              </span>
+            </label>
+          )}
+
           {jiraOn(settings) && (
             <label className="flex flex-col gap-1.5">
               <span className="text-[12px] font-semibold text-muted-foreground">
@@ -287,7 +361,7 @@ export default function NewSessionDialog({
 
           <label className="flex flex-col gap-1.5">
             <span className="text-[12px] font-semibold text-muted-foreground">
-              Name <span className="font-normal text-faint">— optional{kind !== 'shell' && ', Claude names it otherwise'}</span>
+              Name <span className="font-normal text-faint">— optional{kind !== 'shell' && ', named from the first prompt otherwise'}</span>
             </span>
             <input
               ref={nameRef}
@@ -300,11 +374,53 @@ export default function NewSessionDialog({
             />
           </label>
           <div className="font-mono text-[11px] text-muted-foreground truncate" title={dir ?? undefined}>
-            {dir ?? '~/.tmt/scratch/<new>'}
+            {dir && agentKind && ownBranch ? `~/.tmt/worktrees/${folderName(dir)}/<new>` : dir ?? '~/.tmt/scratch/<new>'}
           </div>
         </div>
       </div>
 
     </ModalDialog>
+  );
+}
+
+/** The Qwen servers from the user's own settings, each with whether it
+ *  answered just now. One that's down can't be picked; availability is
+ *  plain text, not a status colour — those are a session's (docs/design.md). */
+function QwenServers({ list, value, onChange }: {
+  list: ipc.QwenModels | null;
+  value: string | null;
+  onChange: (id: string) => void;
+}) {
+  if (!list) return <div className="text-[11.5px] text-muted-foreground">Checking Qwen servers…</div>;
+  if (list.models.length === 0) {
+    return <div className="text-[11.5px] text-muted-foreground">No servers in ~/.qwen/settings.json (modelProviders).</div>;
+  }
+  const none = !list.models.some((m) => m.up);
+  return (
+    <div role="radiogroup" aria-label="Qwen server" className="flex flex-col rounded-sm border border-border overflow-hidden">
+      {list.models.map((m) => (
+        <button
+          key={m.id}
+          type="button"
+          role="radio"
+          aria-checked={value === m.id}
+          disabled={!m.up}
+          onClick={() => onChange(m.id)}
+          className={cn(
+            'flex items-center gap-2 w-full h-[28px] px-2.5 border-none font-inherit text-left text-[12.5px]',
+            !m.up ? 'bg-transparent text-faint cursor-default'
+              : value === m.id ? 'bg-selected text-foreground cursor-pointer' : 'bg-transparent text-dim hover:bg-hover cursor-pointer',
+          )}
+        >
+          <span className="flex-1 truncate">{m.name}</span>
+          <span className="font-mono text-[11px] text-muted-foreground">{m.up ? m.baseUrl.replace(/^https?:\/\//, '').replace(/\/v1$/, '') : 'not answering'}</span>
+        </button>
+      ))}
+      {none && (
+        <div className="px-2.5 py-1.5 border-t border-border text-[11.5px] text-muted-foreground">
+          None of them answers — start one (Basalt, Strata, Ollama…) and reopen this dialog.
+        </div>
+      )}
+    </div>
   );
 }

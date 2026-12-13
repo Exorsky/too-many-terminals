@@ -1,5 +1,16 @@
 export type TabKind = 'claude' | 'shell' | 'file';
 
+/** Which agent runs in a `kind: 'claude'` tab — that kind means "an agent's
+ *  terminal". Absent on a tab means Claude, so nothing saved before Qwen
+ *  needs migrating. See docs/features/qwen.md. */
+export type AgentId = 'claude' | 'qwen';
+
+/** A session's own git worktree, made by the app (`worktree.rs`). */
+export interface SessionWorktree {
+  path: string;
+  branch: string;
+}
+
 /** The two product modes. Projects are deliberately not one of them — a
  *  project organizes sessions and tasks, it isn't a place you navigate to.
  *  See docs/architecture.md. */
@@ -44,6 +55,16 @@ export interface Tab {
   archived?: boolean;
   /** Claude session id when resuming a past session. */
   resumeSessionId: string | null;
+  /** Which agent; absent is Claude. */
+  agent?: AgentId;
+  /** Qwen only: the server it runs on, as `qwen --model` takes it. */
+  model?: string;
+  /** Set when the session runs in a worktree of its own: `cwd` is then its
+   *  path, and `projectDir` the project it was made from. */
+  worktree?: SessionWorktree;
+  /** The session whose agent opened this one with `tmt start` — the sidebar
+   *  nests it under that one. */
+  parentId?: string;
   /** True once the underlying pty process has exited. */
   exited: boolean;
   status: TabStatus;
@@ -219,6 +240,10 @@ export interface SavedTab {
   pinned?: boolean;
   gitStart?: string | null;
   writes?: number;
+  agent?: AgentId;
+  model?: string;
+  worktree?: SessionWorktree;
+  parentId?: string;
 }
 
 export interface WorkspaceState {

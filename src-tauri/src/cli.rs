@@ -1,0 +1,365 @@
+//! `tmt start / wait / read`: lets an agent in one session open another
+//! session, wait for its turn to end and read its answer — so when Claude
+//! hands work to Qwen, the Qwen session is a row you can watch, answer and
+//! stop, not a process hidden inside Claude's shell. See docs/features/qwen.md.
+//!
+//! The same executable is the client (`<exe> start …`, found through the
+//! `TMT` env var every agent session gets), and it talks to the running app
+//! over the hook pipe, which here answers with one line. The state below is
+//! plain Rust; `hook_server.rs` wires it to the pipe and the frontend.
+
+use std::collections::HashMap;
+use std::io::{BufRead, Read, Write};
+use std::sync::Mutex;
+
+use serde::Serialize;
+use serde_json::{json, Value};
+use tokio::sync::oneshot;
+
+/// How a session's turn ended, as `wait` reports it.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+pub enum Outcome {
+    /// The agent finished its turn (Stop hook).
+    Done,
+    /// It's asking — a permission prompt. Only a person answers those.
+    NeedsInput { asking: Option<String> },
+    /// Its process is gone.
+    Exited,
+}
+
+/// What a hook event means for a session's turn.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Turn {
+    /// A prompt was submitted or a tool started: a turn is under way.
+    Started,
+    Stopped,
+    Asking(Option<String>),
+    Exited,
+}
+
+#[derive(Default)]
+struct TabTurn {
+    /// How the latest turn ended; `None` while one is under way or none has.
+    last: Option<Outcome>,
+    waiters: Vec<oneshot::Sender<Outcome>>,
+    transcript: Option<String>,
+}
+
+/// Per-session turn state, waiters, and in-flight `start` requests. Managed
+/// as Tauri state; every method is a short lock, never held across I/O.
+#[derive(Default)]
+pub struct Cli {
+    tabs: Mutex<HashMap<String, TabTurn>>,
+    starts: Mutex<HashMap<String, oneshot::Sender<Value>>>,
+}
+
+impl Cli {
+    /// Records a hook event for `tab`, waking anyone waiting on its turn.
+    pub fn observe(&self, tab: &str, turn: Turn) {
+        let mut tabs = self.tabs.lock().unwrap();
+        let entry = tabs.entry(tab.to_string()).or_default();
+        let outcome = match turn {
+            Turn::Started => {
+                entry.last = None;
+                return;
+            }
+            Turn::Stopped => Outcome::Done,
+            Turn::Asking(asking) => Outcome::NeedsInput { asking },
+            Turn::Exited => Outcome::Exited,
+        };
+        // Handed to whoever is waiting; kept for the next `wait` only if no
+        // one took it (a waiter that timed out has dropped its end).
+        let mut taken = false;
+        for waiter in entry.waiters.drain(..) {
+            taken |= waiter.send(outcome.clone()).is_ok();
+        }
+        entry.last = (!taken || outcome == Outcome::Exited).then_some(outcome);
+    }
+
+    /// Makes a session known before it has reported anything — one opened by
+    /// `tmt start`, which is waited on before its agent is even up.
+    pub fn register(&self, tab: &str) {
+        self.tabs.lock().unwrap().entry(tab.to_string()).or_default();
+    }
+
+    pub fn set_transcript(&self, tab: &str, path: String) {
+        self.tabs.lock().unwrap().entry(tab.to_string()).or_default().transcript = Some(path);
+    }
+
+    pub fn transcript(&self, tab: &str) -> Option<String> {
+        self.tabs.lock().unwrap().get(tab).and_then(|t| t.transcript.clone())
+    }
+
+    /// How the latest turn ended, if it has and no `wait` has been told yet;
+    /// else a receiver that gets it when it does. Each end is handed out
+    /// once, so a second `wait` waits for the next turn rather than getting
+    /// the one already reported. (Exited stays: nothing follows it.) `Err`
+    /// for a session this app hasn't heard of — a wrong id would otherwise
+    /// wait forever.
+    pub fn wait(&self, tab: &str) -> Result<Result<Outcome, oneshot::Receiver<Outcome>>, String> {
+        let mut tabs = self.tabs.lock().unwrap();
+        let entry = tabs.get_mut(tab).ok_or_else(|| format!("unknown session {tab}"))?;
+        if let Some(outcome) = &entry.last {
+            let outcome = outcome.clone();
+            if outcome != Outcome::Exited {
+                entry.last = None;
+            }
+            return Ok(Ok(outcome));
+        }
+        let (tx, rx) = oneshot::channel();
+        entry.waiters.push(tx);
+        Ok(Err(rx))
+    }
+
+    pub fn pending_start(&self, id: String) -> oneshot::Receiver<Value> {
+        let (tx, rx) = oneshot::channel();
+        self.starts.lock().unwrap().insert(id, tx);
+        rx
+    }
+
+    /// The frontend's answer to a `start` (the new session, or an error).
+    pub fn finish_start(&self, id: &str, reply: Value) {
+        if let Some(tx) = self.starts.lock().unwrap().remove(id) {
+            let _ = tx.send(reply);
+        }
+    }
+}
+
+/// The text of the last assistant message in a transcript, Claude's or
+/// Qwen's: Claude keeps it in `message.content[]` (`type: "text"`), Qwen in
+/// `message.parts[]` (`text`, with reasoning marked `thought`). A turn that
+/// ended on a tool call has no text; the latest one that has text wins.
+pub fn last_reply(transcript: &str) -> Option<String> {
+    transcript.lines().rev().find_map(|line| {
+        let record: Value = serde_json::from_str(line).ok()?;
+        if record.get("type")?.as_str()? != "assistant" {
+            return None;
+        }
+        let message = record.get("message")?;
+        let texts: Vec<&str> = if let Some(content) = message.get("content") {
+            match content {
+                Value::String(s) => vec![s.as_str()],
+                Value::Array(items) => items
+                    .iter()
+                    .filter(|i| i.get("type").and_then(Value::as_str) == Some("text"))
+                    .filter_map(|i| i.get("text").and_then(Value::as_str))
+                    .collect(),
+                _ => vec![],
+            }
+        } else {
+            message
+                .get("parts")?
+                .as_array()?
+                .iter()
+                .filter(|p| !p.get("thought").and_then(Value::as_bool).unwrap_or(false))
+                .filter_map(|p| p.get("text").and_then(Value::as_str))
+                .collect()
+        };
+        let text = texts.join("\n").trim().to_string();
+        (!text.is_empty()).then_some(text)
+    })
+}
+
+const USAGE: &str = "\
+usage: \"$TMT\" start [--agent claude|qwen] [--model ID] [--branch] [--name NAME] <prompt… | ->
+       \"$TMT\" wait <session> [--timeout SECONDS]
+       \"$TMT\" read <session>
+
+start  opens a session beside this one (same project) and submits the prompt;
+       `-` reads it from stdin. --branch runs it in a worktree of its own.
+       Prints {\"session\": id, \"branch\": …, \"cwd\": …}.
+wait   blocks until that session's turn ends. Prints {\"outcome\": \"done\" |
+       \"needs_input\" | \"exited\" | \"timeout\", …}. needs_input means a
+       permission prompt: the person answers it in the app. Each turn's end is
+       reported once; waiting again waits for the next. --timeout defaults to
+       3600 seconds.
+read   prints the session's last answer.";
+
+/// How long `wait` waits unless told otherwise. A turn whose end never
+/// arrives (a hook that didn't run) must not hold the caller forever.
+pub const DEFAULT_WAIT_SECS: u64 = 3600;
+
+/// The client: parses the command line into one request for the pipe.
+fn request(args: &[String]) -> Result<(&'static str, Value), String> {
+    let (verb, rest) = args.split_first().ok_or(USAGE)?;
+    match verb.as_str() {
+        "start" => {
+            let (mut agent, mut model, mut name, mut branch) = ("claude".to_string(), None, None, false);
+            let mut words: Vec<String> = Vec::new();
+            let mut it = rest.iter();
+            while let Some(a) = it.next() {
+                match a.as_str() {
+                    "--agent" => agent = it.next().cloned().ok_or("--agent needs a value")?,
+                    "--model" => model = Some(it.next().cloned().ok_or("--model needs a value")?),
+                    "--name" => name = Some(it.next().cloned().ok_or("--name needs a value")?),
+                    "--branch" => branch = true,
+                    _ => words.push(a.clone()),
+                }
+            }
+            if agent != "claude" && agent != "qwen" {
+                return Err(format!("unknown agent {agent} (claude or qwen)"));
+            }
+            let prompt = if words == ["-"] {
+                let mut s = String::new();
+                std::io::stdin().read_to_string(&mut s).map_err(|e| e.to_string())?;
+                s
+            } else {
+                words.join(" ")
+            };
+            if prompt.trim().is_empty() {
+                return Err("start needs a prompt".into());
+            }
+            Ok(("cli:start", json!({ "agent": agent, "model": model, "name": name, "branch": branch, "prompt": prompt })))
+        }
+        "wait" => {
+            let (session, timeout) = match rest {
+                [session] => (session, DEFAULT_WAIT_SECS),
+                [session, flag, secs] | [flag, secs, session] if flag == "--timeout" => {
+                    (session, secs.parse::<u64>().map_err(|_| "--timeout needs a number of seconds")?)
+                }
+                _ => return Err("wait needs a session id".into()),
+            };
+            Ok(("cli:wait", json!({ "session": session, "timeout": timeout })))
+        }
+        "read" => {
+            let [session] = rest else { return Err("read needs a session id".into()) };
+            Ok(("cli:read", json!({ "session": session })))
+        }
+        _ => Err(USAGE.into()),
+    }
+}
+
+/// Entry point for `<exe> start|wait|read …`. Returns the exit code.
+pub fn run(args: &[String]) -> i32 {
+    let (Ok(tab), Ok(pipe)) = (std::env::var("TOO_MANY_TERMINALS_TAB_ID"), std::env::var("TOO_MANY_TERMINALS_PIPE")) else {
+        eprintln!("tmt: only works inside a Too Many Terminals session");
+        return 2;
+    };
+    let (event, data) = match request(args) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("{e}");
+            return 2;
+        }
+    };
+    let line = json!({ "tabId": tab, "event": event, "data": data.to_string() }).to_string();
+    match exchange(&pipe, &line) {
+        Ok(reply) => {
+            let reply: Value = serde_json::from_str(&reply).unwrap_or(Value::Null);
+            if let Some(error) = reply.get("error").and_then(Value::as_str) {
+                eprintln!("tmt: {error}");
+                return 1;
+            }
+            match reply.get("text").and_then(Value::as_str) {
+                Some(text) => println!("{text}"),
+                None => println!("{reply}"),
+            }
+            0
+        }
+        Err(e) => {
+            eprintln!("tmt: can't reach the app: {e}");
+            1
+        }
+    }
+}
+
+/// One request line out, one reply line back.
+fn exchange(pipe: &str, line: &str) -> std::io::Result<String> {
+    #[cfg(windows)]
+    let stream = std::fs::OpenOptions::new().read(true).write(true).open(pipe)?;
+    #[cfg(not(windows))]
+    let stream = std::os::unix::net::UnixStream::connect(pipe)?;
+    let mut writer = &stream;
+    writeln!(writer, "{line}")?;
+    writer.flush()?;
+    let mut reply = String::new();
+    std::io::BufReader::new(&stream).read_line(&mut reply)?;
+    // No line at all: the app went away before answering. Not a success.
+    if reply.trim().is_empty() {
+        return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "the app closed before answering"));
+    }
+    Ok(reply)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn s(v: &[&str]) -> Vec<String> {
+        v.iter().map(|x| x.to_string()).collect()
+    }
+
+    #[test]
+    fn a_turn_ends_for_the_waiter_however_it_ends() {
+        let cli = Cli::default();
+        assert!(cli.wait("nope").is_err(), "an unknown session is an error, not a hang");
+
+        cli.register("q");
+        let Ok(Err(mut rx)) = cli.wait("q") else { panic!("should wait") };
+        cli.observe("q", Turn::Started);
+        assert!(rx.try_recv().is_err());
+        cli.observe("q", Turn::Stopped);
+        assert_eq!(rx.try_recv(), Ok(Outcome::Done));
+
+        // That end was handed to the waiter; the next wait waits for a new one.
+        let Ok(Err(gone)) = cli.wait("q") else { panic!("an end already reported is not reported again") };
+        drop(gone); // as a wait that timed out does
+        cli.observe("q", Turn::Started);
+        cli.observe("q", Turn::Stopped);
+        // Ended before anyone waited: answered at once, and only once.
+        assert_eq!(cli.wait("q").unwrap().unwrap(), Outcome::Done);
+        let Ok(Err(mut rx)) = cli.wait("q") else { panic!("the next wait waits for the next turn") };
+        cli.observe("q", Turn::Asking(Some("Allow edit?".into())));
+        assert_eq!(rx.try_recv(), Ok(Outcome::NeedsInput { asking: Some("Allow edit?".into()) }));
+        cli.observe("q", Turn::Exited);
+        assert_eq!(cli.wait("q").unwrap().unwrap(), Outcome::Exited);
+    }
+
+    #[test]
+    fn a_start_reply_reaches_its_request() {
+        let cli = Cli::default();
+        let mut rx = cli.pending_start("r1".into());
+        cli.finish_start("r2", json!({ "x": 1 }));
+        assert!(rx.try_recv().is_err());
+        cli.finish_start("r1", json!({ "session": "t9" }));
+        assert_eq!(rx.try_recv().unwrap()["session"], "t9");
+    }
+
+    #[test]
+    fn last_reply_reads_qwen_and_claude_transcripts() {
+        let qwen = [
+            r#"{"type":"user","message":{"role":"user","parts":[{"text":"hi"}]}}"#,
+            r#"{"type":"assistant","message":{"role":"model","parts":[{"text":"thinking…","thought":true},{"text":"ok"}]}}"#,
+            r#"{"type":"system","subtype":"ui_telemetry"}"#,
+        ]
+        .join("\n");
+        assert_eq!(last_reply(&qwen).as_deref(), Some("ok"));
+
+        let claude = [
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Looking."},{"type":"tool_use","name":"Read"}]}}"#,
+            r#"{"type":"user","message":{"content":[{"type":"tool_result"}]}}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Done: 3 files."}]}}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash"}]}}"#,
+        ]
+        .join("\n");
+        assert_eq!(last_reply(&claude).as_deref(), Some("Done: 3 files."));
+        assert_eq!(last_reply("not json\n"), None);
+    }
+
+    #[test]
+    fn the_command_line_becomes_one_request() {
+        let (event, data) = request(&s(&["start", "--agent", "qwen", "--branch", "summarize", "the", "logs"])).unwrap();
+        assert_eq!(event, "cli:start");
+        assert_eq!(data["agent"], "qwen");
+        assert_eq!(data["branch"], true);
+        assert_eq!(data["prompt"], "summarize the logs");
+        assert_eq!(request(&s(&["wait", "t1"])).unwrap(), ("cli:wait", json!({ "session": "t1", "timeout": 3600 })));
+        assert_eq!(request(&s(&["wait", "t1", "--timeout", "90"])).unwrap().1["timeout"], 90);
+        assert!(request(&s(&["wait", "t1", "--timeout", "soon"])).is_err());
+        assert!(request(&s(&["start", "--agent", "gpt", "x"])).is_err());
+        assert!(request(&s(&["start"])).is_err());
+        assert!(request(&s(&["read"])).is_err());
+        assert!(request(&s(&["frobnicate"])).is_err());
+    }
+}

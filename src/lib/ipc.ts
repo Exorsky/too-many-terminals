@@ -14,7 +14,7 @@ import {
   requestPermission,
   sendNotification,
 } from '@tauri-apps/plugin-notification';
-import type { AppSettings, SessionHistoryEntry, SessionStat, SessionUsageStats, ShellOption, TabStatus, TranscriptHit, TranscriptTurn, WorkspaceState } from '@/types';
+import type { AgentId, AppSettings, SessionWorktree, SessionHistoryEntry, SessionStat, SessionUsageStats, ShellOption, TabStatus, TranscriptHit, TranscriptTurn, WorkspaceState } from '@/types';
 
 export interface DirEntry {
   name: string;
@@ -31,6 +31,12 @@ export interface SpawnPtyOptions {
   cols: number;
   rows: number;
   onData: (data: Uint8Array) => void;
+  /** Which agent, for kind "claude"; absent is Claude. */
+  agent?: AgentId;
+  /** Qwen's `--model`. */
+  model?: string | null;
+  /** Where `.env` is read from when it isn't `cwd` (a worktree's project). */
+  envDir?: string | null;
 }
 
 export async function spawnPty(opts: SpawnPtyOptions): Promise<void> {
@@ -44,7 +50,39 @@ export async function spawnPty(opts: SpawnPtyOptions): Promise<void> {
     cols: opts.cols,
     rows: opts.rows,
     onData: channel,
+    agent: opts.agent ?? null,
+    model: opts.model ?? null,
+    envDir: opts.envDir ?? null,
   });
+}
+
+/** A Qwen server from the user's `~/.qwen/settings.json`, checked just now. */
+export interface QwenModel {
+  id: string;
+  name: string;
+  baseUrl: string;
+  up: boolean;
+}
+
+export interface QwenModels {
+  models: QwenModel[];
+  /** What a bare `qwen` would start on (`model.name`). */
+  defaultId: string | null;
+}
+
+export function qwenModels(): Promise<QwenModels> {
+  return invoke<QwenModels>('qwen_models');
+}
+
+/** A worktree on a branch of its own, for a new session in `repo`. */
+export function createWorktree(repo: string, name: string): Promise<SessionWorktree> {
+  return invoke<SessionWorktree>('create_worktree', { repo, name });
+}
+
+/** `removed`, or `hasWork` when it holds work and `force` was false — then
+ *  nothing was touched. */
+export function removeWorktree(repo: string, wt: SessionWorktree, force: boolean): Promise<'removed' | 'hasWork'> {
+  return invoke<'removed' | 'hasWork'>('remove_worktree', { repo, path: wt.path, branch: wt.branch, force });
 }
 
 export function writeToPty(tabId: string, data: string): void {
@@ -96,6 +134,26 @@ export function getSessionActivity(cwd: string, sessionId: string): Promise<Sess
 
 /** Fired once a background `claude -p` call has generated a short title for
  *  a Claude tab from its first prompt. */
+/** A `tmt start` from an agent inside a session (cli.rs). */
+export interface CliStartRequest {
+  requestId: string;
+  parentTabId: string;
+  agent: AgentId;
+  model: string | null;
+  name: string | null;
+  branch: boolean;
+  prompt: string;
+}
+
+export function onCliStart(callback: (req: CliStartRequest) => void): Promise<UnlistenFn> {
+  return listen<CliStartRequest>('cli-start', (event) => callback(event.payload));
+}
+
+/** The answer to a `tmt start`: the session opened, or `{ error }`. */
+export function cliReply(requestId: string, reply: Record<string, unknown>): Promise<void> {
+  return invoke('cli_reply', { requestId, reply });
+}
+
 export function onTabNamed(
   callback: (tabId: string, name: string) => void,
 ): Promise<UnlistenFn> {

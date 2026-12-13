@@ -4,7 +4,7 @@ import {
   focusPane, isEmptyLayout, nextShellNumber, removeSession, resizeSeam, sessionContent,
   singlePaneLayout, splitPane, type Edge, type Layout, type PaneContent,
 } from './panes';
-import { UNNAMED_SESSION } from './sessions';
+import { isUnnamed } from './sessions';
 
 /** Key of the layout shown when no session tab is open — Home, plus any file
  *  opened from the explorer before a session was. */
@@ -259,7 +259,7 @@ export function tabsReducer(state: TabsState, action: TabsAction): TabsState {
       return patch(action.tabId, (t) => ({ ...t, name: action.name }));
 
     case 'autoName':
-      return patch(action.tabId, (t) => (t.name === UNNAMED_SESSION ? { ...t, name: action.name } : t));
+      return patch(action.tabId, (t) => (isUnnamed(t.name) ? { ...t, name: action.name } : t));
 
     case 'exited':
       return patch(action.tabId, (t) => ({ ...t, exited: true }));

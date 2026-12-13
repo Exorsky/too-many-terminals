@@ -254,6 +254,12 @@ One place defines what a session's live state looks like —
 | `requires_response` | `MessageCircle`, pulsing | `attention` | Blocked on you — the only state allowed to chase you (see the strip below) |
 | `new` | `Circle` | muted | Just spawned, no status yet |
 
+**Which agent** (Claude or Qwen) is not a colour either: `AgentTag` is a
+letter in a 1px frame, in `dim`, beside the status dot. A brand colour would
+collide with this vocabulary (Claude's orange reads as `attention`). It
+appears only once two agents are in play. See
+[features/qwen.md](features/qwen.md#seeing-whos-who).
+
 These four colors are **reserved** for this vocabulary. Nothing else in the
 UI reuses `success`/`warning`/`attention`/`destructive` for decoration —
 if a color looks like a status color, it must mean a status.

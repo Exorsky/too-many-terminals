@@ -1,4 +1,5 @@
 mod activity;
+mod cli;
 mod claude;
 mod commands;
 mod dotenv;
@@ -11,6 +12,7 @@ mod hooks;
 mod jira;
 mod namer;
 mod pty;
+mod qwen;
 mod session_history;
 mod session_stats;
 mod session_transfer;
@@ -19,11 +21,13 @@ mod settings;
 mod tasks;
 mod shell;
 mod workspace;
+mod worktree;
 
 use pty::PtyManager;
 use tauri::Manager;
 
 pub use hooks::run_hook_client;
+pub use cli::run as run_cli;
 
 /// The hook pipe path is fixed for this process's lifetime (keyed by PID) —
 /// computed once at startup and shared between the server (which binds it)
@@ -39,6 +43,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
         .manage(PtyManager::default())
+        .manage(cli::Cli::default())
         .setup(|app| {
             // A dev run and an installed build look identical once they're both
             // open — mark the debug one so you always know which is which.
@@ -51,11 +56,24 @@ pub fn run() {
             let pipe_path = hook_server::pipe_path();
             let naming_queue = namer::NamingQueue::spawn(handle.clone());
             hook_server::start(handle, naming_queue, pipe_path.clone());
+            // Qwen Code reads hooks from the user's settings, not per project —
+            // see hooks::install_qwen_hooks. Once per launch, off the UI thread.
+            std::thread::spawn(|| {
+                if let (Some(home), Ok(exe)) = (dirs::home_dir(), std::env::current_exe()) {
+                    if let Err(e) = hooks::install_qwen_hooks(&home.join(".qwen"), &hooks::qwen_exe_path(&exe.to_string_lossy())) {
+                        eprintln!("qwen hooks not installed: {e}");
+                    }
+                }
+            });
             app.manage(HookEnv { pipe_path });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::pty_spawn,
+            commands::qwen_models,
+            commands::cli_reply,
+            commands::create_worktree,
+            commands::remove_worktree,
             commands::pty_write,
             commands::pty_resize,
             commands::pty_kill,

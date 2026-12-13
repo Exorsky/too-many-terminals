@@ -16,11 +16,25 @@ use serde_json::{json, Value};
 /// The third field is the hook's tool matcher: PostToolUse only listens to the
 /// tools that can write outside the machine (see `activity::write_label`), so
 /// a Read or Grep doesn't spawn a hook process for nothing.
-const HOOK_EVENTS: [(&str, &str, &str); 7] = [
+type HookEvents = [(&'static str, &'static str, &'static str); 7];
+
+const HOOK_EVENTS: HookEvents = [
     ("SessionStart", "session-start", ""),
     ("UserPromptSubmit", "prompt-submit", ""),
     ("PreToolUse", "pre-tool-use", ""),
     ("PostToolUse", "post-tool-use", "Bash|PowerShell|mcp__.*"),
+    ("Stop", "stop", ""),
+    ("Notification", "notification", ""),
+    ("SessionEnd", "session-end", ""),
+];
+
+/// Qwen Code takes the same seven events under the same names; only its tool
+/// names differ, so PostToolUse listens to its shell tool instead of Bash.
+const QWEN_HOOK_EVENTS: HookEvents = [
+    ("SessionStart", "session-start", ""),
+    ("UserPromptSubmit", "prompt-submit", ""),
+    ("PreToolUse", "pre-tool-use", ""),
+    ("PostToolUse", "post-tool-use", "run_shell_command|mcp__.*"),
     ("Stop", "stop", ""),
     ("Notification", "notification", ""),
     ("SessionEnd", "session-end", ""),
@@ -65,6 +79,40 @@ fn build_hook_command(exe: &str, event_arg: &str) -> String {
     format!("\"{exe}\" {HOOK_MARKER} {event_arg}")
 }
 
+/// Qwen Code on Windows runs a hook as `cmd.exe /d /s /c <command>` through
+/// Node, which escapes the command's own quotes as `\"` — cmd then can't find
+/// `\"C:\…exe\"` and every hook fails without a word. So the exe goes in
+/// unquoted; a path with spaces is first made space-free (`qwen_exe_path`),
+/// and only quoted if it still has one.
+fn build_qwen_hook_command(exe: &str, event_arg: &str) -> String {
+    if exe.contains(' ') {
+        build_hook_command(exe, event_arg)
+    } else {
+        format!("{exe} {HOOK_MARKER} {event_arg}")
+    }
+}
+
+/// The exe path for Qwen's hook commands: the Windows short (8.3) form when
+/// the path has a space, as in `…\Too Many Terminals\…`. Elsewhere, or when
+/// the volume has no short names, the path as it is.
+pub fn qwen_exe_path(exe: &str) -> String {
+    #[cfg(windows)]
+    if exe.contains(' ') {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetShortPathNameW(long: *const u16, short: *mut u16, len: u32) -> u32;
+        }
+        let wide: Vec<u16> = exe.encode_utf16().chain(Some(0)).collect();
+        let mut buf = vec![0u16; 1024];
+        // SAFETY: `wide` is NUL-terminated; `buf` is as long as we say.
+        let n = unsafe { GetShortPathNameW(wide.as_ptr(), buf.as_mut_ptr(), buf.len() as u32) };
+        if n > 0 && (n as usize) < buf.len() {
+            return String::from_utf16_lossy(&buf[..n as usize]);
+        }
+    }
+    exe.to_string()
+}
+
 fn is_our_hook(command: &str) -> bool {
     command.contains(HOOK_MARKER)
         || command.contains(LEGACY_HOOK_MARKER)
@@ -90,6 +138,15 @@ fn is_our_group(group: &Value) -> bool {
 /// don't duplicate), keeps anything the user configured themselves, appends
 /// our fresh entry, and leaves unrelated top-level keys untouched.
 pub fn merge_settings(existing: Value, exe: &str) -> Value {
+    merge_events(existing, exe, &HOOK_EVENTS, build_hook_command)
+}
+
+fn merge_events(
+    existing: Value,
+    exe: &str,
+    events: &HookEvents,
+    command: fn(&str, &str) -> String,
+) -> Value {
     let mut root = match existing {
         Value::Object(map) => map,
         _ => serde_json::Map::new(),
@@ -102,7 +159,7 @@ pub fn merge_settings(existing: Value, exe: &str) -> Value {
         .unwrap_or_default();
     let mut hooks = hooks;
 
-    for (event_name, event_arg, matcher) in HOOK_EVENTS {
+    for &(event_name, event_arg, matcher) in events {
         let mut entries = hooks
             .get(event_name)
             .and_then(Value::as_array)
@@ -113,7 +170,7 @@ pub fn merge_settings(existing: Value, exe: &str) -> Value {
             "matcher": matcher,
             "hooks": [{
                 "type": "command",
-                "command": build_hook_command(exe, event_arg),
+                "command": command(exe, event_arg),
                 "timeout": 10
             }]
         }));
@@ -171,6 +228,34 @@ pub fn install_hooks(cwd: &Path, exe: &str) -> Result<bool, String> {
     Ok(true)
 }
 
+/// Merges our hooks into Qwen Code's *user* settings (`~/.qwen/settings.json`),
+/// once per app launch. User level rather than per project: Qwen runs a
+/// project's own hooks only in a trusted folder, while the user's apply
+/// everywhere. They fire for every `qwen` run, ours or not — outside this app
+/// the hook client finds no tab id and exits at once.
+///
+/// Unlike the Claude file, this one is the user's own and full of their
+/// settings: if it doesn't parse, it is left alone rather than replaced, and
+/// nothing is created when Qwen Code isn't installed (no `~/.qwen`).
+pub fn install_qwen_hooks(qwen_dir: &Path, exe: &str) -> Result<bool, String> {
+    if !qwen_dir.is_dir() {
+        return Ok(false);
+    }
+    let path = qwen_dir.join("settings.json");
+    let existing_raw = fs::read_to_string(&path).ok();
+    let existing = match existing_raw.as_deref() {
+        Some(raw) => serde_json::from_str(raw).map_err(|e| format!("{}: {e}", path.display()))?,
+        None => json!({}),
+    };
+    let updated = merge_events(existing, exe, &QWEN_HOOK_EVENTS, build_qwen_hook_command);
+    let json = serde_json::to_string_pretty(&updated).map_err(|e| e.to_string())?;
+    if existing_raw.as_deref().map(str::trim_end) == Some(json.as_str()) {
+        return Ok(false);
+    }
+    fs::write(&path, json).map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
 /// Removes just our hook entries from a project's settings, deleting the file
 /// if nothing else was in it. No-ops if the file doesn't exist.
 pub fn uninstall_hooks(cwd: &Path) -> Result<(), String> {
@@ -214,21 +299,31 @@ fn basename(path: &str) -> &str {
 /// than a bare spinner says. Deliberately shows a path/command *prefix*, not
 /// full arguments, for the same reason env var values never reach the UI
 /// (see `envTooltip` on the frontend): this is glanceable chrome, not a log.
+///
+/// Covers Qwen Code's tool names too (`read_file`, `run_shell_command`…), and
+/// its `tool_call` wrapper — a deferred tool invoked by name — is unwrapped to
+/// the tool it calls.
 fn tool_summary(payload: &Value) -> Option<String> {
-    let tool_name = payload.get("tool_name").and_then(Value::as_str)?;
-    let input = payload.get("tool_input");
+    let mut tool_name = payload.get("tool_name").and_then(Value::as_str)?;
+    let mut input = payload.get("tool_input");
+    if tool_name == "tool_call" {
+        if let Some(inner) = input.and_then(|i| i.get("name")).and_then(Value::as_str) {
+            tool_name = inner;
+            input = input.and_then(|i| i.get("arguments"));
+        }
+    }
     let field = |name: &str| input.and_then(|i| i.get(name)).and_then(Value::as_str);
 
     let summary = match tool_name {
-        "Read" => field("file_path").map(|p| format!("reading {}", basename(p))),
-        "Write" => field("file_path").map(|p| format!("writing {}", basename(p))),
-        "Edit" | "NotebookEdit" => field("file_path").map(|p| format!("editing {}", basename(p))),
-        "Bash" | "BashOutput" => field("command").map(|c| format!("running {}", truncate(c, 28))),
-        "Grep" => field("pattern").map(|p| format!("searching for {}", truncate(p, 22))),
-        "Glob" => Some("finding files".to_string()),
-        "WebFetch" | "WebSearch" => Some("browsing the web".to_string()),
-        "TodoWrite" => Some("updating the task list".to_string()),
-        "Task" => Some(
+        "Read" | "read_file" | "read_many_files" => field("file_path").map(|p| format!("reading {}", basename(p))),
+        "Write" | "write_file" => field("file_path").map(|p| format!("writing {}", basename(p))),
+        "Edit" | "NotebookEdit" | "edit" => field("file_path").map(|p| format!("editing {}", basename(p))),
+        "Bash" | "BashOutput" | "run_shell_command" => field("command").map(|c| format!("running {}", truncate(c, 28))),
+        "Grep" | "grep_search" => field("pattern").map(|p| format!("searching for {}", truncate(p, 22))),
+        "Glob" | "glob" | "list_directory" => Some("finding files".to_string()),
+        "WebFetch" | "WebSearch" | "web_fetch" | "web_search" => Some("browsing the web".to_string()),
+        "TodoWrite" | "todo_write" => Some("updating the task list".to_string()),
+        "Task" | "agent" => Some(
             field("description")
                 .map(|d| truncate(d, 30))
                 .unwrap_or_else(|| "delegating to an agent".to_string()),
@@ -284,6 +379,7 @@ pub fn run_hook_client(event_arg: &str) {
             "data": json!({
                 "sessionId": payload.get("session_id").and_then(Value::as_str),
                 "source": payload.get("source").and_then(Value::as_str),
+                "transcriptPath": payload.get("transcript_path").and_then(Value::as_str),
             }).to_string(),
         })),
         "pre-tool-use" => Some(json!({
@@ -301,13 +397,20 @@ pub fn run_hook_client(event_arg: &str) {
         // permission/input request from Claude Code's idle "waiting for your
         // input" nudge (fired ~60s after a turn ends, even when nothing was
         // asked). See `route_message`.
-        "notification" => Some(json!({
-            "tabId": tab_id,
-            "event": "tab:status:input",
-            "data": payload.get("message").and_then(Value::as_str),
-        })),
+        "notification" => {
+            if !asks_for_input(&payload) {
+                return;
+            }
+            Some(json!({
+                "tabId": tab_id,
+                "event": "tab:status:input",
+                "data": payload.get("message").and_then(Value::as_str),
+            }))
+        }
         "session-end" => Some(json!({ "tabId": tab_id, "event": "tab:closed", "data": null })),
         "prompt-submit" => {
+            // Every prompt starts a turn — what `tmt wait` waits out.
+            send_line(&pipe, &json!({ "tabId": tab_id, "event": "tab:prompt", "data": null }).to_string());
             if naming_flag_path(&tab_id).exists() {
                 return;
             }
@@ -328,6 +431,19 @@ pub fn run_hook_client(event_arg: &str) {
 
     if let Some(message) = message {
         send_line(&pipe, &message.to_string());
+    }
+}
+
+/// Whether a Notification is the agent asking for something. Both Claude
+/// Code and Qwen Code tag it with `notification_type`; only a permission
+/// prompt or an elicitation asks — `idle_prompt` is the after-turn nudge and
+/// `auth_success` (Qwen, on every start) is news, not a question. Untagged
+/// ones go through, and `route_message` still screens the idle nudge by its
+/// text for Claude Code versions that don't tag it.
+fn asks_for_input(payload: &Value) -> bool {
+    match payload.get("notification_type").and_then(Value::as_str) {
+        Some(kind) => matches!(kind, "permission_prompt" | "elicitation_dialog"),
+        None => true,
     }
 }
 
@@ -366,6 +482,26 @@ fn write_from_payload(payload: &Value) -> Option<String> {
 mod tool_summary_tests {
     use super::tool_summary;
     use serde_json::json;
+
+    #[test]
+    fn qwen_tools_read_like_claude_ones() {
+        let summary = |name: &str, input: serde_json::Value| tool_summary(&json!({ "tool_name": name, "tool_input": input }));
+        assert_eq!(summary("read_file", json!({ "file_path": "C:\\a\\hooks.rs" })).as_deref(), Some("reading hooks.rs"));
+        assert_eq!(summary("edit", json!({ "file_path": "/a/tabs.ts" })).as_deref(), Some("editing tabs.ts"));
+        assert_eq!(summary("run_shell_command", json!({ "command": "pnpm test" })).as_deref(), Some("running pnpm test"));
+        assert_eq!(summary("grep_search", json!({ "pattern": "TODO" })).as_deref(), Some("searching for TODO"));
+    }
+
+    #[test]
+    fn a_qwen_tool_call_is_unwrapped_to_the_tool_it_calls() {
+        let payload = json!({
+            "tool_name": "tool_call",
+            "tool_input": { "name": "write_file", "arguments": { "file_path": "/a/b/notes.md" } },
+        });
+        assert_eq!(tool_summary(&payload).as_deref(), Some("writing notes.md"));
+        let bare = json!({ "tool_name": "tool_call", "tool_input": { "name": "mcp__blender__get_scene_info" } });
+        assert_eq!(tool_summary(&bare).as_deref(), Some("mcp__blender__get_scene_info"));
+    }
 
     #[test]
     fn read_and_write_and_edit_show_the_file_basename() {
@@ -420,6 +556,79 @@ mod tool_summary_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn qwen_hooks_merge_into_the_users_settings_and_keep_theirs() {
+        let tmp = tempfile::tempdir().unwrap();
+        let qwen = tmp.path().join(".qwen");
+        // No ~/.qwen: Qwen Code isn't installed, nothing is created.
+        assert_eq!(install_qwen_hooks(&qwen, "/exe"), Ok(false));
+        assert!(!qwen.exists());
+
+        fs::create_dir(&qwen).unwrap();
+        let path = qwen.join("settings.json");
+        fs::write(&path, r#"{"$version": 3, "model": {"name": "Qwen4"}}"#).unwrap();
+        assert_eq!(install_qwen_hooks(&qwen, "/exe"), Ok(true));
+        let written: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(written["model"]["name"], "Qwen4");
+        assert_eq!(written["hooks"]["PostToolUse"][0]["matcher"], "run_shell_command|mcp__.*");
+        // Unquoted: Qwen runs it through cmd.exe, which can't take the quotes.
+        assert_eq!(command_of(&written, "Stop"), "/exe --too-many-terminals-hook stop");
+        // The user's keys keep their order — this is their file, not ours.
+        assert!(fs::read_to_string(&path).unwrap().trim_start().starts_with("{\n  \"$version\""));
+        // A second launch finds nothing to change.
+        assert_eq!(install_qwen_hooks(&qwen, "/exe"), Ok(false));
+    }
+
+    #[test]
+    fn a_qwen_hook_quotes_the_exe_only_when_it_cannot_do_without() {
+        assert_eq!(
+            build_qwen_hook_command(r"D:\tmt\tmt.exe", "stop"),
+            r"D:\tmt\tmt.exe --too-many-terminals-hook stop"
+        );
+        assert_eq!(
+            build_qwen_hook_command(r"C:\No Short Names\tmt.exe", "stop"),
+            r#""C:\No Short Names\tmt.exe" --too-many-terminals-hook stop"#
+        );
+        // An unquoted command is still recognised as ours, so it's replaced,
+        // not added to, on the next launch.
+        assert!(is_our_hook(&build_qwen_hook_command("/exe", "stop")));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_path_with_a_space_gets_its_short_form() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("Too Many Terminals");
+        fs::create_dir(&dir).unwrap();
+        let exe = dir.join("too-many-terminals.exe");
+        fs::write(&exe, "").unwrap();
+        let short = qwen_exe_path(&exe.to_string_lossy());
+        // Volumes can have 8.3 names switched off; then the path stays as it is.
+        assert!(!short.contains(' ') || short == exe.to_string_lossy(), "{short}");
+    }
+
+    #[test]
+    fn a_qwen_settings_file_that_does_not_parse_is_left_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("settings.json");
+        fs::write(&path, "{ // a comment\n}").unwrap();
+        assert!(install_qwen_hooks(tmp.path(), "/exe").is_err());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "{ // a comment\n}");
+    }
+
+    #[test]
+    fn only_a_question_counts_as_waiting_for_input() {
+        for (kind, asks) in [
+            ("permission_prompt", true),
+            ("elicitation_dialog", true),
+            ("idle_prompt", false),
+            ("auth_success", false),
+        ] {
+            assert_eq!(asks_for_input(&json!({ "notification_type": kind })), asks, "{kind}");
+        }
+        assert!(asks_for_input(&json!({ "message": "Claude needs your permission" })));
+    }
 
     #[test]
     fn a_subagent_write_is_not_counted() {

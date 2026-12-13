@@ -8,11 +8,18 @@
  * and another way in the header is exactly the noise the redesign removes.
  * See docs/design.md, Status vocabulary.
  */
-import type { Tab, SavedTab } from '@/types';
+import type { AgentId, Tab, SavedTab } from '@/types';
 
 /** Placeholder every fresh Claude session starts with, until the auto-namer or
  *  the user gives it a real one. Not a name, so it never becomes a session's. */
 export const UNNAMED_SESSION = 'Claude';
+/** A Qwen session's name until it's auto-named. */
+export const UNNAMED_QWEN = 'Qwen';
+
+/** Still carrying the placeholder name, so the auto-namer may name it. */
+export function isUnnamed(name: string): boolean {
+  return name === UNNAMED_SESSION || name === UNNAMED_QWEN;
+}
 
 /** A session's live state, in the four words the UI actually distinguishes.
  *
@@ -172,6 +179,10 @@ export function restoreTab(saved: SavedTab): Tab {
     pinned: saved.pinned,
     gitStart: saved.gitStart ?? null,
     writes: saved.writes || undefined,
+    ...(saved.agent === 'qwen' ? { agent: 'qwen' as const } : {}),
+    ...(saved.model ? { model: saved.model } : {}),
+    ...(saved.worktree ? { worktree: saved.worktree } : {}),
+    ...(saved.parentId ? { parentId: saved.parentId } : {}),
   };
 }
 
@@ -190,7 +201,39 @@ export function toSavedTab(tab: Tab): SavedTab {
     pinned: tab.pinned,
     gitStart: tab.gitStart ?? null,
     ...(tab.writes ? { writes: tab.writes } : {}),
+    ...(tab.agent === 'qwen' ? { agent: 'qwen' as const } : {}),
+    ...(tab.model ? { model: tab.model } : {}),
+    ...(tab.worktree ? { worktree: tab.worktree } : {}),
+    ...(tab.parentId ? { parentId: tab.parentId } : {}),
   };
+}
+
+/** A list with every session an agent opened (`parentId`) moved to just
+ *  under the session that opened it, flagged `child`. A session whose parent
+ *  isn't in this list stays where it was — its parent is in another group or
+ *  gone. Order is otherwise kept, and nothing is dropped. */
+export function nestChildren<T extends { id: string; parentId?: string }>(list: T[]): { tab: T; child: boolean }[] {
+  const ids = new Set(list.map((t) => t.id));
+  const hasParent = (t: T) => !!t.parentId && t.parentId !== t.id && ids.has(t.parentId);
+  const kids = new Map<string, T[]>();
+  for (const t of list) if (hasParent(t)) kids.set(t.parentId!, [...(kids.get(t.parentId!) ?? []), t]);
+  const out: { tab: T; child: boolean }[] = [];
+  const seen = new Set<string>();
+  const emit = (t: T, child: boolean) => {
+    if (seen.has(t.id)) return;
+    seen.add(t.id);
+    out.push({ tab: t, child });
+    for (const k of kids.get(t.id) ?? []) emit(k, true);
+  };
+  for (const t of list) if (!hasParent(t)) emit(t, false);
+  for (const t of list) emit(t, false); // a parent loop: still shown, just not nested
+  return out;
+}
+
+/** Which agent a session runs. Absent is Claude — every tab saved before
+ *  Qwen existed. */
+export function agentOf(tab: Pick<Tab, 'agent'>): AgentId {
+  return tab.agent ?? 'claude';
 }
 
 /** The pty id of a session's shell tool.
@@ -214,7 +257,7 @@ export function learnSessionNames(
   let next = prev;
   for (const tab of tabs) {
     const id = tab.resumeSessionId;
-    if (tab.kind !== 'claude' || !id || tab.name === UNNAMED_SESSION) continue;
+    if (tab.kind !== 'claude' || !id || isUnnamed(tab.name)) continue;
     if (prev[id] === tab.name) continue;
     if (next === prev) next = { ...prev };
     next[id] = tab.name;

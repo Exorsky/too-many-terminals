@@ -4,6 +4,8 @@ import { cn, folderName } from '@/lib/utils';
 import { fuzzyScore } from '@/lib/fuzzy';
 import type { Tab, TabStatus } from '@/types';
 import { StatusDot } from './SessionsSidebar';
+import AgentTag from './AgentTag';
+import { agentOf } from '@/lib/sessions';
 
 /** Words folded into each tab's search text so status can be typed as a filter —
  *  "needs" finds the sessions blocked on you, "done" the finished ones. */
@@ -50,13 +52,14 @@ export default function CommandPalette({ open, tabs, onClose, onSelectTab }: Com
     }
   }, [open]);
 
+  const mixedAgents = tabs.some((t) => t.agent === 'qwen');
   const results = useMemo(() => {
     // This palette is a terminal switcher; file tabs live in TabBar/the explorer.
     const scored = tabs.filter((tab) => tab.kind !== 'file').map((tab) => {
-      // Name, where it's filed, its actual directory, and status words — the
-      // four things you might remember about a session you're looking for.
+      // Name, where it's filed, its actual directory, status words and the
+      // agent — what you might remember about a session you're looking for.
       const haystack = `${tab.name} ${fileLabel(tab)} ${tab.cwd} ${
-        tab.kind === 'claude' ? STATUS_TERMS[tab.status] : 'shell terminal'
+        tab.kind === 'claude' ? `${STATUS_TERMS[tab.status]} ${agentOf(tab)}` : 'shell terminal'
       }`;
       return { tab, score: fuzzyScore(query, haystack) };
     });
@@ -143,6 +146,7 @@ export default function CommandPalette({ open, tabs, onClose, onSelectTab }: Com
               >
                 {i === selected && <span className="absolute left-0 top-1 bottom-1 w-0.5 rounded-full bg-primary" />}
                 <StatusDot tab={tab} size={7} />
+                {mixedAgents && tab.kind === 'claude' && <AgentTag agent={agentOf(tab)} />}
                 <span className="truncate flex-1 text-[13px]">{tab.name}{tab.exited ? ' (exited)' : ''}</span>
                 <span className="shrink-0 text-[12px] text-muted-foreground truncate max-w-[40%]">{fileLabel(tab)}</span>
               </button>
@@ -154,7 +158,7 @@ export default function CommandPalette({ open, tabs, onClose, onSelectTab }: Com
           <span>↑↓ move</span>
           <span>↵ open</span>
           <span>esc close</span>
-          <span className="ml-auto">try: needs · done · working</span>
+          <span className="ml-auto">try: needs · done · working{mixedAgents ? ' · qwen' : ''}</span>
         </div>
       </div>
     </div>

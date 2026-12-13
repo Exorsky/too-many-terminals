@@ -2,6 +2,7 @@ import { ArrowRight, FolderOpen, Plus } from 'lucide-react';
 import { compactAge, recencyOf } from '@/lib/sessions';
 import type { Tab } from '@/types';
 import { StatusDot, type NewSessionKind } from './SessionsSidebar';
+import AgentTag from './AgentTag';
 
 export interface ProjectHomeProps {
   name: string;
@@ -64,6 +65,7 @@ export default function ProjectHome({
                   onClick={() => onSelect(tab.id)}
                 >
                   <StatusDot tab={tab} />
+                  {tab.agent === 'qwen' && <AgentTag agent="qwen" />}
                   <span className="flex-1 min-w-0 truncate text-[13px] text-foreground">{tab.name}</span>
                   <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{compactAge(ageOf(tab), now)}</span>
                   <ArrowRight size={12} className="shrink-0 text-muted-foreground" />

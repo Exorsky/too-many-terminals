@@ -12,7 +12,7 @@ Three concepts, and only two of them are places you navigate to:
 
 | Concept | What it is | Where it lives |
 |---|---|---|
-| **Session** | What you're working on right now — a Claude Code process, its shell, its files | `Tab` in `types.ts`; one is selected at a time |
+| **Session** | What you're working on right now — an agent process (Claude Code or Qwen Code, `Tab.agent`), its shell, its files | `Tab` in `types.ts`; one is selected at a time |
 | **Project** | Optional organizing context for sessions and To-Dos | `projects: string[]` + `Tab.projectDir` |
 | **To-Do** | Something you intend to do — not a queue for Claude | `Task` in `types.ts`, `lib/tasks.ts` |
 

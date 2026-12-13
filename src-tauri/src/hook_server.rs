@@ -5,10 +5,11 @@
 //! short-lived processes that connect, write one line, and exit.
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
-use tauri::{AppHandle, Emitter};
-use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
+use serde_json::{json, Value};
+use tauri::{AppHandle, Emitter, Manager};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, AsyncWriteExt, BufReader};
 
+use crate::cli::{Cli, Turn};
 use crate::hooks;
 use crate::namer::{NamingJob, NamingQueue};
 
@@ -55,6 +56,23 @@ struct ReadyPayload {
     #[serde(rename = "sessionId")]
     session_id: Option<String>,
     source: Option<String>,
+    #[serde(rename = "transcriptPath")]
+    transcript_path: Option<String>,
+}
+
+/// What a hook message means for the session's turn, for `tmt wait` — read
+/// off the routed actions so the idle nudge, already dropped there, can't
+/// end a turn here either. SessionStart's `idle` is not a turn ending.
+fn turn_of(msg: &HookMessage, actions: &[RoutedAction]) -> Option<Turn> {
+    match msg.event.as_str() {
+        "tab:prompt" | "tab:status:working" => Some(Turn::Started),
+        "tab:status:idle" => Some(Turn::Stopped),
+        "tab:status:input" => actions.iter().find_map(|a| match a {
+            RoutedAction::Status { status: "requires_response", detail, .. } => Some(Turn::Asking(detail.clone())),
+            _ => None,
+        }),
+        _ => None,
+    }
 }
 
 /// Pure routing logic (no I/O) — figures out what a raw hook message means.
@@ -177,17 +195,87 @@ fn apply_action(action: RoutedAction, app: &AppHandle, naming_queue: &NamingQueu
     }
 }
 
-async fn handle_connection<S: AsyncRead + Unpin>(stream: S, app: AppHandle, naming_queue: NamingQueue) {
-    let mut lines = BufReader::new(stream).lines();
+async fn handle_connection<S: AsyncRead + AsyncWrite + Unpin>(stream: S, app: AppHandle, naming_queue: NamingQueue) {
+    let (read, mut write) = tokio::io::split(stream);
+    let mut lines = BufReader::new(read).lines();
     while let Ok(Some(line)) = lines.next_line().await {
         if line.is_empty() {
             continue;
         }
         let Ok(value) = serde_json::from_str::<Value>(&line) else { continue };
         let Ok(msg) = serde_json::from_value::<HookMessage>(value) else { continue };
-        for action in route_message(&msg) {
+        // `tmt start/wait/read`: the one kind of message that gets an answer.
+        if msg.event.starts_with("cli:") {
+            let reply = answer_cli(&msg, &app).await;
+            let _ = write.write_all(format!("{reply}\n").as_bytes()).await;
+            let _ = write.flush().await;
+            continue;
+        }
+        let cli = app.state::<Cli>();
+        if msg.event == "tab:ready" {
+            let ready: Option<ReadyPayload> = msg.data.as_deref().and_then(|d| serde_json::from_str(d).ok());
+            cli.register(&msg.tab_id);
+            if let Some(path) = ready.and_then(|r| r.transcript_path) {
+                cli.set_transcript(&msg.tab_id, path);
+            }
+        }
+        let actions = route_message(&msg);
+        if let Some(turn) = turn_of(&msg, &actions) {
+            cli.observe(&msg.tab_id, turn);
+        }
+        for action in actions {
             apply_action(action, &app, &naming_queue);
         }
+    }
+}
+
+/// How long `tmt start` waits for the app to open the session — making a
+/// worktree is the slow part, a few seconds at most.
+const START_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
+async fn answer_cli(msg: &HookMessage, app: &AppHandle) -> Value {
+    let data: Value = msg.data.as_deref().and_then(|d| serde_json::from_str(d).ok()).unwrap_or(Value::Null);
+    let cli = app.state::<Cli>();
+    let session = data.get("session").and_then(Value::as_str).unwrap_or_default();
+    match msg.event.as_str() {
+        "cli:start" => {
+            static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+            let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed).to_string();
+            let rx = cli.pending_start(id.clone());
+            let mut request = data.clone();
+            request["requestId"] = json!(id);
+            request["parentTabId"] = json!(msg.tab_id);
+            let _ = app.emit("cli-start", request);
+            match tokio::time::timeout(START_TIMEOUT, rx).await {
+                Ok(Ok(reply)) => {
+                    if let Some(tab) = reply.get("session").and_then(Value::as_str) {
+                        cli.register(tab);
+                    }
+                    reply
+                }
+                _ => json!({ "error": "the app didn't open the session" }),
+            }
+        }
+        "cli:wait" => match cli.wait(session) {
+            Err(e) => json!({ "error": e }),
+            Ok(Ok(outcome)) => serde_json::to_value(outcome).unwrap_or(Value::Null),
+            Ok(Err(rx)) => {
+                let secs = data.get("timeout").and_then(Value::as_u64).unwrap_or(crate::cli::DEFAULT_WAIT_SECS);
+                match tokio::time::timeout(std::time::Duration::from_secs(secs), rx).await {
+                    Ok(Ok(outcome)) => serde_json::to_value(outcome).unwrap_or(Value::Null),
+                    Ok(Err(_)) => json!({ "error": "the app stopped waiting" }),
+                    Err(_) => json!({ "outcome": "timeout" }),
+                }
+            }
+        },
+        "cli:read" => match cli.transcript(session) {
+            None => json!({ "error": format!("no transcript for session {session} yet") }),
+            Some(path) => match std::fs::read_to_string(&path).ok().as_deref().and_then(crate::cli::last_reply) {
+                Some(text) => json!({ "text": text }),
+                None => json!({ "error": "no answer in the transcript yet" }),
+            },
+        },
+        other => json!({ "error": format!("unknown request {other}") }),
     }
 }
 
@@ -236,6 +324,21 @@ mod tests {
 
     fn msg(tab_id: &str, event: &str, data: Option<&str>) -> HookMessage {
         HookMessage { tab_id: tab_id.to_string(), event: event.to_string(), data: data.map(str::to_string) }
+    }
+
+    #[test]
+    fn only_a_real_stop_or_question_ends_a_turn_for_tmt_wait() {
+        let turn = |event: &str, data: Option<&str>| {
+            let m = msg("t1", event, data);
+            turn_of(&m, &route_message(&m))
+        };
+        assert_eq!(turn("tab:prompt", None), Some(Turn::Started));
+        assert_eq!(turn("tab:status:working", Some("reading a.rs")), Some(Turn::Started));
+        assert_eq!(turn("tab:status:idle", None), Some(Turn::Stopped));
+        assert_eq!(turn("tab:status:input", Some("Allow Bash?")), Some(Turn::Asking(Some("Allow Bash?".into()))));
+        // The idle nudge and SessionStart's idle are not the end of a turn.
+        assert_eq!(turn("tab:status:input", Some("Claude is waiting for your input")), None);
+        assert_eq!(turn("tab:ready", Some(r#"{"sessionId":"s"}"#)), None);
     }
 
     #[test]

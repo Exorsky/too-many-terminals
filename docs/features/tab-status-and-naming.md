@@ -154,6 +154,13 @@ the last two prompts read off the transcript — only first-prompt naming is
 implemented. Desktop notifications on status change are also not included (the status
 indicator itself covers the "did Claude finish?" need for now).
 
+## Qwen Code
+
+Qwen Code sessions use the same hook client and pipe. Their hooks are
+installed once, user-wide, in `~/.qwen/settings.json` rather than per project,
+and a Notification counts only when its `notification_type` is a question.
+See [qwen.md](qwen.md#hooks).
+
 ## Removing hooks
 
 `onRemoveProject` (App.tsx) calls `ipc.uninstallHooks(dir)` → `hooks::uninstall_hooks`,
