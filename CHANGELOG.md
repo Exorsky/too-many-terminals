@@ -33,8 +33,15 @@ listed here; see `git log` for the full history.
   under the one that started it, so you see who delegated what, and you answer
   its questions in the app as usual.
 
+### Changed
+
+- **Smaller, faster release build.** The app is built with link-time
+  optimization and without debug symbols.
+
 ### Fixed
 
+- On macOS and Linux, opening the first session no longer freezes the
+  window while the login shell's PATH is read: it is read at launch.
 - **Windows: quitting the app ends every session.** It could hang closing
   one terminal, stay running without a window, and leave the agents of the
   other sessions running — so the next launch couldn't resume them. It now

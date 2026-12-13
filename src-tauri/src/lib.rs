@@ -58,6 +58,10 @@ pub fn run() {
             hook_server::start(handle, naming_queue, pipe_path.clone());
             // Qwen Code reads hooks from the user's settings, not per project —
             // see hooks::install_qwen_hooks. Once per launch, off the UI thread.
+            // The login shell's PATH (`$SHELL -lc`, macOS/Linux) is asked for
+            // on the first spawn, which runs on the main thread: warm it now
+            // so opening the first session doesn't freeze the window.
+            std::thread::spawn(|| { claude::login_shell_path(); });
             std::thread::spawn(|| {
                 if let (Some(home), Ok(exe)) = (dirs::home_dir(), std::env::current_exe()) {
                     if let Err(e) = hooks::install_qwen_hooks(&home.join(".qwen"), &hooks::qwen_exe_path(&exe.to_string_lossy())) {
