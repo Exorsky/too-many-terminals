@@ -139,15 +139,15 @@ impl PtyManager {
     /// `on_exit`.
     pub fn kill(&self, tab_id: &str) {
         let session = self.sessions.lock().unwrap().remove(tab_id);
-        let Some(session) = session else { return };
-        Self::kill_session(session);
+        let Some(mut session) = session else { return };
+        Self::kill_tree(&mut session);
         // session (incl. master) dropped, so the reader thread hits EOF
     }
 
     // ConPTY child.kill() doesn't reliably kill grandchildren (the actual
     // shell/claude process tree) — taskkill the whole tree instead.
     #[cfg(windows)]
-    fn kill_session(session: PtySession) {
+    fn kill_tree(session: &mut PtySession) {
         let Some(pid) = session.pid else { return };
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -158,15 +158,23 @@ impl PtyManager {
     }
 
     #[cfg(not(windows))]
-    fn kill_session(mut session: PtySession) {
+    fn kill_tree(session: &mut PtySession) {
         let _ = session.child.kill();
     }
 
+    /// On app exit: every process tree is killed first, then the ptys are let
+    /// go without being closed. Closing a ConPTY blocks until its output is
+    /// drained, and with the window gone nothing drains it — the app then
+    /// hung on the first session it closed, windowless, and the sessions
+    /// after it never got their kill: their agents ran on, holding sessions
+    /// a new launch then tried to `--resume`. The process is ending; the OS
+    /// closes the handles.
     pub fn kill_all(&self) {
-        let tab_ids: Vec<String> = self.sessions.lock().unwrap().keys().cloned().collect();
-        for tab_id in tab_ids {
-            self.kill(&tab_id);
+        let mut sessions: Vec<PtySession> = self.sessions.lock().unwrap().drain().map(|(_, s)| s).collect();
+        for session in &mut sessions {
+            Self::kill_tree(session);
         }
+        std::mem::forget(sessions);
     }
 }
 
@@ -225,5 +233,41 @@ mod tests {
     fn coalesce_returns_immediately_on_empty_stream() {
         let batches = coalesce_queued(&[]);
         assert!(batches.is_empty());
+    }
+
+    #[cfg(windows)]
+    fn alive(pid: u32) -> bool {
+        let out = std::process::Command::new("tasklist")
+            .args(["/FI", &format!("PID eq {pid}"), "/NH"])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).contains(&pid.to_string())
+    }
+
+    /// Quitting the app ends every session's processes, and quickly — it
+    /// used to hang closing one pty, windowless, with the rest still running.
+    #[cfg(windows)]
+    #[test]
+    fn quitting_ends_every_session_at_once() {
+        let ptys = PtyManager::default();
+        let mut pids = Vec::new();
+        for tab in ["a", "b", "c"] {
+            let mut cmd = CommandBuilder::new("cmd.exe");
+            cmd.args(["/c", "ping", "-n", "60", "127.0.0.1"]);
+            ptys.spawn(tab.into(), cmd, 80, 24, |_| {}, || {}).unwrap();
+            pids.push(ptys.sessions.lock().unwrap()[tab].pid.unwrap());
+        }
+
+        let started = std::time::Instant::now();
+        ptys.kill_all();
+        assert!(started.elapsed() < std::time::Duration::from_secs(2), "kill_all blocked");
+        assert!(ptys.sessions.lock().unwrap().is_empty());
+
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while pids.iter().any(|&p| alive(p)) && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        let left: Vec<_> = pids.iter().filter(|&&p| alive(p)).collect();
+        assert!(left.is_empty(), "still running: {left:?}");
     }
 }

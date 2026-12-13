@@ -253,7 +253,11 @@ async fn answer_cli(msg: &HookMessage, app: &AppHandle) -> Value {
                     }
                     reply
                 }
-                _ => json!({ "error": "the app didn't open the session" }),
+                _ => {
+                    // Forget the request, or its entry would stay forever.
+                    cli.finish_start(&id, Value::Null);
+                    json!({ "error": "the app didn't open the session" })
+                }
             }
         }
         "cli:wait" => match cli.wait(session) {

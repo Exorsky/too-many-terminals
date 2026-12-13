@@ -86,7 +86,8 @@ export function removeWorktree(repo: string, wt: SessionWorktree, force: boolean
 }
 
 export function writeToPty(tabId: string, data: string): void {
-  void invoke('pty_write', { tabId, data });
+  // A write to a session closed a moment ago ("no such pty") has nowhere to go.
+  invoke('pty_write', { tabId, data }).catch(() => {});
 }
 
 export function resizePty(tabId: string, cols: number, rows: number): void {

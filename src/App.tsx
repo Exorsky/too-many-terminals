@@ -374,7 +374,11 @@ export default function App() {
       agent: tab.agent,
       model: tab.model,
       envDir: tab.worktree ? tab.projectDir : null,
-    }).catch(() => dispatch({ type: 'exited', tabId: tab.id }));
+    }).catch(() => {
+      // Not spawned after all: showing it again may try again.
+      spawnedRef.current.delete(tab.id);
+      dispatch({ type: 'exited', tabId: tab.id });
+    });
   }, [dispatch]);
 
   /** Spawns a session's shell tool: a second pty in the same directory, with
@@ -601,6 +605,15 @@ export default function App() {
     setReaderTarget(null);
     setProjectHome(false);
     setOnLogbook(false);
+    // An agent session whose process has ended (killed with the app, `/exit`,
+    // a crash) shows only its last words — "resume with claude --resume …".
+    // Opening it resumes it in place instead, as History does: back to
+    // dormant, so being shown respawns `--resume`.
+    const tab = tabsRef.current.find((t) => t.id === tabId);
+    if (tab?.exited && tab.kind === 'claude' && tab.resumeSessionId) {
+      spawnedRef.current.delete(tabId);
+      dispatch({ type: 'sleep', tabId });
+    }
     dispatch({ type: 'select', tabId, at: newTabPositionRef.current });
   }, [dispatch]);
 
@@ -666,6 +679,8 @@ export default function App() {
     ipc.killPty(tabId);
     disposeTerminal(tabId);
     spawnedRef.current.delete(tabId);
+    pendingPromptRef.current.delete(tabId);
+    submitPromptRef.current.delete(tabId);
     killShells(tabId);
     setMdTabs((prev) => {
       if (!prev.has(tabId)) return prev;

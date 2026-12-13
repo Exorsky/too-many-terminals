@@ -117,6 +117,13 @@ pub fn run() {
         .expect("error while building tauri application")
         .run(|app, event| {
             if let tauri::RunEvent::Exit = event {
+                // Whatever else is still shutting down, the process ends. A
+                // hang here once left the app running without a window, its
+                // sessions' agents alive — see PtyManager::kill_all.
+                std::thread::spawn(|| {
+                    std::thread::sleep(std::time::Duration::from_secs(3));
+                    std::process::exit(0);
+                });
                 app.state::<PtyManager>().kill_all();
             }
         });

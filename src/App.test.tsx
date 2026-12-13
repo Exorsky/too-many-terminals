@@ -558,6 +558,24 @@ describe('resuming from History', () => {
     });
     expect(document.querySelectorAll('[data-session-row]').length).toBe(3);
   });
+
+  it('opening an exited session from the sidebar resumes it, rather than showing its last words', async () => {
+    let exit: (tabId: string) => void = () => {};
+    vi.mocked(ipc.onPtyExit).mockImplementation((cb) => { exit = cb; return Promise.resolve(() => {}); });
+    render(<App />);
+    await ready();
+    fireEvent.click(sessionRow('Alpha'));
+    await waitFor(() => expect(vi.mocked(ipc.spawnPty).mock.calls.filter(([o]) => o.tabId === 'tab-alpha')).toHaveLength(1));
+    act(() => exit('tab-alpha'));
+
+    fireEvent.click(sessionRow('Beta'));
+    fireEvent.click(sessionRow('Alpha'));
+    await waitFor(() => {
+      const spawns = vi.mocked(ipc.spawnPty).mock.calls.filter(([o]) => o.tabId === 'tab-alpha');
+      expect(spawns).toHaveLength(2);
+      expect(spawns[1][0].resumeSessionId).toBe('sess-a');
+    });
+  });
 });
 
 describe('the pane grid', () => {

@@ -32,6 +32,16 @@ listed here; see `git log` for the full history.
   under the one that started it, so you see who delegated what, and you answer
   its questions in the app as usual.
 
+### Fixed
+
+- **Windows: quitting the app ends every session.** It could hang closing
+  one terminal, stay running without a window, and leave the agents of the
+  other sessions running — so the next launch couldn't resume them. It now
+  ends every session's processes first.
+- **Opening a session whose agent has exited resumes it.** It used to show
+  only the agent's last line ("resume with claude --resume …") until the app
+  was restarted.
+
 ## [0.32.0] - 2026-11-17
 
 ### Added
