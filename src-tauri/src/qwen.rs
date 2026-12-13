@@ -29,6 +29,21 @@ pub struct QwenModels {
     pub default_id: Option<String>,
 }
 
+/// Defaults for a Qwen session an agent opened (`tmt start`), handed over as
+/// `QWEN_CODE_SYSTEM_DEFAULTS_PATH`. Its memory subagents run after every
+/// answer — minutes on a local server's one slot, and tool calls that make a
+/// finished session look busy — and a worker has nothing to remember. As
+/// system *defaults* they rank below the user's own settings, so their
+/// `memory` still wins. Writes the file under `home/.tmt` and returns it.
+pub fn worker_defaults(home: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
+    let dir = home.join(".tmt");
+    std::fs::create_dir_all(&dir)?;
+    let path = dir.join("qwen-worker-defaults.json");
+    let body = serde_json::json!({ "memory": { "enableManagedAutoMemory": false, "enableManagedAutoDream": false } });
+    std::fs::write(&path, serde_json::to_string_pretty(&body).unwrap())?;
+    Ok(path)
+}
+
 /// The servers listed in a Qwen settings file. Entries without an id or a
 /// base URL can't be started or checked, so they're skipped.
 pub fn parse(settings: &Value) -> QwenModels {
@@ -88,6 +103,16 @@ where
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_worker_runs_without_memory_subagents() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = worker_defaults(tmp.path()).unwrap();
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(v["memory"]["enableManagedAutoMemory"], false);
+        assert_eq!(v["memory"]["enableManagedAutoDream"], false);
+        assert_eq!(worker_defaults(tmp.path()).unwrap(), path, "rewritten in place");
+    }
 
     #[test]
     fn reads_the_servers_the_user_listed() {

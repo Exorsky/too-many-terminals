@@ -893,7 +893,7 @@ describe('tmt start', () => {
     expect(reply.cwd).toBe('/proj');
 
     const spawn = lastCall(vi.mocked(ipc.spawnPty).mock.calls)[0];
-    expect(spawn).toMatchObject({ tabId: reply.session, agent: 'qwen', model: 'basalt', cwd: '/proj' });
+    expect(spawn).toMatchObject({ tabId: reply.session, agent: 'qwen', model: 'basalt', cwd: '/proj', worker: true });
     // You were somewhere; an agent opening a session doesn't move you.
     expect(currentSessionTab()).toBeNull();
 

@@ -45,6 +45,15 @@ first `bash.exe` on PATH, which is often WSL's in System32; that one can't run
 the hook exe, and every hook then fails without a word. Without `MSYSTEM` Qwen
 uses `cmd.exe`, as it does when the app starts from the Start menu.
 
+A Qwen session an agent opened (`tmt start`, so it has a parent) runs without
+Qwen's memory subagents: after every answer they read and write its memory
+for minutes, holding a local server's one slot, and their tool calls make the
+finished session look busy again. The session gets
+`QWEN_CODE_SYSTEM_DEFAULTS_PATH` → `~/.tmt/qwen-worker-defaults.json`
+(`memory.enableManagedAutoMemory` and `enableManagedAutoDream` off). Those
+are system *defaults*, below the user's own settings, and nothing else is
+touched: Qwen sessions you open, in the app or outside it, keep their memory.
+
 Through `cmd.exe` the hook command can't quote the exe: Qwen runs it as
 `cmd /d /s /c <command>` via Node, which escapes the quotes as `\"`, and cmd
 then finds no such program. So Qwen's hooks name the exe unquoted, by its

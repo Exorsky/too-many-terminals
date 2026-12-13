@@ -37,6 +37,8 @@ export interface SpawnPtyOptions {
   model?: string | null;
   /** Where `.env` is read from when it isn't `cwd` (a worktree's project). */
   envDir?: string | null;
+  /** Opened by an agent (`tmt start`): Qwen runs without its memory subagents. */
+  worker?: boolean;
 }
 
 export async function spawnPty(opts: SpawnPtyOptions): Promise<void> {
@@ -53,6 +55,7 @@ export async function spawnPty(opts: SpawnPtyOptions): Promise<void> {
     agent: opts.agent ?? null,
     model: opts.model ?? null,
     envDir: opts.envDir ?? null,
+    worker: opts.worker ?? false,
   });
 }
 

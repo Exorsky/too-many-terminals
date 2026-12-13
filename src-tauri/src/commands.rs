@@ -49,6 +49,7 @@ pub fn pty_spawn(
     agent: Option<String>,
     model: Option<String>,
     env_dir: Option<String>,
+    worker: Option<bool>,
 ) -> Result<(), String> {
     let platform = Platform::current();
     // `kind == "claude"` is "an agent's terminal"; `agent` says which one.
@@ -108,6 +109,12 @@ pub fn pty_spawn(
     // Start menu. See docs/features/qwen.md.
     if qwen {
         cmd.env_remove("MSYSTEM");
+    }
+    // Opened by an agent: no memory subagents after each answer (qwen.rs).
+    if qwen && worker == Some(true) {
+        if let Some(path) = dirs::home_dir().and_then(|h| crate::qwen::worker_defaults(&h).ok()) {
+            cmd.env("QWEN_CODE_SYSTEM_DEFAULTS_PATH", path);
+        }
     }
 
     // Wire up Claude Code's own hooks (status updates, auto-naming) — see

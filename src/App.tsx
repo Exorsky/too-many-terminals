@@ -389,6 +389,7 @@ export default function App() {
       agent: tab.agent,
       model: tab.model,
       envDir: tab.worktree ? tab.projectDir : null,
+      worker: !!tab.parentId,
     }).catch(() => {
       // Not spawned after all: showing it again may try again.
       spawnedRef.current.delete(tab.id);
