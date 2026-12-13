@@ -578,6 +578,35 @@ describe('resuming from History', () => {
     });
   });
 
+  it('puts a session off screen to sleep from its menu, and it resumes when opened', async () => {
+    render(<App />);
+    await ready();
+    fireEvent.click(sessionRow('Alpha'));
+    await waitFor(() => expect(vi.mocked(ipc.spawnPty).mock.calls.filter(([o]) => o.tabId === 'tab-alpha')).toHaveLength(1));
+    fireEvent.click(sessionRow('Beta'));
+
+    await openMenu(within(sessionRow('Alpha')).getByLabelText('Actions for Alpha'));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Sleep' }));
+    expect(ipc.killPty).toHaveBeenCalledWith('tab-alpha');
+
+    fireEvent.click(sessionRow('Alpha'));
+    await waitFor(() => {
+      const spawns = vi.mocked(ipc.spawnPty).mock.calls.filter(([o]) => o.tabId === 'tab-alpha');
+      expect(spawns).toHaveLength(2);
+      expect(spawns[1][0].resumeSessionId).toBe('sess-a');
+    });
+  });
+
+  it('offers no Sleep for the session on screen', async () => {
+    render(<App />);
+    await ready();
+    fireEvent.click(sessionRow('Alpha'));
+    await waitFor(() => expect(painted()).toEqual(['tab-alpha']));
+    await openMenu(within(sessionRow('Alpha')).getByLabelText('Actions for Alpha'));
+    await screen.findByRole('menuitem', { name: 'Edit…' });
+    expect(screen.queryByRole('menuitem', { name: 'Sleep' })).toBeNull();
+  });
+
   it('respawns into its existing terminal at that terminal’s size', async () => {
     let exit: (tabId: string) => void = () => {};
     vi.mocked(ipc.onPtyExit).mockImplementation((cb) => { exit = cb; return Promise.resolve(() => {}); });

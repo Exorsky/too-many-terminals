@@ -431,6 +431,15 @@ export default function App() {
     ipc.killPty(tabId);
   }, [dispatch]);
 
+  /** Sleep a session that's off screen — auto-sleep, or Sleep from its menu:
+   *  its terminal keeps only its last screen. One that's on screen is left
+   *  alone; being shown would wake it straight back up. */
+  const sleepOffScreen = useCallback((tabId: string) => {
+    if (visibleTabIdsRef.current.has(tabId)) return;
+    sleepTab(tabId);
+    trimScrollback(tabId);
+  }, [sleepTab]);
+
   /** Opens a session: adds it, selects it, leaves every overlay. `prompt`, if
    *  given, is handed to Claude once its hooks report the session is up. */
   const spawnSessionAt = useCallback(
@@ -872,14 +881,11 @@ export default function App() {
         }
         const since = idleSinceRef.current.get(tab.id);
         if (since === undefined) idleSinceRef.current.set(tab.id, now);
-        else if (now - since >= threshold) {
-          sleepTab(tab.id);
-          trimScrollback(tab.id); // off screen, so only the last screen is worth keeping
-        }
+        else if (now - since >= threshold) sleepOffScreen(tab.id);
       }
     }, SLEEP_CHECK_MS);
     return () => clearInterval(timer);
-  }, [sleepTab]);
+  }, [sleepOffScreen]);
 
   // --- keyboard -----------------------------------------------------------
 
@@ -1187,6 +1193,7 @@ export default function App() {
                 }}
                 onOpenDirectory={(dir) => ipc.openDirectory(dir)}
                 onOpenInVscode={handleOpenInVscode}
+                onSleep={sleepOffScreen}
                 onCreateTask={handleCreateTaskFromSession}
                 onOpenInWorkspace={(tabId, tool) => addToWorkspace(sessionContent(tabId, tool))}
                 onOpenPalette={() => setPaletteOpen(true)}

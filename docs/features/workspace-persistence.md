@@ -65,6 +65,10 @@ still what you see on the way back while a full scrollback per slept session doe
 the terminal's scrollback limit is restored when it's shown, and the tab respawns via `--resume` (the
 lazy-wake effect).
 
+**Sleep** in a session row's ⋯ menu does the same at once (`sleepOffScreen`, the path
+auto-sleep takes too). It's offered for a live, resumable Claude session that isn't the
+one selected; one shown in a pane is left alone, since being on screen wakes it again.
+
 The threshold is user-configurable: **Settings → General → Sessions → Auto-sleep idle
 sessions** (`settings.autoSleepMinutes`, default 15 min; **Off** = 0 disables it entirely).
 The interval reads the value live through a ref (`autoSleepMsRef`), so changing it takes

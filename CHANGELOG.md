@@ -32,6 +32,9 @@ listed here; see `git log` for the full history.
   follow-up. The new session is listed
   under the one that started it, so you see who delegated what, and you answer
   its questions in the app as usual.
+- **Sleep a session by hand.** A session row's ⋯ menu has **Sleep**: it
+  frees the agent's process now, as auto-sleep would after its wait, and the
+  session resumes when you open it.
 
 ### Changed
 

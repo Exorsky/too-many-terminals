@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive, CheckSquare, ChevronLeft, ChevronRight, Columns2, Folder, FolderInput, FolderOpen, FolderPlus, Inbox,
-  History as HistoryIcon, Lock, MoreHorizontal, Pencil, Pin, PinOff, Plus, Search, Settings, Code, SquareTerminal, TicketCheck, Upload, X,
+  History as HistoryIcon, Lock, Moon, MoreHorizontal, Pencil, Pin, PinOff, Plus, Search, Settings, Code, SquareTerminal, TicketCheck, Upload, X,
 } from 'lucide-react';
 import { TAB_MIME } from '@/lib/dnd';
 import * as ipc from '@/lib/ipc';
@@ -74,6 +74,8 @@ export interface SessionsSidebarProps {
   onTogglePin: (tabId: string) => void;
   onOpenDirectory: (dir: string) => void;
   onOpenInVscode: (tabId: string) => void;
+  /** Put a session that's off screen to sleep now, as auto-sleep would. */
+  onSleep: (tabId: string) => void;
   onCreateTask: (tabId: string) => void;
   /** Put one of this session's tools on the workspace without asking where. */
   onOpenInWorkspace: (tabId: string, tool: SessionTool) => void;
@@ -135,7 +137,7 @@ function GroupLabel({ children, count }: { children: React.ReactNode; count?: nu
 function SessionRow({
   tab, selected, depth, showProject, projects, compact, now, lastUsedAt, agentTags, child, parentName,
   onSelect, onClose, onRename, onSetProject, onArchive, onTogglePin, onOpenDirectory,
-  onOpenInVscode, onCreateTask, onOpenInWorkspace,
+  onOpenInVscode, onSleep, onCreateTask, onOpenInWorkspace,
 }: {
   tab: Tab;
   selected: boolean;
@@ -163,6 +165,8 @@ function SessionRow({
   onTogglePin: (tabId: string) => void;
   onOpenDirectory: (dir: string) => void;
   onOpenInVscode: (tabId: string) => void;
+  /** Put a session that's off screen to sleep now, as auto-sleep would. */
+  onSleep: (tabId: string) => void;
   onCreateTask: (tabId: string) => void;
   onOpenInWorkspace: (tabId: string, tool: SessionTool) => void;
 }) {
@@ -314,6 +318,13 @@ function SessionRow({
                 </DropdownMenuItem>
               </>
             )}
+            {/* Frees its process now rather than after the auto-sleep wait.
+                Not for the session on screen: being shown wakes it again. */}
+            {tab.kind === 'claude' && tab.resumeSessionId && !tab.dormant && !tab.exited && !selected && (
+              <DropdownMenuItem onSelect={() => onSleep(tab.id)}>
+                <Moon size={13} /><span>Sleep</span>
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem onSelect={() => onTogglePin(tab.id)}>
               {tab.pinned ? <PinOff size={13} /> : <Pin size={13} />}
               <span>{tab.pinned ? 'Unpin' : 'Pin'}</span>
@@ -457,7 +468,7 @@ const SMALL_SCOPE = 8;
 export default function SessionsSidebar({
   tabs, selectedId, projects, lastUsed, showSettings, showArchive, scope, onScopeChange,
   onNewSession, onOpenNewSession, onSelect, onClose, onRename, onSetProject,
-  onArchive, onTogglePin, onOpenDirectory, onOpenInVscode, onCreateTask, onOpenInWorkspace, onOpenPalette,
+  onArchive, onTogglePin, onOpenDirectory, onOpenInVscode, onSleep, onCreateTask, onOpenInWorkspace, onOpenPalette,
   onAddProject, onRemoveProject, onImportSession, onToggleArchive, onToggleSettings,
   view, todoCount, onShowSessions, onShowTodo, onShowJira,
 }: SessionsSidebarProps) {
@@ -502,7 +513,7 @@ export default function SessionsSidebar({
     projects, compact: settings.compactList, now, showProject: scope === ALL,
     agentTags: open.some((t) => t.agent === 'qwen'),
     onSelect, onClose, onRename, onSetProject, onArchive, onTogglePin,
-    onOpenDirectory, onOpenInVscode, onCreateTask, onOpenInWorkspace,
+    onOpenDirectory, onOpenInVscode, onSleep, onCreateTask, onOpenInWorkspace,
   };
   // A session an agent opened sits under its opener when both are in the same
   // list; otherwise its second line says who opened it.
