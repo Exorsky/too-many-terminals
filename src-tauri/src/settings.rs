@@ -46,6 +46,8 @@ pub struct AppSettings {
     /// Project key → prompt template for a session started from one of its
     /// issues (`{key}`, `{summary}`, `{url}`). Missing means the ticket itself.
     pub jira_prompt_templates: BTreeMap<String, String>,
+    /// Project directories pinned to the project rail, in the user's order.
+    pub pinned_projects: Vec<String>,
 }
 
 impl Default for AppSettings {
@@ -65,6 +67,7 @@ impl Default for AppSettings {
             jira_project_keys: Vec::new(),
             jira_token_var: String::new(),
             jira_prompt_templates: BTreeMap::new(),
+            pinned_projects: Vec::new(),
         }
     }
 }
@@ -133,6 +136,7 @@ mod tests {
             compact_list: true,
             jira_base_url: "https://jira.example.com".to_string(),
             jira_project_keys: vec!["PROJ".to_string()],
+            pinned_projects: vec!["/work/api".to_string()],
             ..AppSettings::default()
         };
 

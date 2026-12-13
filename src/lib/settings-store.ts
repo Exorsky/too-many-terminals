@@ -27,6 +27,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   jiraProjectKeys: [],
   jiraTokenVar: '',
   jiraPromptTemplates: {},
+  pinnedProjects: [],
 };
 
 let current: AppSettings = { ...DEFAULT_SETTINGS };

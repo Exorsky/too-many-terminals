@@ -5,16 +5,17 @@
 > a tab has panes.
 
 ```
-┌─ title bar ── infra › [PROJ-4821] Fix alert noise ─────── Session ▬ 42%  Week ▬ 18% ┐
-├─ sidebar ───────┬─ + │ ● Fix alert noise [2] × │ ● VPN drops │ …     ⫴▾ 🗎 │ ⋯ ▣ ┤
-│ ⌘K Search…      ├──────────────────────────────┬─────────────────────────────────┤
-│ Sessions    14  │ Claude                     × │ Shell                         × │
-│ To-Do        4  │                              │                                 │
-│ History         │        T E R M I N A L       │          S H E L L              │
-│ Settings    ⌘,  │                              │                                 │
-│ + New session   │                              │                                 │
-│ Now / Today / … │                              │                                 │
-└─────────────────┴──────────────────────────────┴─────────────────────────────────┘
+┌──┬─ ◧ ─────────── [ Search sessions and projects…  ⌘K ] ──── Session ▬ 42%  Week ▬ 18% │ ◨ ┐
+│≡ │ api        3 ⊕ ⋯ │ + │ ● Fix alert noise ▾ [2] × │ ● VPN drops │ …   ⫴ Split ▾  🗎 Transcript │
+│⌂ ├──────────────────┼──────────────────────────────┬─────────────────────────────────────┤
+│──│ Now              │ Claude                     × │ Shell                             × │
+│FT│ ● Fix alert noise│                              │                                     │
+│AP│ ● VPN drops      │        T E R M I N A L       │          S H E L L                  │
+│⋯ │ › Yesterday   4  │                              │                                     │
+│+ │                  │                              │                                     │
+│☑ │                  │                              │                                     │
+│⚙ │                  │                              │                                     │
+└──┴──────────────────┴──────────────────────────────┴─────────────────────────────────────┘
 ```
 
 ## Tabs and splits
@@ -32,14 +33,15 @@ Switching tabs swaps the whole grid; switching back brings its splits back.
 - **Clicking a session that's already a tab** focuses it where it is. Moving it
   would shuffle the strip under the pointer.
 - **Closing a tab** (×, or middle-click) takes it off the strip. The session
-  keeps running in the sidebar; closing *the session* is still ⋯ › Close.
+  keeps running in the sidebar; closing *the session* is the session menu's
+  Close (▾ on the tab, or right-click it).
 - **One Split menu** at the strip's trailing end puts things beside the
   terminal: *Shell to the right* / *Shell below* (⌘D / ⌘⇧D on macOS,
   Ctrl+Shift+D / Ctrl+Shift+Alt+D elsewhere — Ctrl+D is EOF) and the
   transcript to the right or below. Files aren't in it: the file explorer
   peeks in from the window's right edge. It replaced five look-alike icons, two of
-  them the same "columns" glyph meaning different things. **Preview** stays a
-  toggle beside it — it swaps the terminal for the transcript rather than
+  them the same "columns" glyph meaning different things. **Transcript** (the
+  Markdown preview) stays a toggle beside it — it swaps the terminal for the transcript rather than
   adding anything. A shell split opens a **new shell** in the session's cwd
   beside the focused pane. Each split is its
   own pty, numbered (`<id>::shell:1`, `:2`…; `nextShellNumber`), so a second
@@ -50,8 +52,12 @@ Switching tabs swaps the whole grid; switching back brings its splits back.
 - **A lone pane has no header** — the tab above already names it. Once a tab is
   split, each pane gets a 28px header naming its tool ("Claude", "Shell 2") or,
   for another session placed beside this one, that session.
-- **Another session beside this one** ("compare"): ⋯ › *Open beside current* on
-  a sidebar row, or drag the row onto a pane's edge.
+- **Another session beside this one** ("compare"): *Open beside current* in its
+  session menu, or drag its sidebar row onto a pane's edge.
+- **The strip's trailing end is only about the view** — Split and Transcript,
+  labelled. What you can do *to* the session is its menu: the ▾ on the current
+  tab, right-click on any tab (see
+  [terminals.md](terminals.md#the-session-menu)).
 - **A file** opened from the explorer joins a pane already showing a file, else
   splits off the focused pane. With no tab open it opens on Home.
 
@@ -77,21 +83,30 @@ notifications treat the sessions painted in the current grid as "on screen".
 | ⌘⇧U | Jump to the session that most recently started waiting on you |
 | ⌘I | Inspector |
 | ⌘, | Settings |
-| ⌘B | Fold the sidebar to the rail |
+| ⌘B | Hide the session list (the project rail stays) |
 | ⌘⇧F | Focus mode |
 
 ## Inspector
 
-**Closed by default**, ⌘I or the ▣ button to open, and the terminal expands back
-the moment it closes. Metadata does not get to hold a 280px column permanently in
-an app whose point is the terminal.
+**Closed by default**; ⌘I or the ◨ in the title bar's right corner opens it —
+the window's right edge toggles the window's right panel, as the left corner
+toggles the sidebar. The terminal expands back the moment it closes.
 
-It carries the session title (editable — this is where you come when the auto-namer
-got it wrong), state, project, working directory, created/last-used, the Claude
-session id, **Activity** (what the session wrote outside the machine) and
-**Tokens** (see [session-activity.md](session-activity.md)), any linked To-Dos,
-and the infrequent actions: Move to project, Create
-To-Do, Open directory, Open in VS Code, Export, Archive, Close.
+Top to bottom (`SessionInspector.tsx`):
+
+- **Header** — status dot, the **name, editable in place** (it reads as text until
+  you hover or focus it; Enter saves, Escape reverts), **⋯** — the same session menu
+  the tab and the row open — and ×. There is no Actions list any more: it was a
+  third copy of that menu.
+- **One line of what it is** — agent · model · state · last used.
+- **Facts you copy now and then** — branch, project, folder, started, session id;
+  each copies on hover with one click. Short labels, one line each, truncated with
+  the full value in the tooltip, so a long worktree path no longer wraps into four.
+- **Tokens** on one line (total · cache · turns) and **Activity**: writes outside
+  the machine, with repeats folded into one row with a count — six
+  `publish_files` in a row are one thing you did (`groupWrites`). See
+  [session-activity.md](session-activity.md).
+- Linked To-Dos.
 
 The task inspector in [To-Do](todo.md) is the same panel in a different mode — same
 width, same field rows, same "closed until asked".

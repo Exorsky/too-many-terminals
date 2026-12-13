@@ -153,7 +153,7 @@ reusing someone else's work.
 - **`.env`** is read from the project (`env_dir`), because a worktree has none
   of its own (it's git-ignored). Installed dependencies (`node_modules`…)
   aren't copied: the agent installs them.
-- **The branch** shows on the row and the breadcrumb through the existing git
+- **The branch** shows on the row and in the inspector through the existing git
   status, which reads `cwd`.
 - **Closing** the session (not archiving: an archived session is still
   resumable, and resuming needs its folder) removes the worktree and its

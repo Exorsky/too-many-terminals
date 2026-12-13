@@ -286,13 +286,25 @@ came down to what kind of content is involved, not taste:
 - **Peers the user actively switches between while working** → a **tab
   strip**, not a rail. Open terminal/file tabs are equals you bounce between
   mid-task; a rail would frame them as categories, which they aren't.
-- **App-level destinations** → **one block, in one place**: Search, Sessions,
-  To-Do, History, Settings at the top of the sidebar, in the list's own rhythm;
-  the same five as squares, same order, when the sidebar folds to its rail. They
-  had drifted into three places — a Sessions/To-Do switch centred in the title
-  bar, History/Settings at the sidebar's foot, ⌘K in the title bar's corner —
-  so "where do I go" had three answers. The title bar now holds only context
-  (a breadcrumb: project › issue › session) and status (the usage meter).
+- **Where you are and where you can go** → **the project rail**, a 48px column
+  at the window's left edge (`ProjectRail.tsx`). Top: All sessions, the Inbox,
+  then the projects worth a square — pinned ones in your order, and below a
+  hairline the ones live or touched in the last three days — with everything
+  else under ⋯ and in ⌘K. Foot: To-Do, History, Settings. It replaced two
+  things that each half-did the job: a navigation block at the top of the
+  sidebar, and a project "mode" the sidebar switched into (tinted header,
+  `‹ All`, its own ⋯), which made picking a project feel like leaving the app
+  for a sub-page. Choosing squares by *recent use*, not by "has sessions", is
+  what lets it scale: in a real workspace of 26 projects 24 had open sessions,
+  but only 5 were touched in three days. The title bar holds the one search
+  (⌘K, sessions and projects) and status (the usage meter); its corners toggle
+  the window's side panels — sidebar on the left, session details on the right.
+- **Everything you can do to one session** → **one menu, `SessionMenu`**,
+  opened from the ▾ on the current tab, right-click on any tab or row, and ⋯ in
+  the details panel. It used to be three hand-kept copies — the row's ⋯, a ⋯ at
+  the tab strip's end, and an Actions list in the inspector — in three
+  different orders, with Pin and Edit in only one of them. The tab strip's
+  trailing end now carries only *view* controls (Split, Transcript), labelled.
 - *(Superseded)* **App-level destinations, next to a screen that isn't about them** → a
   **vertical rail** beside the content, not a band above or below it. The
   sidebar's Home / Search / History / Files / Settings / collapse squares live
@@ -339,14 +351,12 @@ came down to what kind of content is involved, not taste:
   (plus its own "New session" row) whether or not you are looking inside it,
   while a filter costs a fraction of one and answers "which folders are open"
   at a glance. Use a heading only when the group's contents are read as a set.
-- **The one control that creates rather than narrows** → give it a **row in
-  the list's own rhythm**, and make it name what it will create. The sidebar's
-  "New session · api" row sits directly on the list, same width and height as
-  a session, dashed instead of filled. Everything else above the list narrows
-  it; this is the exception, so it looks like the thing it makes rather than
-  like the chrome around it. Two creating controls never share a corner —
-  "add folder" is a square in the rail against the folders, "new session" is
-  a row against the sessions.
+- **The one control that creates rather than narrows** → **dashed**, and it
+  names what it will create. The sidebar header's `+` says "New session in
+  api" and is dashed like the rail's add-project square; nothing else in the
+  chrome is. Two creating controls never share a corner — "add project" is a
+  square in the rail against the projects, "new session" sits in the header of
+  the list it adds to.
 
 ## The ledger pattern
 
@@ -471,9 +481,10 @@ shipped shape.
 
 - `src/globals.css`, `src/lib/themes.ts` — token mechanics (see
   [themes.md](features/themes.md))
-- `src/components/Sidebar.tsx` — `TabIndicator` (status vocabulary),
-  `bucketsOf`/`SidebarLens` (the ledger pattern), `FolderBar`/`FolderPill`
-  (grouping as a filter), `spineClass` and `RowMeta` (shape rules)
+- `src/components/SessionsSidebar.tsx` — `StatusDot` (status vocabulary),
+  `spineClass` and `RowMeta` (shape rules)
+- `src/components/ProjectRail.tsx` — the project rail and the project menu
+- `src/components/SessionMenu.tsx` — the one session menu
 - `src/components/PaneView.tsx`, `src/components/PaneDropZones.tsx`,
   `src/components/Seam.tsx` — the pane grid's focus rule, drop affordance and
   seam (see [panes.md](features/panes.md))

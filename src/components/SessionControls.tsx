@@ -1,4 +1,4 @@
-import { Check, Columns2, FileText, Rows2, Square, SquareTerminal } from 'lucide-react';
+import { Check, ChevronDown, Columns2, FileText, Rows2, Square, SquareTerminal } from 'lucide-react';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -26,7 +26,9 @@ interface SessionControlsProps {
   onSplitShell: (edge: 'right' | 'bottom') => void;
 }
 
-const BUTTON = 'flex items-center justify-center w-7 h-7 rounded-sm cursor-pointer border-none font-inherit transition-colors';
+/** Labelled, not bare glyphs: four look-alike icons at the strip's end were
+ *  the thing people couldn't read. */
+const BUTTON = 'flex items-center gap-1.5 h-7 px-2 rounded-sm cursor-pointer border-none font-inherit text-[12px] transition-colors';
 
 /** The current session's layout controls, docked to the session tab strip.
  *
@@ -55,7 +57,9 @@ export default function SessionControls({
             title={`Split  ${IS_MAC ? '⌘D' : 'Ctrl+Shift+D'}`}
             className={cn(BUTTON, 'bg-transparent text-muted-foreground hover:text-foreground hover:bg-selected')}
           >
-            <Columns2 size={15} />
+            <Columns2 size={13} />
+            <span>Split</span>
+            <ChevronDown size={11} />
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" sideOffset={6} className="w-56">
@@ -99,7 +103,7 @@ export default function SessionControls({
           type="button"
           onClick={() => onSetMode(mode === 'markdown' ? 'terminal' : 'markdown')}
           disabled={splitActive}
-          title="Markdown Preview"
+          title="Read the session as Markdown"
           aria-pressed={mode === 'markdown'}
           className={cn(
             BUTTON,
@@ -109,7 +113,8 @@ export default function SessionControls({
             splitActive && 'opacity-35 cursor-not-allowed hover:bg-transparent hover:text-muted-foreground',
           )}
         >
-          <FileText size={15} />
+          <FileText size={13} />
+          <span>Transcript</span>
         </button>
       )}
     </div>

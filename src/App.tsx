@@ -1,20 +1,17 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { BarChart3, ChevronRight, PanelLeft } from 'lucide-react';
+import { BarChart3, PanelLeft, PanelRight, Search } from 'lucide-react';
 import CommandPalette from '@/components/CommandPalette';
 import FileExplorerPanel, { FilesEdge } from '@/components/FileExplorerPanel';
 import HomeScreen from '@/components/HomeScreen';
 import PaneFile from '@/components/PaneFile';
-import PaneSessionMenu from '@/components/PaneSessionMenu';
 import PaneTabs from '@/components/PaneTabs';
 import SessionTabs from '@/components/SessionTabs';
 import IssueCard from '@/components/IssueCard';
 import PathCard from '@/components/PathCard';
 import JiraView from '@/components/JiraView';
 import DiffView from '@/components/DiffView';
-import GitBranch from '@/components/GitBranch';
-import { refreshGit, useGitStatus } from '@/lib/git';
+import { refreshGit } from '@/lib/git';
 import { jiraOn } from '@/lib/jira';
-import IssueChip, { useIssueName } from '@/components/IssueChip';
 import SidebarFooter from '@/components/SidebarFooter';
 import PaneDropZones from '@/components/PaneDropZones';
 import SessionHistoryPanel from '@/components/SessionHistoryPanel';
@@ -22,7 +19,9 @@ import SessionInspector from '@/components/SessionInspector';
 import SessionReader from '@/components/SessionReader';
 import Seam from '@/components/Seam';
 import SessionWorkspace from '@/components/SessionWorkspace';
-import SessionsSidebar, { ALL, CollapsedRail, INBOX, inScope, type NewSessionKind, type RecentEntry } from '@/components/SessionsSidebar';
+import SessionsSidebar, { ALL, INBOX, inScope, type NewSessionKind, type RecentEntry } from '@/components/SessionsSidebar';
+import ProjectRail, { type ProjectActions } from '@/components/ProjectRail';
+import type { SessionActions } from '@/components/SessionMenu';
 import ProjectHome from '@/components/ProjectHome';
 import SettingsView from '@/components/SettingsView';
 import TaskInspector from '@/components/TaskInspector';
@@ -38,7 +37,7 @@ import {
 import {
   agentOf, bySessionOrder, learnSessionNames, restoreTab, shellPtyId, toSavedTab, UNNAMED_QWEN, UNNAMED_SESSION,
 } from '@/lib/sessions';
-import { useSettings } from '@/lib/settings-store';
+import { patchSettings, useSettings } from '@/lib/settings-store';
 import { addTask, linkSession, loadTasks, updateTask, useTasks } from '@/lib/tasks';
 import { activeTabId, askDetail, currentLayout, initialTabsState, sessionModeOf, tabsReducer } from '@/lib/tabs';
 import { useDragValue } from '@/lib/use-drag-value';
@@ -666,7 +665,7 @@ export default function App() {
     setScopeRaw(next);
     const current = state.tabs.find((t) => t.id === activeTabId(state));
     setProjectHome(next !== ALL && !(current && inScope(current, next)));
-    if (next !== ALL) { setShowSettings(false); setShowArchive(false); setReaderTarget(null); setView('sessions'); }
+    setShowSettings(false); setShowArchive(false); setReaderTarget(null); setView('sessions');
   }, [state]);
 
   /** Kill every shell a session has open — its own and each split's. */
@@ -1119,7 +1118,7 @@ export default function App() {
    *  is showing one. */
   const activeFilePath = focusedPaneContent?.kind === 'file' ? focusedPaneContent.path : null;
   const sidebarShown = sidebarOpen && !focusMode;
-  /** The four destinations, shared by the sidebar's block and the folded rail. */
+  /** The destinations at the foot of the project rail. */
   const nav = {
     sessions: () => { setView('sessions'); setShowSettings(false); setShowArchive(false); setReaderTarget(null); },
     todo: () => { setView('todo'); setShowSettings(false); setShowArchive(false); setReaderTarget(null); },
@@ -1128,6 +1127,37 @@ export default function App() {
     settings: () => { setShowSettings((v) => !v); setShowArchive(false); setView('sessions'); },
   };
   const inspectorShown = inspectorOpen && !focusMode && activeTab !== null && onSessions;
+  const pinnedProjects = settings.pinnedProjects ?? [];
+
+  /** Everything a session can have done to it — one object, handed to the
+   *  sidebar row, the tab and the inspector, which all open the same menu. */
+  const sessionActions: SessionActions = {
+    rename: (tabId, name) => dispatch({ type: 'rename', tabId, name }),
+    setProject: (tabId, projectDir) => dispatch({ type: 'setProject', tabId, projectDir }),
+    togglePin: (tabId) => {
+      const tab = state.tabs.find((t) => t.id === tabId);
+      if (tab) dispatch({ type: 'pin', tabId, pinned: !tab.pinned });
+    },
+    createTask: handleCreateTaskFromSession,
+    openBeside: (tabId) => {
+      const tab = state.tabs.find((t) => t.id === tabId);
+      if (tab) addToWorkspace(sessionContent(tabId, tab.kind === 'claude' ? 'claude' : 'shell'));
+    },
+    openDirectory: (dir) => ipc.openDirectory(dir),
+    openInVscode: handleOpenInVscode,
+    sleep: (tabId) => { void sleepOffScreen(tabId); },
+    archive: handleArchive,
+    close: (tabId) => { void handleClose(tabId); },
+  };
+  const projectActions: ProjectActions = {
+    newSession: (dir, kind) => { void newSession(dir, kind); },
+    togglePin: (dir) => patchSettings({
+      pinnedProjects: pinnedProjects.includes(dir) ? pinnedProjects.filter((d) => d !== dir) : [...pinnedProjects, dir],
+    }),
+    openDirectory: (dir) => ipc.openDirectory(dir),
+    importSession: (dir) => { void handleImportSession(dir); },
+    remove: (dir) => { void handleRemoveProject(dir); },
+  };
 
   return (
     <div className="relative flex flex-col h-screen bg-background text-foreground">
@@ -1152,25 +1182,68 @@ export default function App() {
           >
             <PanelLeft size={15} />
           </button>
-          {/* Centred on the window, not on what's left over, so it doesn't
-              drift as the two ends change width. */}
-          <div data-tauri-drag-region className="absolute left-1/2 -translate-x-1/2 max-w-[50%] flex items-center gap-1.5 min-w-0 text-[12px] text-muted-foreground">
-            <Breadcrumb
-              title={showSettings ? 'Settings' : showArchive ? 'History' : view === 'todo' ? 'To-Do' : view === 'jira' ? 'My issues' : onLogbook ? 'Logbook' : null}
-              session={onSessions ? activeTab : null}
-              projects={projects}
-            />
-          </div>
-          <div className="ml-auto">
+          {/* The one search: jump to any session or project. Centred on the
+              window, not on what's left over, so it doesn't drift as the two
+              ends change width. Where you are is the rail's and the tab's job. */}
+          <button
+            type="button"
+            aria-label="Search sessions"
+            title="Go to a session or project  ⌘K"
+            className="absolute left-1/2 -translate-x-1/2 flex items-center gap-2 w-[min(380px,40vw)] h-[26px] px-2.5 rounded-sm border border-border bg-background text-[12px] text-muted-foreground cursor-pointer font-inherit text-left hover:border-border-hover hover:text-dim"
+            onClick={() => setPaletteOpen(true)}
+          >
+            <Search size={12} className="shrink-0" />
+            <span className="flex-1 truncate">Search sessions and projects…</span>
+            <kbd className="px-1 rounded-[3px] border border-border-hover font-mono text-[10.5px] leading-4 text-muted-foreground">⌘K</kbd>
+          </button>
+          <div className="ml-auto flex items-center gap-1.5">
             <SidebarFooter
               inline
               onOpen={() => { nav.sessions(); setProjectHome(false); setLogbookOpen(true); setOnLogbook(true); }}
             />
+            {/* The window's right edge toggles the window's right panel, as
+                the left corner toggles the left one. */}
+            {onSessions && activeTab && (
+              <>
+                <span className="w-px h-4 bg-border" aria-hidden="true" />
+                <button
+                  type="button"
+                  aria-label="Session details"
+                  aria-pressed={inspectorShown}
+                  title="Session details  ⌘I"
+                  className={cn(ICON_BUTTON, 'w-7 h-7', inspectorShown && 'bg-selected text-foreground')}
+                  onClick={() => setInspectorOpen((v) => !v)}
+                >
+                  <PanelRight size={15} />
+                </button>
+              </>
+            )}
           </div>
         </header>
       )}
 
       <div className="flex flex-1 min-h-0">
+        {!focusMode && (
+          <ProjectRail
+            projects={projects}
+            tabs={state.tabs}
+            lastUsed={lastUsed}
+            scope={scope}
+            onSessionsScreen={view === 'sessions' && !showSettings && !showArchive}
+            pinnedProjects={pinnedProjects}
+            actions={projectActions}
+            onScopeChange={handleScopeChange}
+            onAddProject={handleAddProject}
+            view={view}
+            showSettings={showSettings}
+            showArchive={showArchive}
+            todoCount={tasks.filter((t) => !t.done).length}
+            onShowTodo={nav.todo}
+            onShowJira={jiraActive ? nav.jira : undefined}
+            onToggleArchive={nav.library}
+            onToggleSettings={nav.settings}
+          />
+        )}
         {sidebarShown && (
           <>
             <div style={{ width: sidebarWidth }} className="shrink-0 min-w-0">
@@ -1179,37 +1252,12 @@ export default function App() {
                 selectedId={onSessions ? currentTabId : null}
                 projects={projects}
                 lastUsed={lastUsed}
-                showSettings={showSettings}
-                showArchive={showArchive}
-                onNewSession={(dir, kind) => { void newSession(dir, kind); }}
-                onOpenNewSession={() => setNewOpen(true)}
                 scope={scope}
-                onScopeChange={handleScopeChange}
+                pinnedProjects={pinnedProjects}
+                actions={sessionActions}
+                projectActions={projectActions}
+                onOpenNewSession={() => setNewOpen(true)}
                 onSelect={handleSelect}
-                onClose={handleClose}
-                onRename={(tabId, name) => dispatch({ type: 'rename', tabId, name })}
-                onSetProject={(tabId, projectDir) => dispatch({ type: 'setProject', tabId, projectDir })}
-                onArchive={handleArchive}
-                onTogglePin={(tabId) => {
-                  const tab = state.tabs.find((t) => t.id === tabId);
-                  if (tab) dispatch({ type: 'pin', tabId, pinned: !tab.pinned });
-                }}
-                onOpenDirectory={(dir) => ipc.openDirectory(dir)}
-                onOpenInVscode={handleOpenInVscode}
-                onSleep={(tabId) => { void sleepOffScreen(tabId); }}
-                onCreateTask={handleCreateTaskFromSession}
-                onOpenInWorkspace={(tabId, tool) => addToWorkspace(sessionContent(tabId, tool))}
-                onOpenPalette={() => setPaletteOpen(true)}
-                onAddProject={handleAddProject}
-                onRemoveProject={handleRemoveProject}
-                onImportSession={handleImportSession}
-                onToggleArchive={nav.library}
-                onToggleSettings={nav.settings}
-                view={view}
-                todoCount={tasks.filter((t) => !t.done).length}
-                onShowSessions={nav.sessions}
-                onShowTodo={nav.todo}
-                onShowJira={jiraActive ? nav.jira : undefined}
               />
             </div>
             <Seam
@@ -1221,24 +1269,6 @@ export default function App() {
           </>
         )}
 
-        {!sidebarShown && !focusMode && (
-          <CollapsedRail
-            tabs={state.tabs}
-            selectedId={onSessions ? currentTabId : null}
-            lastUsed={lastUsed}
-            view={view}
-            showSettings={showSettings}
-            showArchive={showArchive}
-            todoCount={tasks.filter((t) => !t.done).length}
-            onOpenPalette={() => setPaletteOpen(true)}
-            onShowSessions={nav.sessions}
-            onShowTodo={nav.todo}
-            onShowJira={jiraActive ? nav.jira : undefined}
-            onToggleArchive={nav.library}
-            onToggleSettings={nav.settings}
-            onSelect={handleSelect}
-          />
-        )}
         <main className="relative flex flex-col flex-1 min-w-0 min-h-0" data-terminal-area>
           {onSessions && (state.open.length > 0 || logbookOpen) && (
             <SessionTabs
@@ -1261,8 +1291,9 @@ export default function App() {
                 dispatch({ type: 'hide', tabId: id });
               }}
               onNew={() => setNewOpen(true)}
+              projects={projects}
+              actions={sessionActions}
               trailing={focusMode || !activeTab ? undefined : (
-                <>
                   <SessionControls
                     canRead={!!activeCanRead}
                     mode={sessionModeOf(activeTab, mdTabs, settings.showMarkdownToggle)}
@@ -1276,21 +1307,6 @@ export default function App() {
                     onSetSplitDirection={setSplitDirection}
                     onSplitShell={(edge) => dispatch({ type: 'splitShell', edge })}
                   />
-                  <span className="w-px h-4 mx-1 bg-border" aria-hidden="true" />
-                  <PaneSessionMenu
-                    session={activeTab}
-                    projects={projects}
-                    onSetProject={(projectDir: string | null) =>
-                      dispatch({ type: 'setProject', tabId: activeTab.id, projectDir })}
-                    onArchive={() => handleArchive(activeTab.id, true)}
-                    onCloseSession={() => handleClose(activeTab.id)}
-                    onOpenInVscode={() => handleOpenInVscode(activeTab.id)}
-                    onOpenDirectory={() => ipc.openDirectory(activeTab.cwd)}
-                    onCreateTask={() => handleCreateTaskFromSession(activeTab.id)}
-                    inspectorOpen={inspectorShown}
-                    onToggleInspector={() => setInspectorOpen((v) => !v)}
-                  />
-                </>
               )}
             />
           )}
@@ -1537,14 +1553,8 @@ export default function App() {
             projects={projects}
             lastUsedAt={activeTab.resumeSessionId ? lastUsed.get(activeTab.resumeSessionId) : undefined}
             linkedTasks={linkedTasks}
+            actions={sessionActions}
             onClose={() => setInspectorOpen(false)}
-            onRename={(name) => dispatch({ type: 'rename', tabId: activeTab.id, name })}
-            onSetProject={(projectDir) => dispatch({ type: 'setProject', tabId: activeTab.id, projectDir })}
-            onArchive={() => handleArchive(activeTab.id, true)}
-            onCloseSession={() => handleClose(activeTab.id)}
-            onOpenInVscode={() => handleOpenInVscode(activeTab.id)}
-            onOpenDirectory={() => ipc.openDirectory(activeTab.cwd)}
-            onCreateTask={() => handleCreateTaskFromSession(activeTab.id)}
             onOpenTask={(taskId) => { setSelectedTaskId(taskId); setView('todo'); }}
             onWritesSeen={(count) => dispatch({ type: 'writesSeen', tabId: activeTab.id, count })}
           />
@@ -1606,6 +1616,8 @@ export default function App() {
         tabs={sessions}
         onClose={() => setPaletteOpen(false)}
         onSelectTab={handleSelect}
+        projects={projects}
+        onSelectProject={handleScopeChange}
       />
       <NewSessionDialog
         open={newOpen}
@@ -1627,38 +1639,5 @@ export default function App() {
       <PathCard onOpenFile={(dir, path) => addToWorkspace({ kind: 'file', dir, path })} />
       <ConfirmDialog />
     </div>
-  );
-}
-
-/** Where you are: a view's name, or project › issue › session. */
-function Breadcrumb({ title, session, projects }: {
-  title: string | null;
-  session: Tab | null;
-  projects: string[];
-}) {
-  const { key, label } = useIssueName(session?.name ?? '');
-  const git = useGitStatus(title ? null : session?.cwd ?? null);
-  if (title) return <span className="text-foreground font-medium">{title}</span>;
-  if (!session) return null;
-  const dir = session.projectDir;
-  return (
-    <>
-      <span
-        className="w-1.5 h-1.5 rounded-full shrink-0"
-        style={dir
-          ? { background: `hsl(${projectHue(Math.max(0, projects.indexOf(dir)))} 60% 62%)` }
-          : { boxShadow: 'inset 0 0 0 1px var(--muted-foreground)' }}
-      />
-      <span className="shrink-0">{dir ? folderName(dir) : 'Inbox'}</span>
-      {git && (
-        <>
-          <ChevronRight size={12} className="shrink-0 text-faint" />
-          <GitBranch status={git} className="max-w-[220px]" />
-        </>
-      )}
-      <ChevronRight size={12} className="shrink-0 text-faint" />
-      {key && <IssueChip text={key} size="xs" />}
-      <span className="truncate text-foreground font-medium">{label}</span>
-    </>
   );
 }

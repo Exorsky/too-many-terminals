@@ -1,6 +1,6 @@
 # Settings
 
-The Settings item (the navigation block at the top of the sidebar, the folded rail, or
+The Settings item (the square at the foot of the project rail, or
 ⌘,) swaps the main
 pane to `SettingsView`, mirroring how the History button swaps in
 `SessionHistoryPanel` — terminals stay mounted but hidden underneath. Opening one

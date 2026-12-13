@@ -1,15 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Archive, Code, FolderInput, FolderOpen, Inbox, Plus, Upload, X } from 'lucide-react';
-import * as ipc from '@/lib/ipc';
-import { compactAge, recencyOf, sessionState, STATE_LABEL } from '@/lib/sessions';
-import { agentOf } from '@/lib/sessions';
+import { Check, Copy, MoreHorizontal, X } from 'lucide-react';
+import { compactAge, recencyOf, sessionState, STATE_LABEL, agentOf } from '@/lib/sessions';
 import { AGENT_LABEL, modelShortName } from '@/lib/agents';
-import { ACTION_ROW, cn, folderName, ICON_BUTTON } from '@/lib/utils';
+import { cn, folderName, ICON_BUTTON } from '@/lib/utils';
 import type { Task, Tab } from '@/types';
 import SessionActivity from './SessionActivity';
-import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
+import SessionMenu, { type SessionActions } from './SessionMenu';
+import { StatusDot } from './SessionsSidebar';
 
 export interface SessionInspectorProps {
   session: Tab;
@@ -17,30 +14,14 @@ export interface SessionInspectorProps {
   /** Transcript mtime, for "last used" when the session was restored. */
   lastUsedAt?: number;
   linkedTasks: Task[];
+  actions: SessionActions;
   onClose: () => void;
-  onRename: (name: string) => void;
-  onSetProject: (projectDir: string | null) => void;
-  onArchive: () => void;
-  onCloseSession: () => void;
-  onOpenInVscode: () => void;
-  onOpenDirectory: () => void;
-  onCreateTask: () => void;
   onOpenTask: (taskId: string) => void;
   /** The transcript's write count, so the sidebar badge catches up after a restart. */
   onWritesSeen: (count: number) => void;
 }
 
-/** One `Label   value` line. The whole panel is these plus two button groups —
- *  no cards, no panels within panels. */
-function Field({ label, children, title }: { label: string; children: React.ReactNode; title?: string }) {
-  return (
-    <div className="flex items-baseline gap-3 px-3 py-[5px] text-[12px]">
-      <span className="w-[86px] shrink-0 text-muted-foreground">{label}</span>
-      <span className="flex-1 min-w-0 break-words text-foreground/90" title={title}>{children}</span>
-    </div>
-  );
-}
-
+/** A section's eyebrow, in the list's own rhythm. */
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
     <div className="px-3 pt-4 pb-1 text-[11px] font-semibold uppercase tracking-[0.13em] text-muted-foreground">
@@ -49,41 +30,40 @@ function SectionLabel({ children }: { children: React.ReactNode }) {
   );
 }
 
-function Action({ icon: Icon, label, onClick, destructive }: {
-  icon: typeof Archive;
-  label: string;
-  onClick: () => void;
-  destructive?: boolean;
-}) {
+/** One `Label   value` line, with a copy button for values you paste elsewhere. */
+function Fact({ label, value, display, mono }: { label: string; value: string; display?: string; mono?: boolean }) {
+  const [copied, setCopied] = useState(false);
   return (
-    <button
-      type="button"
-      className={cn(
-        'flex items-center gap-2 w-full h-[30px] px-3 shrink-0 rounded-sm border-none cursor-pointer',
-        'bg-transparent font-inherit text-left text-[12px]',
-        destructive
-          ? 'text-destructive/85 hover:text-destructive hover:bg-destructive/10'
-          : 'text-muted-foreground hover:text-foreground hover:bg-hover',
-      )}
-      onClick={onClick}
-    >
-      <Icon size={12} className="shrink-0" />
-      <span>{label}</span>
-    </button>
+    <div className="group flex items-baseline gap-3 px-3 py-[3px] text-[12px]">
+      <span className="w-[64px] shrink-0 text-muted-foreground">{label}</span>
+      <span className={cn('flex-1 min-w-0 truncate text-dim', mono && 'font-mono text-[11.5px]')} title={value}>{display ?? value}</span>
+      <button
+        type="button"
+        aria-label={`Copy ${label.toLowerCase()}`}
+        className={cn(ICON_BUTTON, 'w-4 h-4 shrink-0 self-center opacity-0 group-hover:opacity-100 focus-visible:opacity-100')}
+        onClick={() => {
+          void navigator.clipboard?.writeText(value).then(() => {
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1200);
+          }).catch(() => {});
+        }}
+      >
+        {copied ? <Check size={10} /> : <Copy size={10} />}
+      </button>
+    </div>
   );
 }
 
-/** The session's metadata and its rarer actions, in a panel that is closed by
- *  default and costs the terminal nothing while it is.
+/** The session's details, in a panel that is closed by default and costs the
+ *  terminal nothing while it is.
  *
- *  Everything here is deliberately *not* in the header: the working directory,
- *  the Claude session id, when it started. You look at these occasionally and
- *  read the terminal constantly, so they trade places — progressive disclosure
- *  applied to the one surface where width is the scarce resource.
+ *  Its header is the session: status, the name you can retype in place, and
+ *  ⋯ — the same `SessionMenu` the tab and the sidebar row open, so there is no
+ *  third copy of the actions down here. Below it, one line of what it is,
+ *  the facts you copy now and then, and what it did.
  *  See docs/features/session-workspace.md. */
 export default function SessionInspector({
-  session, projects, lastUsedAt, linkedTasks, onClose, onRename, onSetProject, onArchive,
-  onCloseSession, onOpenInVscode, onOpenDirectory, onCreateTask, onOpenTask, onWritesSeen,
+  session, projects, lastUsedAt, linkedTasks, actions, onClose, onOpenTask, onWritesSeen,
 }: SessionInspectorProps) {
   const [draft, setDraft] = useState(session.name);
   const [now, setNow] = useState(() => Date.now());
@@ -97,40 +77,30 @@ export default function SessionInspector({
 
   const commit = () => {
     const trimmed = draft.trim();
-    if (trimmed && trimmed !== session.name) onRename(trimmed);
+    if (trimmed && trimmed !== session.name) actions.rename(session.id, trimmed);
     else setDraft(session.name);
   };
 
-  const created = session.createdAt ? new Date(session.createdAt).toLocaleString() : null;
   const age = compactAge(recencyOf(session, lastUsedAt), now);
+  // What it is, in one line: agent · model · state · last used.
+  const summary = [
+    session.kind === 'claude' ? AGENT_LABEL[agentOf(session)] : 'Shell',
+    session.model ? modelShortName(session.model) : null,
+    STATE_LABEL[sessionState(session)],
+    age ? `${age} ago` : null,
+  ].filter(Boolean).join(' · ');
 
   return (
     <aside
       data-session-inspector
       className="flex flex-col w-[280px] shrink-0 h-full min-h-0 bg-card border-l border-border overflow-y-auto scrollbar-thin"
     >
-      <div className="flex items-center h-9 px-3 shrink-0 border-b border-border">
-        <span className="flex-1 text-[11px] font-semibold uppercase tracking-[0.13em] text-muted-foreground">
-          Session
-        </span>
-        <button
-          type="button"
-          aria-label="Close details"
-          className={cn(ICON_BUTTON, 'w-5 h-5')}
-          onClick={onClose}
-        >
-          <X size={12} />
-        </button>
-      </div>
-
-      {/* The name is editable here rather than being a read-only field: this is
-          where you come when the auto-generated title turned out wrong. */}
-      <div className="px-3 pt-3 pb-1">
-        <label className="block mb-1 text-[11px] uppercase tracking-[0.13em] text-muted-foreground" htmlFor="session-title">
-          Title
-        </label>
+      <div className="flex items-center gap-1.5 h-10 pl-3 pr-1.5 shrink-0 border-b border-border">
+        <StatusDot tab={session} />
+        {/* Retyped in place: this is where you come when the auto-generated
+            title turned out wrong. It reads as text until you touch it. */}
         <input
-          id="session-title"
+          aria-label="Session title"
           value={draft}
           spellCheck={false}
           onChange={(e) => setDraft(e.target.value)}
@@ -140,35 +110,29 @@ export default function SessionInspector({
             if (e.key === 'Enter') { e.preventDefault(); commit(); (e.target as HTMLInputElement).blur(); }
             else if (e.key === 'Escape') { e.preventDefault(); setDraft(session.name); (e.target as HTMLInputElement).blur(); }
           }}
-          className="w-full h-[30px] px-2 rounded-sm bg-transparent border border-border focus:border-border-hover outline-none font-inherit text-[13px] text-foreground"
+          className="flex-1 min-w-0 h-7 px-1.5 -mx-0.5 rounded-sm bg-transparent border border-transparent hover:border-border focus:border-border-hover outline-none font-inherit text-[13px] font-semibold text-foreground truncate"
         />
+        <SessionMenu tab={session} projects={projects} actions={actions} current>
+          <button type="button" aria-label="Session actions" className={cn(ICON_BUTTON, 'w-6 h-6')}>
+            <MoreHorizontal size={14} />
+          </button>
+        </SessionMenu>
+        <button type="button" aria-label="Close details" title="Close details  ⌘I" className={cn(ICON_BUTTON, 'w-6 h-6')} onClick={onClose}>
+          <X size={13} />
+        </button>
       </div>
 
-      <SectionLabel>Info</SectionLabel>
-      <Field label="State">{STATE_LABEL[sessionState(session)]}</Field>
-      {session.kind === 'claude' && (
-        <Field label="Agent">
-          {AGENT_LABEL[agentOf(session)]}{session.model ? ` · ${modelShortName(session.model)}` : ''}
-        </Field>
-      )}
-      {session.worktree && (
-        <Field label="Branch" title={session.worktree.path}>
-          <span className="font-mono text-[11.5px]">{session.worktree.branch}</span>
-        </Field>
-      )}
-      <Field label="Project">
-        {session.projectDir === null ? 'Inbox' : folderName(session.projectDir)}
-      </Field>
-      <Field label="Directory" title={session.cwd}>
-        <span className="text-[11.5px] text-muted-foreground">{session.cwd}</span>
-      </Field>
-      {created && <Field label="Created">{created}</Field>}
-      {age && <Field label="Last used">{age} ago</Field>}
-      {session.resumeSessionId && (
-        <Field label="Session id" title={session.resumeSessionId}>
-          <span className="text-[11px] text-muted-foreground">{session.resumeSessionId.slice(0, 8)}…</span>
-        </Field>
-      )}
+      <div className="px-3 pt-2 text-[12px] text-muted-foreground">{summary}</div>
+
+      <div className="pt-2">
+        {session.worktree && <Fact label="Branch" value={session.worktree.branch} mono />}
+        <Fact label="Project" value={session.projectDir ?? 'Inbox'} display={session.projectDir === null ? 'Inbox' : folderName(session.projectDir)} />
+        <Fact label="Folder" value={session.cwd} mono />
+        {session.createdAt && <Fact label="Started" value={new Date(session.createdAt).toLocaleString()} />}
+        {session.resumeSessionId && (
+          <Fact label="Id" value={session.resumeSessionId} display={`${session.resumeSessionId.slice(0, 8)}…`} mono />
+        )}
+      </div>
 
       {session.kind === 'claude' && (
         <SessionActivity session={session} onWritesSeen={onWritesSeen} Label={SectionLabel} />
@@ -191,47 +155,7 @@ export default function SessionInspector({
           ))}
         </>
       )}
-
-      <SectionLabel>Actions</SectionLabel>
-      <div className="flex flex-col px-1 pb-3">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              className={cn(ACTION_ROW, 'h-[30px] px-3 text-[12px]')}
-            >
-              <FolderInput size={12} className="shrink-0" />
-              <span>Move to project…</span>
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start" className="min-w-44">
-            {projects.map((dir) => (
-              <DropdownMenuItem key={dir} onSelect={() => onSetProject(dir)} disabled={session.projectDir === dir}>
-                {folderName(dir)}
-              </DropdownMenuItem>
-            ))}
-            {projects.length > 0 && <DropdownMenuSeparator />}
-            <DropdownMenuItem onSelect={() => onSetProject(null)} disabled={session.projectDir === null}>
-              <Inbox size={13} /><span>Inbox</span>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-
-        <Action icon={Plus} label="Create To-Do…" onClick={onCreateTask} />
-        <Action icon={FolderOpen} label="Open directory" onClick={onOpenDirectory} />
-        {session.kind === 'claude' && session.resumeSessionId && (
-          <>
-            <Action icon={Code} label="Open in VS Code" onClick={onOpenInVscode} />
-            <Action
-              icon={Upload}
-              label="Export session…"
-              onClick={() => { ipc.exportSession(session.cwd, session.resumeSessionId!).catch(() => {}); }}
-            />
-          </>
-        )}
-        <Action icon={Archive} label="Archive session" onClick={onArchive} />
-        <Action icon={X} label="Close session" onClick={onCloseSession} destructive />
-      </div>
+      <div className="h-3 shrink-0" />
     </aside>
   );
 }

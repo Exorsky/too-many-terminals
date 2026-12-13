@@ -17,7 +17,7 @@ function renderControls(overrides: Partial<React.ComponentProps<typeof SessionCo
   return props;
 }
 
-const previewButton = () => screen.getByRole('button', { name: 'Markdown Preview' });
+const previewButton = () => screen.getByRole('button', { name: 'Transcript' });
 const splitButton = () => screen.getByRole('button', { name: 'Split' });
 
 afterEach(cleanup);
@@ -81,7 +81,7 @@ describe('SessionControls', () => {
 
   it('without a transcript, offers only shells and no Preview', async () => {
     renderControls({ canRead: false });
-    expect(screen.queryByRole('button', { name: 'Markdown Preview' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Transcript' })).toBeNull();
     await userEvent.click(splitButton());
     expect(await screen.findByText('Shell to the right')).toBeInTheDocument();
     expect(screen.queryByText('Transcript to the right')).toBeNull();

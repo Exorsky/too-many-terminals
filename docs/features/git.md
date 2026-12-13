@@ -11,7 +11,7 @@ job.
 | Surface | What |
 |---|---|
 | Session row (sidebar), second line | `⑂ branch ● ↑2 ↓1` after what Claude is doing / the project. Hidden in the compact list |
-| Title-bar breadcrumb | `project › ⑂ branch › session` |
+| Session tab, inspector | the branch, via the row and the inspector's Branch line |
 | File explorer | A letter per changed file — M modified, A added, U untracked, R renamed, C conflict — and a dot on every folder with a change below it |
 
 `GitBranch` renders the label: the branch (or `detached abc1234`), a `●` when
@@ -90,5 +90,5 @@ file in the editor.
 - `src/components/ChangesPanel.tsx` (+ tests) — scopes, commit list, graph
 - `src/components/DiffView.tsx` — the diff pane (`parseDiff` tested with the panel)
 - `src/lib/git-graph.ts` (+ tests) — graph lanes
-- Wiring: `SessionsSidebar.tsx` (row), `App.tsx` (breadcrumb, refresh when a
+- Wiring: `SessionsSidebar.tsx` (row), `App.tsx` (refresh when a
   run ends), `FileTree.tsx` (marks)

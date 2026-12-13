@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Search } from 'lucide-react';
+import { Folder, Search } from 'lucide-react';
 import { cn, folderName } from '@/lib/utils';
 import { fuzzyScore } from '@/lib/fuzzy';
 import type { Tab, TabStatus } from '@/types';
@@ -27,7 +27,12 @@ interface CommandPaletteProps {
   tabs: Tab[];
   onClose: () => void;
   onSelectTab: (tabId: string) => void;
+  /** Projects are found too, once you type — the rail shows only some. */
+  projects?: string[];
+  onSelectProject?: (dir: string) => void;
 }
+
+type Result = { tab: Tab; dir?: never } | { dir: string; tab?: never };
 
 /** A fuzzy switcher over every open session, summoned with ⌘K from anywhere —
  *  the fast path to "which session was that?" without hunting the sidebar.
@@ -36,7 +41,7 @@ interface CommandPaletteProps {
  *  Deliberately only a switcher. It is not a command runner, and growing it
  *  into one would make the fast path slower for the thing it is actually for.
  *  See docs/features/command-palette.md. */
-export default function CommandPalette({ open, tabs, onClose, onSelectTab }: CommandPaletteProps) {
+export default function CommandPalette({ open, tabs, onClose, onSelectTab, projects = [], onSelectProject }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -63,11 +68,16 @@ export default function CommandPalette({ open, tabs, onClose, onSelectTab }: Com
       }`;
       return { tab, score: fuzzyScore(query, haystack) };
     });
-    return scored
-      .filter((r): r is { tab: Tab; score: number } => r.score !== null)
+    // A project only once something is typed: an empty query is "which
+    // session was I in", and 26 folders would bury the answer.
+    const dirs = query.trim() && onSelectProject
+      ? projects.map((dir) => ({ dir, score: fuzzyScore(query, `${folderName(dir)} ${dir} project`) }))
+      : [];
+    return [...scored, ...dirs]
+      .filter((r): r is Result & { score: number } => r.score !== null)
       .sort((a, b) => b.score - a.score)
-      .map((r) => r.tab);
-  }, [tabs, query]);
+      .map(({ score: _score, ...r }) => r as Result);
+  }, [tabs, query, projects, onSelectProject]);
 
   // Keep the selection in range as the result set shrinks/grows.
   useEffect(() => {
@@ -82,9 +92,10 @@ export default function CommandPalette({ open, tabs, onClose, onSelectTab }: Com
 
   if (!open) return null;
 
-  const choose = (tab: Tab | undefined) => {
-    if (!tab) return;
-    onSelectTab(tab.id);
+  const choose = (r: Result | undefined) => {
+    if (!r) return;
+    if (r.tab) onSelectTab(r.tab.id);
+    else onSelectProject?.(r.dir);
     onClose();
   };
 
@@ -113,7 +124,7 @@ export default function CommandPalette({ open, tabs, onClose, onSelectTab }: Com
         className="w-[min(560px,90vw)] max-h-[70vh] flex flex-col rounded-lg border border-border-hover bg-card shadow-2xl overflow-hidden"
         onMouseDown={(e) => e.stopPropagation()}
         role="dialog"
-        aria-label="Jump to a session"
+        aria-label="Jump to a session or project"
       >
         <div className="flex items-center gap-2.5 px-3.5 h-11 border-b border-border shrink-0">
           <Search size={15} className="shrink-0 text-muted-foreground" />
@@ -122,7 +133,7 @@ export default function CommandPalette({ open, tabs, onClose, onSelectTab }: Com
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={onKeyDown}
-            placeholder="Jump to a session — name, project, or status…"
+            placeholder="Jump to a session or project — name, folder, or status…"
             className="flex-1 min-w-0 bg-transparent border-none outline-none text-[13px] text-foreground placeholder:text-muted-foreground font-inherit"
           />
         </div>
@@ -133,24 +144,41 @@ export default function CommandPalette({ open, tabs, onClose, onSelectTab }: Com
               No open session matches “{query.trim()}”.
             </div>
           ) : (
-            results.map((tab, i) => (
+            results.map((r, i) => (r.dir !== undefined ? (
               <button
-                key={tab.id}
+                key={r.dir}
+                data-selected={i === selected}
+                data-palette-project
+                className={cn(
+                  'group relative flex items-center gap-2.5 w-full px-3.5 py-2 text-left border-none cursor-pointer font-inherit',
+                  i === selected ? 'bg-primary/10 text-foreground' : 'bg-transparent text-muted-foreground hover:text-foreground hover:bg-hover',
+                )}
+                onMouseMove={() => setSelected(i)}
+                onClick={() => choose(r)}
+              >
+                {i === selected && <span className="absolute left-0 top-1 bottom-1 w-0.5 rounded-full bg-primary" />}
+                <Folder size={13} className="shrink-0" />
+                <span className="truncate flex-1 text-[13px]">{folderName(r.dir)}</span>
+                <span className="shrink-0 text-[12px] text-muted-foreground">project</span>
+              </button>
+            ) : (
+              <button
+                key={r.tab.id}
                 data-selected={i === selected}
                 className={cn(
                   'group relative flex items-center gap-2.5 w-full px-3.5 py-2 text-left border-none cursor-pointer font-inherit',
                   i === selected ? 'bg-primary/10 text-foreground' : 'bg-transparent text-muted-foreground hover:text-foreground hover:bg-hover',
                 )}
                 onMouseMove={() => setSelected(i)}
-                onClick={() => choose(tab)}
+                onClick={() => choose(r)}
               >
                 {i === selected && <span className="absolute left-0 top-1 bottom-1 w-0.5 rounded-full bg-primary" />}
-                <StatusDot tab={tab} size={7} />
-                {mixedAgents && tab.kind === 'claude' && <AgentTag agent={agentOf(tab)} />}
-                <span className="truncate flex-1 text-[13px]">{tab.name}{tab.exited ? ' (exited)' : ''}</span>
-                <span className="shrink-0 text-[12px] text-muted-foreground truncate max-w-[40%]">{fileLabel(tab)}</span>
+                <StatusDot tab={r.tab} size={7} />
+                {mixedAgents && r.tab.kind === 'claude' && <AgentTag agent={agentOf(r.tab)} />}
+                <span className="truncate flex-1 text-[13px]">{r.tab.name}{r.tab.exited ? ' (exited)' : ''}</span>
+                <span className="shrink-0 text-[12px] text-muted-foreground truncate max-w-[40%]">{fileLabel(r.tab)}</span>
               </button>
-            ))
+            )))
           )}
         </div>
 
