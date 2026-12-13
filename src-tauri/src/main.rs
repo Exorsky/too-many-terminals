@@ -17,7 +17,7 @@ fn main() {
     }
     // `tmt start|wait|read …` from an agent inside a session (the `TMT` env
     // var is this exe) — see cli.rs.
-    if matches!(args.get(1).map(String::as_str), Some("start" | "wait" | "read")) {
+    if matches!(args.get(1).map(String::as_str), Some("start" | "wait" | "read" | "send")) {
         std::process::exit(too_many_terminals_lib::run_cli(&args[1..]));
     }
     too_many_terminals_lib::run()

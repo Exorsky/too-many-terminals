@@ -269,5 +269,16 @@ mod tests {
         }
         let left: Vec<_> = pids.iter().filter(|&&p| alive(p)).collect();
         assert!(left.is_empty(), "still running: {left:?}");
+
+        // The ptys were left open, as at quit. The app's exit takes their
+        // consoles (OpenConsole.exe) with it; this test process outlives the
+        // ptys, so it ends them itself, or they linger burning CPU.
+        std::process::Command::new("powershell")
+            .args(["-NoProfile", "-Command", &format!(
+                "Get-CimInstance Win32_Process -Filter \"ParentProcessId={} AND Name='OpenConsole.exe'\" | Invoke-CimMethod -MethodName Terminate",
+                std::process::id()
+            )])
+            .output()
+            .unwrap();
     }
 }

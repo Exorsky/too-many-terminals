@@ -170,6 +170,7 @@ session gets its path in `$TMT`:
 "$TMT" start --agent qwen [--model <id>] [--branch] [--name <name>] <prompt… | ->
 "$TMT" wait <session> [--timeout S]  # {"outcome":"done"|"needs_input"|"exited"|"timeout", …}
 "$TMT" read <session>   # its last answer, as text
+"$TMT" send <session> <text… | ->   # a follow-up, typed in and submitted
 ```
 
 - **start** opens the session in the caller's project (the Inbox if it has
@@ -194,8 +195,19 @@ session gets its path in `$TMT`:
   forever. If the app goes away mid-wait, the command fails (exit 1). Permission prompts are answered
   by you, in the app; the calling agent only learns that one is waiting.
   Claude runs `wait` as a background command, so its end wakes Claude.
+- **send** types a follow-up into the session and submits it, so the
+  caller can answer what it read: "now fix the second one". Only while the
+  agent is at its prompt — not while it works, not while it asks for a
+  permission (the text would answer the prompt), not before it reported
+  ready, not after it exited; each is refused with the reason. The last
+  turn's end is dropped, so the next `wait` is for the answer to this text.
+  The paste and its Enter go straight to the pty from the hook server, a
+  second apart (Qwen on Windows ignores an Enter right after a paste).
 - **read** returns the last assistant text of the session's transcript (Claude:
-  `content[]` text; Qwen: `parts[]` that aren't thoughts).
+  `content[]` text; Qwen: `parts[]` that aren't thoughts) — the answer to
+  the latest prompt only: the agent reports its turn's end a moment before
+  the answer reaches the file, so while a prompt has no answer after it,
+  `read` retries for up to 5 s rather than return the previous one.
 
 The sidebar nests a session an agent opened under the one that opened it,
 joined by a small elbow; if the two are in different groups the row says

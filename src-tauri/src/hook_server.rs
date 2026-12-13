@@ -215,6 +215,7 @@ async fn handle_connection<S: AsyncRead + AsyncWrite + Unpin>(stream: S, app: Ap
         if msg.event == "tab:ready" {
             let ready: Option<ReadyPayload> = msg.data.as_deref().and_then(|d| serde_json::from_str(d).ok());
             cli.register(&msg.tab_id);
+            cli.ready(&msg.tab_id);
             if let Some(path) = ready.and_then(|r| r.transcript_path) {
                 cli.set_transcript(&msg.tab_id, path);
             }
@@ -232,6 +233,9 @@ async fn handle_connection<S: AsyncRead + AsyncWrite + Unpin>(stream: S, app: Ap
 /// How long `tmt start` waits for the app to open the session — making a
 /// worktree is the slow part, a few seconds at most.
 const START_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// Between a `tmt send` paste and its Enter (see App.tsx QWEN_ENTER_DELAY_MS).
+const SEND_ENTER_DELAY: std::time::Duration = std::time::Duration::from_millis(1000);
 
 async fn answer_cli(msg: &HookMessage, app: &AppHandle) -> Value {
     let data: Value = msg.data.as_deref().and_then(|d| serde_json::from_str(d).ok()).unwrap_or(Value::Null);
@@ -272,12 +276,35 @@ async fn answer_cli(msg: &HookMessage, app: &AppHandle) -> Value {
                 }
             }
         },
+        "cli:send" => {
+            let text = data.get("text").and_then(Value::as_str).unwrap_or_default();
+            if let Err(e) = cli.prepare_send(session) {
+                return json!({ "error": e });
+            }
+            let ptys = app.state::<crate::pty::PtyManager>();
+            if let Err(e) = ptys.write(session, &format!("\x1b[200~{text}\x1b[201~")) {
+                return json!({ "error": format!("it isn't running ({e})") });
+            }
+            // Enter on its own, after the paste has settled: Qwen on Windows
+            // drops an Enter that comes within 500 ms of a paste.
+            tokio::time::sleep(SEND_ENTER_DELAY).await;
+            match ptys.write(session, "\r") {
+                Ok(()) => json!({ "sent": true }),
+                Err(e) => json!({ "error": format!("it stopped before the text was submitted ({e})") }),
+            }
+        }
         "cli:read" => match cli.transcript(session) {
             None => json!({ "error": format!("no transcript for session {session} yet") }),
-            Some(path) => match std::fs::read_to_string(&path).ok().as_deref().and_then(crate::cli::last_reply) {
-                Some(text) => json!({ "text": text }),
-                None => json!({ "error": "no answer in the transcript yet" }),
-            },
+            Some(path) => {
+                // Right after `wait`, the answer may still be on its way to the file.
+                for _ in 0..10 {
+                    if let Some(text) = std::fs::read_to_string(&path).ok().as_deref().and_then(crate::cli::last_reply) {
+                        return json!({ "text": text });
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                }
+                json!({ "error": "no answer in the transcript yet" })
+            }
         },
         other => json!({ "error": format!("unknown request {other}") }),
     }

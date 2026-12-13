@@ -28,7 +28,8 @@ listed here; see `git log` for the full history.
 - **Agents can start each other's sessions.** From inside a session,
   `"$TMT" start --agent qwen "<task>"` opens a Qwen (or Claude) session in the
   same project, in the background, and hands it the task; `"$TMT" wait` and
-  `"$TMT" read` wait for it and read its answer. The new session is listed
+  `"$TMT" read` wait for it and read its answer, and `"$TMT" send` hands it a
+  follow-up. The new session is listed
   under the one that started it, so you see who delegated what, and you answer
   its questions in the app as usual.
 
