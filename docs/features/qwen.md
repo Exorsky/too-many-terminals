@@ -64,6 +64,9 @@ A session opened in the background has no xterm yet, and the ConPTY (made with
 INHERIT_CURSOR) waits for an answer to its cursor query before it starts the
 program. `terminalCache.writeToTerminal` answers it for such a session and
 drops the query from the buffer, so xterm doesn't answer it again later.
+Until it's opened, its output waits in that buffer, which keeps only the
+newest 1 MiB (`PENDING_CAP`): the agent's TUI keeps redrawing, and it
+redraws the screen once the session is shown.
 
 ## Hooks
 

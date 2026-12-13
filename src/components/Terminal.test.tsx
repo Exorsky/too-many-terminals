@@ -54,7 +54,7 @@ vi.mock('@xterm/addon-webgl', () => ({
 }));
 
 import Terminal from './Terminal';
-import { terminalCache } from './terminalCache';
+import { terminalCache, trimScrollback, SCROLLBACK } from './terminalCache';
 
 beforeEach(() => { made.length = 0; terminalCache.clear(); });
 afterEach(cleanup);
@@ -100,5 +100,13 @@ describe('Terminal', () => {
     rerender(<Panes inSecond />);
     rerender(<Panes inSecond={false} />);
     expect(made).toHaveLength(1);
+  });
+
+  it('gives a session trimmed while it slept its history back when shown', () => {
+    const { rerender } = render(<Terminal tabId="t1" isVisible={false} />);
+    trimScrollback('t1');
+    expect(made[0].options.scrollback).toBe(0);
+    rerender(<Terminal tabId="t1" isVisible />);
+    expect(made[0].options.scrollback).toBe(SCROLLBACK);
   });
 });

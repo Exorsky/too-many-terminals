@@ -15,8 +15,15 @@ export interface CachedTerminal {
  *  unmounts (hidden tabs keep buffering output). */
 export const terminalCache = new Map<string, CachedTerminal>();
 
-/** Output that arrived before the xterm instance was mounted. */
-const pendingWrites = new Map<string, Uint8Array[]>();
+/** Lines of history a terminal on screen keeps. */
+export const SCROLLBACK = 5000;
+
+/** Output that arrived before the xterm instance was mounted. Capped: a
+ *  session started in the background (`tmt start`) that nobody opens keeps
+ *  redrawing its TUI, and every frame would otherwise pile up here. Its
+ *  oldest output goes first; the TUI redraws the screen when it's opened. */
+const pendingWrites = new Map<string, { chunks: Uint8Array[]; bytes: number }>();
+export const PENDING_CAP = 1024 * 1024;
 
 /** Route pty output to the tab's terminal, buffering if it isn't mounted yet. */
 export function writeToTerminal(tabId: string, data: Uint8Array): void {
@@ -24,8 +31,13 @@ export function writeToTerminal(tabId: string, data: Uint8Array): void {
   if (cached) {
     cached.term.write(data);
   } else {
-    const pending = pendingWrites.get(tabId) ?? [];
-    pending.push(answerCursorQueries(tabId, data));
+    const pending = pendingWrites.get(tabId) ?? { chunks: [], bytes: 0 };
+    const chunk = answerCursorQueries(tabId, data);
+    pending.chunks.push(chunk);
+    pending.bytes += chunk.length;
+    while (pending.bytes > PENDING_CAP && pending.chunks.length > 1) {
+      pending.bytes -= pending.chunks.shift()!.length;
+    }
     pendingWrites.set(tabId, pending);
   }
 }
@@ -56,8 +68,17 @@ function answerCursorQueries(tabId: string, data: Uint8Array): Uint8Array {
 export function flushPendingWrites(tabId: string, term: XTerm): void {
   const buffered = pendingWrites.get(tabId);
   if (!buffered) return;
-  for (const data of buffered) term.write(data);
+  for (const data of buffered.chunks) term.write(data);
   pendingWrites.delete(tabId);
+}
+
+/** A session put to sleep keeps only its last screen: what you see the moment
+ *  you come back, before `--resume` redraws it. Its history is in the
+ *  transcript, and a full scrollback per slept session adds up over a day.
+ *  The terminal takes [`SCROLLBACK`] back when it's shown again. */
+export function trimScrollback(tabId: string): void {
+  const cached = terminalCache.get(tabId);
+  if (cached) cached.term.options.scrollback = 0;
 }
 
 /** Tear down a tab's terminal (on tab close). */

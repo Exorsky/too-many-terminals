@@ -28,7 +28,7 @@ import SettingsView from '@/components/SettingsView';
 import TaskInspector from '@/components/TaskInspector';
 import TodoView from '@/components/TodoView';
 import SessionControls, { type MarkdownView, type SessionMode, type SplitDirection } from '@/components/SessionControls';
-import { disposeTerminal, writeToTerminal } from '@/components/terminalCache';
+import { disposeTerminal, terminalCache, trimScrollback, writeToTerminal } from '@/components/terminalCache';
 import * as ipc from '@/lib/ipc';
 import { isPaneDrag, FILE_MIME, TAB_MIME, VIEW_MIME, type FileDragPayload, type ViewDragPayload } from '@/lib/dnd';
 import {
@@ -52,6 +52,16 @@ import { AGENT_LABEL, lastAgent, lastQwenModel, type NewSessionAgent } from '@/l
 
 const INITIAL_COLS = 120;
 const INITIAL_ROWS = 40;
+
+/** The size to start a pty at. A respawn into a terminal that already exists
+ *  (woken from sleep, resumed after exiting) takes that terminal's size: the
+ *  ConPTY asks it where the cursor is before starting the program, and an
+ *  answer below its own last row (row 45 of a tall window against 40) leaves
+ *  it waiting — the session never starts. */
+function spawnSize(id: string): { cols: number; rows: number } {
+  const term = terminalCache.get(id)?.term;
+  return term ? { cols: term.cols, rows: term.rows } : { cols: INITIAL_COLS, rows: INITIAL_ROWS };
+}
 const SAVE_DEBOUNCE_MS = 300;
 // How often we scan for idle background sessions to auto-sleep. The threshold
 // itself is user-configurable (settings.autoSleepMinutes; 0 disables).
@@ -383,8 +393,7 @@ export default function App() {
       kind: tab.kind === 'claude' ? 'claude' : tab.shellId!,
       cwd: tab.cwd,
       resumeSessionId: tab.resumeSessionId,
-      cols: INITIAL_COLS,
-      rows: INITIAL_ROWS,
+      ...spawnSize(tab.id),
       onData: (data) => writeToTerminal(tab.id, data),
       agent: tab.agent,
       model: tab.model,
@@ -409,8 +418,7 @@ export default function App() {
       tabId: id,
       kind: shell.id,
       cwd: tab.cwd,
-      cols: INITIAL_COLS,
-      rows: INITIAL_ROWS,
+      ...spawnSize(id),
       onData: (data) => writeToTerminal(id, data),
     }).catch(() => { spawnedRef.current.delete(id); });
   }, [shellOptions]);
@@ -864,7 +872,10 @@ export default function App() {
         }
         const since = idleSinceRef.current.get(tab.id);
         if (since === undefined) idleSinceRef.current.set(tab.id, now);
-        else if (now - since >= threshold) sleepTab(tab.id);
+        else if (now - since >= threshold) {
+          sleepTab(tab.id);
+          trimScrollback(tab.id); // off screen, so only the last screen is worth keeping
+        }
       }
     }, SLEEP_CHECK_MS);
     return () => clearInterval(timer);

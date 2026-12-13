@@ -37,9 +37,19 @@ listed here; see `git log` for the full history.
 
 - **Smaller, faster release build.** The app is built with link-time
   optimization and without debug symbols.
+- **Less memory over a long day.** A session put to sleep keeps only its
+  last screen rather than its whole scrollback (`--resume` shows the
+  conversation again when you open it),
+  and a session started in the background that you haven't opened yet holds
+  at most 1 MB of output.
 
 ### Fixed
 
+- **Windows: a slept or exited session resumes when you come back to it.**
+  In a tall window it could sit on "Resume this session with…" forever: its
+  new terminal was started smaller than the screen it was drawn on, and
+  Windows waited for a cursor position it couldn't accept. Closing or
+  putting such a stuck session to sleep also froze the whole window.
 - On macOS and Linux, opening the first session no longer freezes the
   window while the login shell's PATH is read: it is read at launch.
 - **Windows: quitting the app ends every session.** It could hang closing

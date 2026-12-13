@@ -12,7 +12,7 @@ import { getSettings } from '@/lib/settings-store';
 import { getActiveXtermTheme, terminalContrast } from '@/lib/themes';
 import { isInterruptKeystroke } from '@/lib/utils';
 import { seamDragging } from '@/lib/use-drag-value';
-import { terminalCache, flushPendingWrites, type CachedTerminal } from './terminalCache';
+import { terminalCache, flushPendingWrites, SCROLLBACK, type CachedTerminal } from './terminalCache';
 
 interface TerminalProps {
   tabId: string;
@@ -71,7 +71,7 @@ const Terminal = React.memo(function Terminal({ tabId, isVisible, focused = true
         cursorBlink: true,
         fontSize: 14,
         fontFamily: "'Cascadia Code', 'Consolas', monospace",
-        scrollback: 5000,
+        scrollback: SCROLLBACK,
         theme: getActiveXtermTheme(),
         minimumContrastRatio: terminalContrast(),
       });
@@ -270,6 +270,8 @@ const Terminal = React.memo(function Terminal({ tabId, isVisible, focused = true
     const cached = terminalCache.get(tabId);
     if (!cached) return;
     cached.term.options.cursorBlink = isVisible;
+    // Trimmed while it slept (trimScrollback); history grows again from here.
+    if (isVisible) cached.term.options.scrollback = SCROLLBACK;
     if (!isVisible && cached.webglAddon) {
       cached.webglAddon.dispose();
       cached.webglAddon = undefined;

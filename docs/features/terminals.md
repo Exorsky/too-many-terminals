@@ -368,8 +368,14 @@ does nothing — the terminal's old copy-on-select/paste-on-right-click is gone.
    clipboard, e.g. a screenshot, it sends Claude Code's image-paste key instead:
    Alt+V on Windows, Ctrl+V elsewhere), links open externally via
    the opener plugin.
+   A pty starts at 120×40, or — respawned into an xterm that already exists (woken
+   from sleep, resumed after exiting) — at that xterm's size (`spawnSize`). On
+   Windows the ConPTY asks the terminal where its cursor is before it starts the
+   program, and an answer below its own last row leaves it waiting for good.
 4. Closing a tab calls `pty_kill` (Windows: `taskkill /T`), disposes the xterm instance,
    and removes the tab. Backend `pty-exit` events mark tabs whose process died on its own.
+   The pty itself is closed on a thread of its own (`pty.rs` `release`): closing a
+   ConPTY blocks until its host lets go, which a stuck one never does.
 
 ## Files
 

@@ -41,6 +41,14 @@ fn coalesce(rx: Receiver<Vec<u8>>, on_data: impl Fn(Vec<u8>)) {
     }
 }
 
+/// Closes a pty off the caller's thread. Closing a ConPTY blocks until its
+/// host lets go, and a host still waiting for the answer to its cursor query
+/// never does: on the UI thread (`pty_kill`, a respawn replacing a session)
+/// that froze the whole window.
+fn release(session: PtySession) {
+    std::thread::spawn(move || drop(session));
+}
+
 struct PtySession {
     master: Box<dyn MasterPty + Send>,
     writer: Box<dyn Write + Send>,
@@ -85,10 +93,13 @@ impl PtyManager {
         let writer = pair.master.take_writer().map_err(err)?;
         let pid = child.process_id();
 
-        self.sessions.lock().unwrap().insert(
+        let replaced = self.sessions.lock().unwrap().insert(
             tab_id.clone(),
             PtySession { master: pair.master, writer, child, pid },
         );
+        if let Some(old) = replaced {
+            release(old);
+        }
 
         // Reader thread pushes raw chunks into a channel; a second thread
         // coalesces bursts before crossing the IPC boundary. Splitting the two
@@ -141,7 +152,7 @@ impl PtyManager {
         let session = self.sessions.lock().unwrap().remove(tab_id);
         let Some(mut session) = session else { return };
         Self::kill_tree(&mut session);
-        // session (incl. master) dropped, so the reader thread hits EOF
+        release(session); // the reader thread hits EOF once it's closed
     }
 
     // ConPTY child.kill() doesn't reliably kill grandchildren (the actual

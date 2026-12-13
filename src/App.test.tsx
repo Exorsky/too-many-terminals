@@ -75,10 +75,11 @@ vi.mock('@/components/Terminal', () => ({
     <div data-testid={`term-${tabId}`} data-visible={String(isVisible)} />,
 }));
 vi.mock('@/components/terminalCache', () => ({
-  disposeTerminal: vi.fn(), writeToTerminal: vi.fn(), terminalCache: new Map(), flushPendingWrites: vi.fn(),
+  disposeTerminal: vi.fn(), writeToTerminal: vi.fn(), terminalCache: new Map(), flushPendingWrites: vi.fn(), trimScrollback: vi.fn(),
 }));
 
 import * as ipc from '@/lib/ipc';
+import { terminalCache } from '@/components/terminalCache';
 import { resetTasksForTest } from '@/lib/tasks';
 import { settleConfirm } from '@/lib/confirm';
 import App from './App';
@@ -575,6 +576,27 @@ describe('resuming from History', () => {
       expect(spawns).toHaveLength(2);
       expect(spawns[1][0].resumeSessionId).toBe('sess-a');
     });
+  });
+
+  it('respawns into its existing terminal at that terminal’s size', async () => {
+    let exit: (tabId: string) => void = () => {};
+    vi.mocked(ipc.onPtyExit).mockImplementation((cb) => { exit = cb; return Promise.resolve(() => {}); });
+    render(<App />);
+    await ready();
+    fireEvent.click(sessionRow('Alpha'));
+    await waitFor(() => expect(vi.mocked(ipc.spawnPty).mock.calls.filter(([o]) => o.tabId === 'tab-alpha')).toHaveLength(1));
+    // A tall window: the cursor ConPTY will ask about sits below row 40.
+    terminalCache.set('tab-alpha', { term: { cols: 150, rows: 52 } } as never);
+    act(() => exit('tab-alpha'));
+
+    fireEvent.click(sessionRow('Beta'));
+    fireEvent.click(sessionRow('Alpha'));
+    await waitFor(() => {
+      const spawns = vi.mocked(ipc.spawnPty).mock.calls.filter(([o]) => o.tabId === 'tab-alpha');
+      expect(spawns).toHaveLength(2);
+      expect(spawns[1][0]).toMatchObject({ cols: 150, rows: 52 });
+    });
+    terminalCache.delete('tab-alpha');
   });
 });
 
