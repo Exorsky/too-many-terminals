@@ -67,8 +67,10 @@ export interface Tab {
    *  path, and `projectDir` the project it was made from. */
   worktree?: SessionWorktree;
   /** The session whose agent opened this one with `tmt start` — the sidebar
-   *  nests it under that one. */
+   *  nests it under that one. A fork you made sits there too. */
   parentId?: string;
+  /** A fork of a recap topic: made by you, not an agent. */
+  fork?: TabFork;
   /** True once the underlying pty process has exited. */
   exited: boolean;
   status: TabStatus;
@@ -248,6 +250,17 @@ export interface SavedTab {
   model?: string;
   worktree?: SessionWorktree;
   parentId?: string;
+  fork?: TabFork;
+}
+
+/** Where a forked session came from. `copy`: it starts as a copy of the
+ *  session `from` (`--resume from --fork-session`) — until its agent reports
+ *  an id of its own, `resumeSessionId` is still `from`, and every spawn till
+ *  then must fork again rather than resume the original. Saved, so a restart
+ *  in that window doesn't turn the fork back into its parent. */
+export interface TabFork {
+  from: string;
+  copy?: boolean;
 }
 
 export interface WorkspaceState {

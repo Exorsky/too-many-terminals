@@ -14,11 +14,28 @@ const seenAt = new Map<string, number>();
  *  line, a dot when there's a recap you haven't opened, the open topics; one
  *  click opens the whole recap. Absent when there's nothing to say.
  *  See docs/features/recap.md. */
-export type OnFork = (topic: RecapTopic, index: number, mode: ForkMode) => Promise<void>;
+export type OnFork = (topic: RecapTopic, mode: ForkMode) => Promise<void>;
 
 export default function RecapSection({ tab, prefs, onFork }: { tab: Tab | undefined; prefs: RecapPrefs; onFork?: OnFork }) {
   const { view, busy, error, reanalyze, popoverOpened } = useRecap(tab, prefs);
   const [open, setOpen] = useState(false);
+  // Here, not in the popover: a brief can take half a minute, and closing the
+  // popover meanwhile mustn't lose its error.
+  const [forking, setForking] = useState<number | null>(null);
+  const [forkError, setForkError] = useState<string | null>(null);
+  const fork = onFork && (async (topic: RecapTopic, i: number, mode: ForkMode) => {
+    setForking(i);
+    setForkError(null);
+    try {
+      await onFork(topic, mode);
+      setOpen(false);
+    } catch (e) {
+      setForkError(String(e));
+      setOpen(true);
+    } finally {
+      setForking(null);
+    }
+  });
   const line = nowLine(view, prefs);
   if (!prefs.recapEnabled || !tab || (!line && !busy && !error)) return null;
 
@@ -63,7 +80,7 @@ export default function RecapSection({ tab, prefs, onFork }: { tab: Tab | undefi
           >
             <RecapBody
               view={view} prefs={prefs} busy={busy} error={error} onReanalyze={reanalyze}
-              onFork={onFork && (async (topic, i, mode) => { await onFork(topic, i, mode); setOpen(false); })}
+              onFork={fork} forking={forking} forkError={forkError}
             />
           </Popover.Content>
         </Popover.Portal>
@@ -74,28 +91,17 @@ export default function RecapSection({ tab, prefs, onFork }: { tab: Tab | undefi
 
 const LABEL = 'text-[11px] font-semibold text-muted-foreground';
 
-export function RecapBody({ view, prefs, busy, error, onReanalyze, onFork }: {
+export function RecapBody({ view, prefs, busy, error, onReanalyze, onFork, forking = null, forkError = null }: {
   view: SessionRecap | null;
   prefs: RecapPrefs;
   busy: boolean;
   error: string | null;
   onReanalyze: () => void;
-  onFork?: OnFork;
+  onFork?: (topic: RecapTopic, index: number, mode: ForkMode) => void;
+  forking?: number | null;
+  forkError?: string | null;
 }) {
-  const [forking, setForking] = useState<number | null>(null);
-  const [forkError, setForkError] = useState<string | null>(null);
-  const fork = async (topic: RecapTopic, i: number, mode: ForkMode) => {
-    if (!onFork) return;
-    setForking(i);
-    setForkError(null);
-    try {
-      await onFork(topic, i, mode);
-    } catch (e) {
-      setForkError(String(e));
-    } finally {
-      setForking(null);
-    }
-  };
+  const fork = (topic: RecapTopic, i: number, mode: ForkMode) => onFork?.(topic, i, mode);
   const recap: Recap | null = view?.recap ?? null;
   const away = prefs.recapUseAwaySummary ? view?.away ?? null : null;
   // Claude's own summary is shown when it's newer than ours, or there's no ours.

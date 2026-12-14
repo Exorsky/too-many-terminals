@@ -120,6 +120,19 @@ mod try_it {
         if std::env::var("RECAP_DRY").is_ok() {
             return;
         }
+        // RECAP_BRIEF=<topic> with RECAP_IN=<recap.json>: the brief a Fork
+        // would start from, written to RECAP_BRIEF_OUT.
+        if let Ok(topic) = std::env::var("RECAP_BRIEF") {
+            let recap: crate::recap::Recap = serde_json::from_str(&std::fs::read_to_string(std::env::var("RECAP_IN").unwrap()).unwrap()).unwrap();
+            let topic = &recap.topics[topic.parse::<usize>().unwrap()];
+            let prompt = crate::recap::brief_prompt(&recap, topic, &turns, "");
+            let model = std::env::var("RECAP_MODEL").unwrap_or_else(|_| super::HAIKU.to_string());
+            let t = std::time::Instant::now();
+            let (brief, label) = super::complete(&model, prompt.clone()).await.unwrap();
+            println!("brief prompt {} chars; {label} in {:?}; brief {} chars", prompt.chars().count(), t.elapsed(), brief.chars().count());
+            std::fs::write(std::env::var("RECAP_BRIEF_OUT").unwrap(), brief.trim()).unwrap();
+            return;
+        }
         let model = std::env::var("RECAP_MODEL").unwrap_or_else(|_| super::HAIKU.to_string());
         let t = std::time::Instant::now();
         let (raw, label) = super::complete(&model, prompt).await.unwrap();

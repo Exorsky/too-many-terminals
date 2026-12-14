@@ -80,7 +80,7 @@ describe('RecapSection', () => {
     const trigger = await screen.findByRole('button', { name: 'Fork RAM headroom' });
     fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: 'mouse' });
     fireEvent.click(await screen.findByText('From a short brief'));
-    await waitFor(() => expect(onFork).toHaveBeenCalledWith(recap.topics[1], 1, 'brief'));
+    await waitFor(() => expect(onFork).toHaveBeenCalledWith(recap.topics[1], 'brief'));
   });
 
   it('waits out a permission prompt: the turn is not over', async () => {

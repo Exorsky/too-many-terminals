@@ -191,6 +191,7 @@ export function restoreTab(saved: SavedTab): Tab {
     ...(saved.model ? { model: saved.model } : {}),
     ...(saved.worktree ? { worktree: saved.worktree } : {}),
     ...(saved.parentId ? { parentId: saved.parentId } : {}),
+    ...(saved.fork ? { fork: saved.fork } : {}),
   };
 }
 
@@ -213,6 +214,7 @@ export function toSavedTab(tab: Tab): SavedTab {
     ...(tab.model ? { model: tab.model } : {}),
     ...(tab.worktree ? { worktree: tab.worktree } : {}),
     ...(tab.parentId ? { parentId: tab.parentId } : {}),
+    ...(tab.fork ? { fork: tab.fork } : {}),
   };
 }
 

@@ -119,14 +119,25 @@ of its own. The new session sits under its session in the list and starts
 with its first message in the input, not sent, so you can look it over.
 
 - **From a short brief**: a fresh session. The recap model reads the topic's
-  turns (all of them, each shorter when the topic is long: 30K characters in
-  all) with the recap for context, and writes the first message: the
-  question, what was found and done, what's left, and "work only on this".
-  Cheap and focused, but it knows only what the brief says.
+  turns and the session's last three (all of them, each shorter when there
+  are many: 30K characters in all) with the recap for context, and writes a
+  handover of up to ~2500 characters: DONE (with exact names), DECIDED (and
+  rejected), OPEN, NEXT, "work only on this". The last turns are there
+  because a topic's own range ends where it was last talked about, not where
+  its work ended. TMT then adds where the earlier transcript is and the
+  topic's turns, so the new session can read more. Cheap and focused, but it
+  knows only what the brief says.
 - **With the whole session**: `--resume <id> --fork-session`, a copy of the
   whole session under a new id (Claude and Qwen both take it), with a first
   message naming the topic to keep to. It knows every detail, and every turn
   re-reads the whole context.
+
+  Until the copy reports an id of its own it holds its parent's; the tab is
+  saved as a fork (`Tab.fork`), so a restart in that window forks again
+  rather than resuming the parent, and it shows no recap of the parent's.
+
+A fork is yours, not an agent's: a Qwen fork keeps its memory. A fork of a
+session in a worktree runs in the same worktree, on the same branch.
 
 ## Not yet
 

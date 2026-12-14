@@ -665,28 +665,32 @@ pub async fn refresh_recap(
 /// its turns. See docs/features/recap.md.
 #[tauri::command]
 pub async fn topic_brief(
-    cli: State<'_, crate::cli::Cli>, tab_id: String, agent: String, cwd: String, session_id: String, model: String, language: String, topic: usize,
+    cli: State<'_, crate::cli::Cli>, tab_id: String, agent: String, cwd: String, session_id: String, model: String, language: String, topic: crate::recap::Topic,
 ) -> Result<String, String> {
     let recap = recap_dir()
         .filter(|_| crate::recap::valid_session_id(&session_id))
         .and_then(|d| crate::recap::load(&d, &session_id))
         .ok_or("no recap yet — open Recap first")?;
-    let topic = recap.topics.get(topic).ok_or_else(|| format!("the recap has no topic {topic}"))?;
     let path = recap_transcript(&cli, &tab_id, &agent, &cwd, &session_id).ok_or("no transcript for this session")?;
     let text = tokio::fs::read_to_string(&path).await.map_err(|e| format!("{}: {e}", path.display()))?;
     let turns = crate::recap::turns(&text);
-    let prompt = crate::recap::brief_prompt(&recap, topic, &turns, &language);
-    let (raw, _label) = crate::recap_model::complete(&model, prompt).await?;
-    Ok(unfence(&raw).trim().to_string())
+    let prompt = crate::recap::brief_prompt(&recap, &topic, &turns, &language);
+    let (raw, label) = crate::recap_model::complete(&model, prompt).await?;
+    let brief = unfence(&raw).trim().to_string();
+    if brief.is_empty() {
+        return Err(format!("{label} wrote no brief"));
+    }
+    Ok(brief + &crate::recap::brief_footer(&path, &topic))
 }
 
-/// The model's answer as text to paste: a plain-text brief wrapped in ```
-/// fences is the model's habit, not content — take what's inside.
-fn unfence(text: &str) -> &str {
+/// The model's answer as text to paste: a brief wrapped in ``` fences (with
+/// a line of chat before it, sometimes) is the model's habit, not content —
+/// take the first fenced block; with no fence, the whole answer.
+pub(crate) fn unfence(text: &str) -> &str {
     let text = text.trim();
-    let Some(rest) = text.strip_prefix("```") else { return text };
+    let Some((_, rest)) = text.split_once("```") else { return text };
     let (_, body) = rest.split_once('\n').unwrap_or((rest, ""));
-    body.strip_suffix("```").map(str::trim).unwrap_or(text)
+    body.split_once("```").map_or(body, |(inside, _)| inside).trim()
 }
 
 /// Seconds since the epoch, as text: when a recap was written.

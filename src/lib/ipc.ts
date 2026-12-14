@@ -14,7 +14,7 @@ import {
   requestPermission,
   sendNotification,
 } from '@tauri-apps/plugin-notification';
-import type { AgentId, AppSettings, Recap, SessionRecap, SessionWorktree, SessionHistoryEntry, SessionStat, SessionUsageStats, ShellOption, TabStatus, TranscriptHit, TranscriptTurn, WorkspaceState } from '@/types';
+import type { AgentId, AppSettings, Recap, RecapTopic, SessionRecap, SessionWorktree, SessionHistoryEntry, SessionStat, SessionUsageStats, ShellOption, TabStatus, TranscriptHit, TranscriptTurn, WorkspaceState } from '@/types';
 
 export interface DirEntry {
   name: string;
@@ -86,10 +86,11 @@ export function sessionRecap(tabId: string, agent: string, cwd: string, sessionI
   return invoke<SessionRecap>('session_recap', { tabId, agent, cwd, sessionId });
 }
 
-/** The first message for a new session that takes up topic `topic` of the
- *  stored recap on its own, written by `model`. */
+/** The first message for a new session that takes up `topic` on its own,
+ *  written by `model`. The topic itself is sent, not its index: the stored
+ *  recap may have been rewritten since the popover showed it. */
 export function topicBrief(
-  tabId: string, agent: string, cwd: string, sessionId: string, model: string, language: string, topic: number,
+  tabId: string, agent: string, cwd: string, sessionId: string, model: string, language: string, topic: RecapTopic,
 ): Promise<string> {
   return invoke<string>('topic_brief', { tabId, agent, cwd, sessionId, model, language, topic });
 }

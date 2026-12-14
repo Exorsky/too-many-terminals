@@ -57,10 +57,19 @@ export function forkPrompt(topic: RecapTopic): string {
   return `Continue only with the topic "${topic.title}" (${turns} of this session). Leave its other topics aside.`;
 }
 
+/** A fork made as a copy of its parent that hasn't reported an id of its own
+ *  yet: spawning it must fork again (`--fork-session`), not resume the
+ *  parent, and the id it holds isn't its own. */
+export function isUnresolvedCopy(tab: Pick<Tab, 'fork' | 'resumeSessionId'>): boolean {
+  return !!tab.fork?.copy && tab.resumeSessionId === tab.fork.from;
+}
+
 /** The session id and transcript a recap is keyed by, or null for a session
  *  that has none (a shell, a file, an agent nobody has written to yet). */
 export function recapKey(tab: Tab): { sessionId: string; agent: 'claude' | 'qwen' } | null {
   if (tab.kind !== 'claude' || !tab.resumeSessionId) return null;
+  // A copy that hasn't got its own id yet: that id is still its parent's.
+  if (isUnresolvedCopy(tab)) return null;
   return { sessionId: tab.resumeSessionId, agent: tab.agent === 'qwen' ? 'qwen' : 'claude' };
 }
 

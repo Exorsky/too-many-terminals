@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { forkable, forkPrompt, needsRefresh, nowLine, recapKey, type RecapPrefs } from './recap';
+import { forkable, forkPrompt, isUnresolvedCopy, needsRefresh, nowLine, recapKey, type RecapPrefs } from './recap';
 import type { Recap, SessionRecap, Tab } from '@/types';
 
 const prefs: RecapPrefs = {
@@ -82,5 +82,17 @@ describe('forkable', () => {
   it('the context fork says which topic to keep to', () => {
     expect(forkPrompt(topic('open', 4, 6))).toBe('Continue only with the topic "t" (turns 4–6 of this session). Leave its other topics aside.');
     expect(forkPrompt(topic('open', 5, 5))).toContain('(turn 5 of');
+  });
+});
+
+describe('a fork made as a copy', () => {
+  const tab = { kind: 'claude', resumeSessionId: 'parent', fork: { from: 'parent', copy: true } } as Tab;
+  it("holds its parent's id until its own arrives: no recap, and spawning forks again", () => {
+    expect(isUnresolvedCopy(tab)).toBe(true);
+    expect(recapKey(tab)).toBeNull();
+    const resolved = { ...tab, resumeSessionId: 'own' };
+    expect(isUnresolvedCopy(resolved)).toBe(false);
+    expect(recapKey(resolved)).toEqual({ sessionId: 'own', agent: 'claude' });
+    expect(isUnresolvedCopy({ ...tab, fork: { from: 'parent' } })).toBe(false); // a brief fork
   });
 });

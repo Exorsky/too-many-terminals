@@ -33,6 +33,8 @@ const BRIEF_BUDGET: usize = 30_000;
 /// the brief is the new session's whole starting point.
 const BRIEF_QUESTION_CAP: usize = 1500;
 const BRIEF_ANSWER_CAP: usize = 2500;
+/// How many of the session's last turns a brief sees besides the topic's own.
+const BRIEF_LATEST: usize = 3;
 
 /// One user prompt with everything the agent did before the next one: the
 /// answer text (not thoughts) and the tools it called, each at most once,
@@ -319,10 +321,16 @@ pub fn brief_prompt(recap: &Recap, topic: &Topic, turns: &[Turn], language: &str
         language.trim().to_string()
     };
     let mut out = format!(
-        "A coding session covered several topics; the user is starting a new one that continues only ONE of them. \
-         Write that new session's FIRST MESSAGE — the user speaking directly to the agent — in {lang}. Plain text, \
-         no JSON, no markdown, at most 1500 chars. Say what the question is, what was already found or done (files, \
-         commands, decisions), what is left to do, and tell the agent to work only on this topic and nothing else.\n\
+        "A coding session covered several topics; a new session will continue only ONE of them. Write that new \
+         session's FIRST MESSAGE in {lang}: a handover from the previous session's assistant to the next agent. \
+         It is a continuation: the agent must not ask the user what this message already says, and should look \
+         things up in the repository itself. Plain text, no JSON, at most 2500 chars, in four short parts:\n\
+         DONE — what was found and done, with exact names: files, functions, commands, versions, commits, numbers.\n\
+         DECIDED — what was decided, and what was tried and rejected, so it isn't redone.\n\
+         OPEN — what is still unsolved in this topic.\n\
+         NEXT — the next concrete step.\n\
+         Describe the topic as it stands at the END of the session: the latest turns below may have moved it on \
+         since its own turns. End with: work only on this topic.\n\
          \n\
          The topic: \"{}\", spans turns {}-{}.\n",
         topic.title, topic.from_turn, topic.to_turn,
@@ -332,19 +340,24 @@ pub fn brief_prompt(recap: &Recap, topic: &Topic, turns: &[Turn], language: &str
     out.push('\n');
     out.push_str("\nThe turns it covers, numbered from 1:\n");
 
-    // 1-based, clamped to the turns that exist.
+    // 1-based, clamped to the turns that exist. The session's last turns
+    // come too: a topic's own range ends where it was last talked about, not
+    // where the work on it ended.
     let total = turns.len();
     let start = topic.from_turn.saturating_sub(1).min(total);
     let end = topic.to_turn.min(total);
+    let latest = total.saturating_sub(BRIEF_LATEST).max(end);
+    let shown: Vec<usize> = (start..end).chain(latest..total).collect();
     let mut budget = BRIEF_BUDGET.saturating_sub(out.chars().count() + MARGIN);
     // A topic can span dozens of turns (threads interleave): each gets an even
     // share, as in `build_prompt`, so its start isn't lost.
-    let share = if end > start { (budget / (end - start)).saturating_sub(40) } else { 0 };
+    let share = if shown.is_empty() { 0 } else { (budget / shown.len()).saturating_sub(40) };
     let question_cap = BRIEF_QUESTION_CAP.min((share * 2 / 5).max(80));
     let answer_cap = BRIEF_ANSWER_CAP.min(share.saturating_sub(question_cap));
     let mut sections: Vec<String> = Vec::new();
-    for idx in (start..end).rev() {
+    for (n, &idx) in shown.iter().enumerate().rev() {
         let turn = &turns[idx];
+        let gap = if idx >= end && n > 0 && shown[n - 1] + 1 != idx { "(the session's latest turns)\n" } else { "" };
         let tools = if turn.tools.is_empty() { String::new() } else { format!(" (used {})", turn.tools.join(", ")) };
         let head = format!("Turn {}{tools}\nUSER: ", idx + 1);
         let prompt = clip(&turn.prompt, question_cap);
@@ -354,11 +367,20 @@ pub fn brief_prompt(recap: &Recap, topic: &Topic, turns: &[Turn], language: &str
             break; // the oldest of these turns are dropped first
         }
         budget -= whole;
-        sections.push(format!("{head}{prompt}\nASSISTANT: {answer}\n"));
+        sections.push(format!("{gap}{head}{prompt}\nASSISTANT: {answer}\n"));
     }
     sections.reverse();
     out.push_str(&sections.concat());
     out
+}
+
+/// What a brief ends with, from facts rather than the model: where the
+/// earlier session's transcript is, so the new one can read more of it.
+pub fn brief_footer(transcript: &Path, topic: &Topic) -> String {
+    format!(
+        "\n\n(Earlier session: {}, turns {}-{} — read it if you need more.)",
+        transcript.display(), topic.from_turn, topic.to_turn
+    )
 }
 
 /// An answer cut off mid-JSON (the model hit its token limit, usually deep in
@@ -582,6 +604,21 @@ mod tests {
     }
 
     #[test]
+    fn a_brief_sees_the_topic_and_the_sessions_latest_turns_only() {
+        let topic = Topic { title: "t".into(), status: TopicStatus::Open, from_turn: 2, to_turn: 3 };
+        let recap = Recap { topics: vec![topic.clone()], ..Default::default() };
+        let turns: Vec<Turn> = (1..=10).map(|i| Turn { prompt: format!("q{i}"), answer: format!("a{i}"), tools: vec![] }).collect();
+        let prompt = brief_prompt(&recap, &topic, &turns, "");
+        for i in [2, 3, 8, 9, 10] {
+            assert!(prompt.contains(&format!("Turn {i}\nUSER: q{i}\n")), "turn {i}");
+        }
+        for i in [1, 4, 7] {
+            assert!(!prompt.contains(&format!("USER: q{i}\n")), "turn {i} is neither");
+        }
+        assert!(prompt.contains("(the session's latest turns)\nTurn 8"));
+    }
+
+    #[test]
     fn a_wide_topic_keeps_its_first_turn() {
         let topic = Topic { title: "t".into(), status: TopicStatus::Open, from_turn: 1, to_turn: 50 };
         let recap = Recap { topics: vec![topic.clone()], ..Default::default() };
@@ -604,7 +641,8 @@ mod tests {
         assert!(prompt.contains("auth bug") && prompt.contains("turns 2-3"));
         assert!(prompt.contains("Turn 2\nUSER: the auth bug itself"));
         assert!(prompt.contains("Turn 3\nUSER: a follow-up on auth"));
-        assert!(!prompt.contains("before the topic") && !prompt.contains("after the topic"));
+        assert!(!prompt.contains("before the topic"));
+        assert!(prompt.contains("after the topic"), "the session's latest turns come too");
         assert!(prompt.contains("\"topics\""), "the recap goes in as JSON");
     }
 
@@ -614,7 +652,7 @@ mod tests {
         let topic = Topic { title: "t".into(), status: TopicStatus::Open, from_turn: 1, to_turn: 1 };
         let turns = vec![Turn { prompt: "q".into(), answer: "a".into(), tools: vec![] }];
         assert!(brief_prompt(&recap, &topic, &turns, "").contains("language of the USER lines"));
-        assert!(brief_prompt(&recap, &topic, &turns, "English").contains("in English."));
+        assert!(brief_prompt(&recap, &topic, &turns, "English").contains("in English: a handover"));
     }
 
     #[test]
