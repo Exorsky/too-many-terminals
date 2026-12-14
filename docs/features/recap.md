@@ -118,26 +118,39 @@ about) gets **Fork ▾** in the popover, with two ways to take it to a session
 of its own. The new session sits under its session in the list and starts
 with its first message in the input, not sent, so you can look it over.
 
-- **From a short brief**: a fresh session. The recap model reads the topic's
-  turns and the session's last three (all of them, each shorter when there
-  are many: 30K characters in all) with the recap for context, and writes a
-  handover of up to ~2500 characters: DONE (with exact names), DECIDED (and
-  rejected), OPEN, NEXT, "work only on this". The last turns are there
-  because a topic's own range ends where it was last talked about, not where
-  its work ended. TMT then adds where the earlier transcript is and the
-  topic's turns, so the new session can read more. Cheap and focused, but it
-  knows only what the brief says.
 - **With the whole session**: `--resume <id> --fork-session`, a copy of the
   whole session under a new id (Claude and Qwen both take it), with a first
   message naming the topic to keep to. It knows every detail, and every turn
   re-reads the whole context.
+- **From a short brief**: a fresh session. The recap model reads every turn
+  of the session (40K characters in all: the topic's turns and the last three
+  fuller, marked, the rest shortened) with the recap for context, and writes
+  a handover of up to ~2500 characters: DONE (with exact names), DECIDED (and
+  rejected), OPEN, NEXT, "work only on this". It reads them all because work
+  on a topic often goes on in turns the recap didn't file under it. TMT then
+  adds where the earlier transcript is and the topic's turns, so the new
+  session can read more. Several times cheaper, but it knows only what the
+  brief says.
 
-  Until the copy reports an id of its own it holds its parent's; the tab is
-  saved as a fork (`Tab.fork`), so a restart in that window forks again
-  rather than resuming the parent, and it shows no recap of the parent's.
+Until a copy reports an id of its own it holds its parent's; the tab is
+saved as a fork (`Tab.fork`), so a restart in that window forks again rather
+than resuming the parent, and it shows no recap of the parent's.
 
 A fork is yours, not an agent's: a Qwen fork keeps its memory. A fork of a
 session in a worktree runs in the same worktree, on the same branch.
+
+### Which one
+
+Measured on three topics of two long real sessions (`try_recap` plus a
+script in the session's scratchpad): Haiku continued each topic once with the
+whole session's dialogue and once with only the brief; a Qwen judge scored
+both blind against the real turns, and a Claude judge checked that verdict.
+The whole session scored 19/30 both times; the brief 13 and, after the
+handover rewrite, 11, held back by topic ranges drawn too narrow (now it
+reads every turn) and by details the small model made up. In tokens the
+brief is 7-13x cheaper in that test and ~2.5-7x over ten turns of a real
+fork, whose parent context is 145-210K tokens. So **With the whole session**
+is first in the menu; the brief is for a session near its context limit.
 
 ## Not yet
 

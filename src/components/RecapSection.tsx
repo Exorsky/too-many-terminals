@@ -170,16 +170,18 @@ export function RecapBody({ view, prefs, busy, error, onReanalyze, onFork, forki
                         </button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" sideOffset={4} className="w-72">
-                        <DropdownMenuItem onClick={() => void fork(t, i, 'brief')}>
-                          <div className="flex flex-col">
-                            <span>From a short brief</span>
-                            <span className="text-[11px] text-muted-foreground">A fresh session; the recap model writes its first message. Cheap and focused.</span>
-                          </div>
-                        </DropdownMenuItem>
+                        {/* Whole first: judged on real sessions it continued a topic
+                            far better (19/30 vs 11-13/30); the brief costs 2-7x less. */}
                         <DropdownMenuItem onClick={() => void fork(t, i, 'context')}>
                           <div className="flex flex-col">
                             <span>With the whole session</span>
-                            <span className="text-[11px] text-muted-foreground">A copy of everything so far. Knows every detail; every turn re-reads all of it.</span>
+                            <span className="text-[11px] text-muted-foreground">A copy of everything so far. Knows every detail; each turn re-reads all of it.</span>
+                          </div>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => void fork(t, i, 'brief')}>
+                          <div className="flex flex-col">
+                            <span>From a short brief</span>
+                            <span className="text-[11px] text-muted-foreground">A fresh session from a handover the recap model writes. Several times cheaper, knows less — for a session near its context limit.</span>
                           </div>
                         </DropdownMenuItem>
                       </DropdownMenuContent>
