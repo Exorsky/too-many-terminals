@@ -66,6 +66,19 @@ export function modelShortName(id: string, models: QwenModel[] = knownModels): s
   return /\(([^)]+)\)\s*$/.exec(name)?.[1] ?? name;
 }
 
+/** What to call a session's agent where a word is shown: the model it runs
+ *  on ("Basalt", "gpt-5"), not the CLI underneath — Qwen Code drives any
+ *  model the user set up, so "Qwen" would be wrong for most of them. */
+export function agentLabel(tab: Pick<Tab, 'agent' | 'model'>): string {
+  if (tab.agent !== 'qwen') return AGENT_LABEL.claude;
+  return tab.model ? modelShortName(tab.model) : AGENT_LABEL.qwen;
+}
+
+/** What ⌘N starts. */
+export function lastAgentLabel(): string {
+  return agentLabel({ agent: lastAgent(), model: lastQwenModel() ?? undefined });
+}
+
 /** Live sessions per agent, for the ledger. */
 export function agentCounts(tabs: Tab[]): Record<AgentId, number> {
   const counts: Record<AgentId, number> = { claude: 0, qwen: 0 };

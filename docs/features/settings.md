@@ -11,7 +11,7 @@ top tab strip. The rail has three groups:
 
 | Group | Pages |
 |---|---|
-| General | Interface, Notifications, Sessions, Appearance (themes, see [themes.md](themes.md)) |
+| General | Interface, Notifications, Sessions, Recap, Appearance (themes, see [themes.md](themes.md)) |
 | Claude Code | Global files |
 | Integrations | one page per integration — Path links, Jira |
 
@@ -58,6 +58,28 @@ Two dropdowns, both about background behavior while a session is idle:
   re-fetches your rate-limit percentages. Nothing faster is offered because
   Anthropic's usage endpoint rate-limits and the backend enforces its own
   5-minute floor. See [usage-meter.md](usage-meter.md).
+
+## Recap
+
+One switch — **Show recaps** (`recapEnabled`, default `true`) — for the
+recap section in the tab strip, left of Split. Off: no section, no model
+calls, and the four controls below it are disabled.
+
+- **Use Claude Code's own recap** (`recapUseAwaySummary`, default `true`) —
+  the summary Claude Code writes into the transcript when you come back.
+  Free: nothing is called.
+- **Write our own recap** (`recapOwn`, default `missing`) — *When Claude's
+  is missing or old* (at a turn's end) / *When you open the session or the
+  recap* (`onOpen`, the cheapest) / *After every turn* / *Never*.
+  Qwen sessions have no recap of their own, so they need this.
+- **Recap model** (`recapModel`, default `haiku`) — Claude Haiku, or any of
+  the user's own models from `~/.qwen/settings.json`; one that's down shows
+  "(not answering)" but stays selectable.
+- **Recap language** (`recapLanguage`, default `''`) — what our recaps are
+  written in: the language you write in, or one picked from the list.
+- **Topics** (`recapTopics`, default `true`) — split a session into the
+  separate questions asked in it, each open or done.
+  Reanalyze reads the whole session again on demand, with the recap model.
 
 ## Integrations › Path links
 

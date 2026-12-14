@@ -24,6 +24,10 @@ export type SessionTool = 'claude' | 'shell' | 'files';
 /** Where a newly opened session tab lands on the strip. */
 export type NewTabPosition = 'start' | 'afterCurrent';
 
+/** When we write a recap of our own: only where Claude Code's is missing or
+ *  old, after every turn, or never. */
+export type RecapOwn = 'missing' | 'onOpen' | 'always' | 'never';
+
 /** How a tab is being shown: the terminal alone, its transcript alone, or both
  *  side by side. Lives here rather than on SessionControls because App and
  *  PaneView both have to agree on it — see `sessionModeOf` in lib/tabs.ts. */
@@ -63,8 +67,10 @@ export interface Tab {
    *  path, and `projectDir` the project it was made from. */
   worktree?: SessionWorktree;
   /** The session whose agent opened this one with `tmt start` — the sidebar
-   *  nests it under that one. */
+   *  nests it under that one. A fork you made sits there too. */
   parentId?: string;
+  /** A fork of a recap topic: made by you, not an agent. */
+  fork?: TabFork;
   /** True once the underlying pty process has exited. */
   exited: boolean;
   status: TabStatus;
@@ -244,6 +250,20 @@ export interface SavedTab {
   model?: string;
   worktree?: SessionWorktree;
   parentId?: string;
+  fork?: TabFork;
+}
+
+/** Where a forked session came from. `copy`: it starts as a copy of the
+ *  session `from` (`--resume from --fork-session`) — until its agent reports
+ *  an id of its own, `resumeSessionId` is still `from`, and every spawn till
+ *  then must fork again rather than resume the original. Saved, so a restart
+ *  in that window doesn't turn the fork back into its parent. */
+export interface TabFork {
+  from: string;
+  copy?: boolean;
+  /** The recap topic this fork was taken from, so its session can link back
+   *  to it in the Recap popover instead of offering Fork again. */
+  topic?: { title: string; fromTurn: number };
 }
 
 export interface WorkspaceState {
@@ -329,4 +349,59 @@ export interface AppSettings {
   jiraPromptTemplates?: Record<string, string>;
   /** Project directories pinned to the project rail, in the user's order. */
   pinnedProjects?: string[];
+  /** Show the recap section in the tab strip, left of Split. Off: no section,
+   *  no model calls. */
+  recapEnabled: boolean;
+  /** Use the summary Claude Code writes into the transcript when you come
+   *  back. Free: nothing is called. */
+  recapUseAwaySummary: boolean;
+  /** When to write our own recap, when a turn ends. */
+  recapOwn: RecapOwn;
+  /** Model that writes our recap: 'haiku' or the id of one of the user's own
+   *  Qwen models. */
+  recapModel: string;
+  /** The language recaps are written in, e.g. 'Russian'; '' for the one you
+   *  write in. */
+  recapLanguage: string;
+  /** Split a session into the separate questions asked in it, each open or
+   *  done. */
+  recapTopics: boolean;
+}
+
+/** One question or thread a session took up — see src-tauri/src/recap.rs. */
+export interface RecapTopic {
+  title: string;
+  status: 'open' | 'done';
+  fromTurn: number;
+  toTurn: number;
+}
+
+/** Our own recap of a session, written by the model picked in Settings › Recap. */
+export interface Recap {
+  now: string;
+  done: string[];
+  how: string;
+  /** What the session waits for from you; empty when nothing. */
+  yours: string;
+  topics: RecapTopic[];
+  /** How many turns it covers. */
+  turns: number;
+  /** The model that wrote it, as a label. */
+  model: string;
+  at: string;
+}
+
+/** The summary Claude Code writes into the transcript itself. */
+export interface AwaySummary {
+  text: string;
+  at: string;
+  /** How many prompts came before it. */
+  turn: number;
+}
+
+export interface SessionRecap {
+  recap: Recap | null;
+  away: AwaySummary | null;
+  /** Turns in the session now. */
+  turns: number;
 }

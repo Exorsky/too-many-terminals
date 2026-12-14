@@ -11,6 +11,43 @@ listed here; see `git log` for the full history.
 
 ## [Unreleased]
 
+### Added
+
+- **Recap: what a session did and where it stands.** A section in the tab
+  strip, left of Split, shows the current session's "now" line; one click
+  opens Now, Done, How it works, what it waits for from you, and the separate
+  topics the session went through, with Reanalyze to re-read it all. It uses
+  Claude Code's own free recap when there is one, and otherwise asks Claude
+  Haiku or one of your own models. Settings › Recap turns it off and picks
+  the model, its language, and when it's called — down to only when you open
+  a session or its recap.
+- **Fork a topic.** An open topic a session has moved on from gets Fork in
+  the Recap popover: a copy of the whole session (`--fork-session`), or a
+  fresh session from a short brief the recap model writes — several times
+  cheaper, for a session near its context limit. It opens under
+  its session with its first message ready to send. A topic with a fork
+  already open then links to that session in place of the Fork button, so it
+  isn't forked twice and the fork is one click away.
+
+### Changed
+
+- **New Session picks a model, not "Claude or Qwen".** One list: Claude, then
+  every model in your Qwen Code settings (`~/.qwen/settings.json`
+  `modelProviders`): a local server, OpenRouter, any OpenAI-compatible API.
+  Pane tabs and notifications name the model instead of saying "Qwen".
+
+### Fixed
+
+- **Sessions an agent opened stay nested under it.** A parent and the
+  sessions it opened now share one group in the sidebar (the most urgent of
+  theirs), instead of splitting into "from …" rows whenever one of them was
+  working and the others weren't.
+- **A turn that ends on an API error no longer looks busy forever.** Claude
+  Code and Qwen Code fire StopFailure instead of Stop when a request fails
+  (a rate limit, a local server out of RAM); the app now listens, and the
+  session turns to waiting on you with the error. `tmt wait` returns
+  `needs_input` with it instead of hanging.
+
 ## [0.33.0] - 2026-12-13
 
 ### Added

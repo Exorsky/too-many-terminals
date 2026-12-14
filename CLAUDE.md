@@ -27,6 +27,7 @@ Feature and architecture docs live in `docs/` — **keep them updated when featu
 - [docs/features/session-history.md](docs/features/session-history.md) — past-session browsing/resume
 - [docs/features/vscode-handoff.md](docs/features/vscode-handoff.md) — hand a live session off to the VS Code Claude Code extension
 - [docs/features/session-transfer.md](docs/features/session-transfer.md) — export/import a session to hand a shift to another machine
+- [docs/features/recap.md](docs/features/recap.md) — the Recap section left of Split: what a session did, where it stands, its topics
 - [docs/features/session-reader.md](docs/features/session-reader.md) — reading a past session as rendered Markdown
 - [docs/features/usage-meter.md](docs/features/usage-meter.md) — official 5h/7d rate-limit percentages
 - [docs/features/workspace-persistence.md](docs/features/workspace-persistence.md) — restoring folder/tabs across restarts
@@ -52,3 +53,4 @@ Feature and architecture docs live in `docs/` — **keep them updated when featu
 - All frontend↔backend calls go through `src/lib/ipc.ts` — never import `@tauri-apps/api` elsewhere. Tests mock this one module.
 - Rust modules keep Tauri types out of core logic (`pty.rs`, `session_history.rs`, `session_usage.rs`, `shell.rs` are plain Rust; `commands.rs` is the thin Tauri adapter) so they stay unit-testable.
 - New features need tests (vitest for frontend logic/components, cargo test for Rust) and a doc page under `docs/features/`.
+- **New features land in Settings too**: a switch to turn the feature off and its options (which model, when it shows…), on the Settings page where it belongs (see [docs/features/settings.md](docs/features/settings.md)). A feature with nothing to configure still gets its on/off switch.

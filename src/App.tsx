@@ -26,6 +26,7 @@ import ProjectHome from '@/components/ProjectHome';
 import SettingsView from '@/components/SettingsView';
 import TaskInspector from '@/components/TaskInspector';
 import TodoView from '@/components/TodoView';
+import RecapSection from '@/components/RecapSection';
 import SessionControls, { type MarkdownView, type SessionMode, type SplitDirection } from '@/components/SessionControls';
 import { disposeTerminal, terminalCache, trimScrollback, writeToTerminal } from '@/components/terminalCache';
 import * as ipc from '@/lib/ipc';
@@ -37,7 +38,8 @@ import {
 import {
   agentOf, bySessionOrder, learnSessionNames, restoreTab, shellPtyId, toSavedTab, UNNAMED_QWEN, UNNAMED_SESSION,
 } from '@/lib/sessions';
-import { patchSettings, useSettings } from '@/lib/settings-store';
+import { getSettings, patchSettings, useSettings } from '@/lib/settings-store';
+import { forkPrompt, isUnresolvedCopy, recapKey, type ForkMode } from '@/lib/recap';
 import { addTask, linkSession, loadTasks, updateTask, useTasks } from '@/lib/tasks';
 import { activeTabId, askDetail, currentLayout, initialTabsState, sessionModeOf, tabsReducer } from '@/lib/tabs';
 import { useDragValue } from '@/lib/use-drag-value';
@@ -46,8 +48,8 @@ import { projectHue } from '@/types';
 import { confirmAction } from '@/lib/confirm';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import NewSessionDialog from '@/components/NewSessionDialog';
-import type { AgentId, AppView, SessionHistoryEntry, SessionWorktree, ShellOption, Tab, TabStatus, Task } from '@/types';
-import { AGENT_LABEL, lastAgent, lastQwenModel, type NewSessionAgent } from '@/lib/agents';
+import type { AgentId, AppView, RecapTopic, SessionHistoryEntry, TabFork, SessionWorktree, ShellOption, Tab, TabStatus, Task } from '@/types';
+import { AGENT_LABEL, agentLabel, lastAgent, lastQwenModel, type NewSessionAgent } from '@/lib/agents';
 
 const INITIAL_COLS = 120;
 const INITIAL_ROWS = 40;
@@ -235,6 +237,10 @@ export default function App() {
   const newTabPositionRef = useRef(settings.newTabPosition);
   newTabPositionRef.current = settings.newTabPosition;
   const activeTab = state.tabs.find((t) => t.id === currentTabId) ?? null;
+  // Forks of the active session's recap: a topic already taken to a session
+  // links to it in the Recap popover instead of offering Fork again.
+  const activeRecapId = activeTab ? recapKey(activeTab)?.sessionId : null;
+  const recapForks = activeRecapId ? state.tabs.filter((t) => t.fork?.from === activeRecapId) : [];
   const overlaysUp = showSettings || showArchive || readerTarget !== null;
   const onSessions = view === 'sessions' && !overlaysUp;
   const jiraActive = jiraOn(settings);
@@ -319,9 +325,9 @@ export default function App() {
     if (!notificationsRef.current || prev === undefined) return;
     if (document.hasFocus() && visibleTabIdsRef.current.has(tabId)) return;
     const tab = tabsRef.current.find((t) => t.id === tabId);
-    // A Qwen session says so: the notification is read away from the app,
-    // where the row's agent tag can't be seen.
-    const name = tab?.agent === 'qwen' ? `Qwen · ${tab.name}` : tab?.name ?? 'Claude';
+    // A session on another model says which: the notification is read away
+    // from the app, where the row's agent tag can't be seen.
+    const name = tab?.agent === 'qwen' ? `${agentLabel(tab)} · ${tab.name}` : tab?.name ?? 'Claude';
     if (status === 'requires_response') {
       // Same words the row shows, so you can decide from the notification.
       const asking = askDetail(detail, tab?.status === 'working' ? tab.statusDetail : undefined);
@@ -392,12 +398,14 @@ export default function App() {
       kind: tab.kind === 'claude' ? 'claude' : tab.shellId!,
       cwd: tab.cwd,
       resumeSessionId: tab.resumeSessionId,
+      forkSession: isUnresolvedCopy(tab),
       ...spawnSize(tab.id),
       onData: (data) => writeToTerminal(tab.id, data),
       agent: tab.agent,
       model: tab.model,
       envDir: tab.worktree ? tab.projectDir : null,
-      worker: !!tab.parentId,
+      // An agent's worker, not a fork you made.
+      worker: !!tab.parentId && !tab.fork,
     }).catch(() => {
       // Not spawned after all: showing it again may try again.
       spawnedRef.current.delete(tab.id);
@@ -459,6 +467,9 @@ export default function App() {
         background?: boolean;
         /** The session whose agent opened this one. */
         parentId?: string;
+        /** A fork of a recap topic; `copy` starts it as a copy of
+         *  `resumeSessionId` under a new id. */
+        fork?: TabFork;
       } = {},
     ): Tab => {
       const tab: Tab = {
@@ -475,6 +486,7 @@ export default function App() {
         ...(opts.agent === 'qwen' ? { agent: 'qwen' as const, model: opts.model } : {}),
         ...(opts.worktree ? { worktree: opts.worktree } : {}),
         ...(opts.parentId ? { parentId: opts.parentId } : {}),
+        ...(opts.fork ? { fork: opts.fork } : {}),
       };
       if (opts.prompt) pendingPromptRef.current.set(tab.id, opts.prompt);
       if (opts.prompt && opts.submit) submitPromptRef.current.add(tab.id);
@@ -777,6 +789,26 @@ export default function App() {
     const name = sessionNames[entry.sessionId] || entry.preview.slice(0, 30) || UNNAMED_SESSION;
     handleResumeRecent({ dir, entry, name, at: 0 });
   }, [handleResumeRecent, sessionNames]);
+
+  /** Takes a recap topic to a session of its own, beside its session in the
+   *  list: a copy of the whole session, or a fresh one from a brief the recap
+   *  model writes. Its first message lands in the input, not sent: you look
+   *  it over. See docs/features/recap.md. */
+  const handleForkTopic = useCallback(async (tab: Tab, topic: RecapTopic, mode: ForkMode) => {
+    const key = recapKey(tab);
+    if (!key) return;
+    const base = { projectDir: tab.projectDir, agent: tab.agent, model: tab.model, parentId: tab.id };
+    const from = { title: topic.title, fromTurn: topic.fromTurn };
+    if (mode === 'context') {
+      spawnSessionAt(tab.cwd, 'claude', null, topic.title, {
+        ...base, resumeSessionId: key.sessionId, fork: { from: key.sessionId, copy: true, topic: from }, prompt: forkPrompt(topic),
+      });
+      return;
+    }
+    const s = getSettings();
+    const brief = await ipc.topicBrief(tab.id, key.agent, tab.cwd, key.sessionId, s.recapModel, s.recapLanguage, topic);
+    spawnSessionAt(tab.cwd, 'claude', null, topic.title, { ...base, fork: { from: key.sessionId, topic: from }, prompt: brief });
+  }, [spawnSessionAt]);
 
   const handleImportSession = useCallback(async (dir: string) => {
     const sessionId = await ipc.importSession(dir).catch((e) => { window.alert(String(e)); return null; });
@@ -1294,6 +1326,12 @@ export default function App() {
               projects={projects}
               actions={sessionActions}
               trailing={focusMode || !activeTab ? undefined : (
+                <>
+                  <RecapSection
+                    key={activeTab.id} tab={activeTab} prefs={settings}
+                    onFork={(topic, mode) => handleForkTopic(activeTab, topic, mode)}
+                    forks={recapForks} onOpenFork={handleSelect}
+                  />
                   <SessionControls
                     canRead={!!activeCanRead}
                     mode={sessionModeOf(activeTab, mdTabs, settings.showMarkdownToggle)}
@@ -1307,6 +1345,7 @@ export default function App() {
                     onSetSplitDirection={setSplitDirection}
                     onSplitShell={(edge) => dispatch({ type: 'splitShell', edge })}
                   />
+                </>
               )}
             />
           )}

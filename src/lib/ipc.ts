@@ -14,7 +14,7 @@ import {
   requestPermission,
   sendNotification,
 } from '@tauri-apps/plugin-notification';
-import type { AgentId, AppSettings, SessionWorktree, SessionHistoryEntry, SessionStat, SessionUsageStats, ShellOption, TabStatus, TranscriptHit, TranscriptTurn, WorkspaceState } from '@/types';
+import type { AgentId, AppSettings, Recap, RecapTopic, SessionRecap, SessionWorktree, SessionHistoryEntry, SessionStat, SessionUsageStats, ShellOption, TabStatus, TranscriptHit, TranscriptTurn, WorkspaceState } from '@/types';
 
 export interface DirEntry {
   name: string;
@@ -39,6 +39,8 @@ export interface SpawnPtyOptions {
   envDir?: string | null;
   /** Opened by an agent (`tmt start`): Qwen runs without its memory subagents. */
   worker?: boolean;
+  /** With `resumeSessionId`: a copy under a new id (`--fork-session`). */
+  forkSession?: boolean;
 }
 
 export async function spawnPty(opts: SpawnPtyOptions): Promise<void> {
@@ -56,6 +58,7 @@ export async function spawnPty(opts: SpawnPtyOptions): Promise<void> {
     model: opts.model ?? null,
     envDir: opts.envDir ?? null,
     worker: opts.worker ?? false,
+    forkSession: opts.forkSession ?? false,
   });
 }
 
@@ -75,6 +78,30 @@ export interface QwenModels {
 
 export function qwenModels(): Promise<QwenModels> {
   return invoke<QwenModels>('qwen_models');
+}
+
+/** A session's stored recap, Claude's own away summary and its turn count.
+ *  Reads only the disk. */
+export function sessionRecap(tabId: string, agent: string, cwd: string, sessionId: string): Promise<SessionRecap> {
+  return invoke<SessionRecap>('session_recap', { tabId, agent, cwd, sessionId });
+}
+
+/** The first message for a new session that takes up `topic` on its own,
+ *  written by `model`. The topic itself is sent, not its index: the stored
+ *  recap may have been rewritten since the popover showed it. */
+export function topicBrief(
+  tabId: string, agent: string, cwd: string, sessionId: string, model: string, language: string, topic: RecapTopic,
+): Promise<string> {
+  return invoke<string>('topic_brief', { tabId, agent, cwd, sessionId, model, language, topic });
+}
+
+/** Asks `model` ('haiku' or a model id from ~/.qwen/settings.json) for a fresh
+ *  recap, from the last one plus new turns, or from the whole session when
+ *  `full`; stores and returns it. */
+export function refreshRecap(
+  tabId: string, agent: string, cwd: string, sessionId: string, model: string, full: boolean, language: string,
+): Promise<Recap> {
+  return invoke<Recap>('refresh_recap', { tabId, agent, cwd, sessionId, model, full, language });
 }
 
 /** A worktree on a branch of its own, for a new session in `repo`. */

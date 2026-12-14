@@ -5,8 +5,8 @@ import * as ipc from '@/lib/ipc';
 import { resetSettingsForTest, DEFAULT_SETTINGS } from '@/lib/settings-store';
 
 /** Fields added after these fixtures were written. */
-const { newTabPosition, pathLinksEnabled, jiraEnabled, jiraBaseUrl, jiraProjectKeys, jiraTokenVar } = DEFAULT_SETTINGS;
-const NEW_DEFAULTS = { newTabPosition, pathLinksEnabled, jiraEnabled, jiraBaseUrl, jiraProjectKeys, jiraTokenVar };
+const { newTabPosition, pathLinksEnabled, jiraEnabled, jiraBaseUrl, jiraProjectKeys, jiraTokenVar, recapEnabled, recapUseAwaySummary, recapOwn, recapModel, recapLanguage, recapTopics } = DEFAULT_SETTINGS;
+const NEW_DEFAULTS = { newTabPosition, pathLinksEnabled, jiraEnabled, jiraBaseUrl, jiraProjectKeys, jiraTokenVar, recapEnabled, recapUseAwaySummary, recapOwn, recapModel, recapLanguage, recapTopics };
 import SettingsView from './SettingsView';
 
 vi.mock('@/lib/ipc');
@@ -17,6 +17,7 @@ beforeEach(() => {
     selectedThemeId: 'default', customThemes: [], showMarkdownToggle: true, notificationsEnabled: true, autoSleepMinutes: 15, usageRefreshSeconds: 60, compactList: false, ...NEW_DEFAULTS,
   });
   vi.mocked(ipc.saveSettings).mockResolvedValue(undefined);
+  vi.mocked(ipc.qwenModels).mockResolvedValue({ models: [], defaultId: null });
 });
 
 afterEach(() => {
@@ -78,6 +79,46 @@ describe('the Jira token variable', () => {
     expect(isEnvVarName('JIRA_API_TOKEN')).toBe(true);
     expect(isEnvVarName('aBcDeFgHiJkLmNoPqRsTuVwXyZ0123456789abcdEFGH')).toBe(false);
     expect(isEnvVarName('jira token')).toBe(false);
+  });
+});
+
+describe('Settings › Recap', () => {
+  it('renders on its own page, recaps on by default', async () => {
+    render(<SettingsView />);
+    const rail = screen.getByRole('navigation', { name: 'Settings' });
+    await userEvent.click(within(rail).getByRole('button', { name: /Recap/ }));
+    expect(screen.getByRole('switch', { name: 'Show recaps' })).toBeChecked();
+    expect(screen.getByRole('switch', { name: "Use Claude Code's own recap" })).toBeInTheDocument();
+    expect(screen.getByText('Write our own recap')).toBeInTheDocument();
+    expect(screen.getByText('Recap model')).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Topics' })).toBeInTheDocument();
+  });
+
+  it('toggling "Show recaps" persists it', async () => {
+    render(<SettingsView />);
+    const rail = screen.getByRole('navigation', { name: 'Settings' });
+    await userEvent.click(within(rail).getByRole('button', { name: /Recap/ }));
+    await userEvent.click(screen.getByRole('switch', { name: 'Show recaps' }));
+    expect(ipc.saveSettings).toHaveBeenCalledWith(expect.objectContaining({ recapEnabled: false }));
+  });
+
+  it('lists Haiku plus the user\'s own models, a down one marked', async () => {
+    vi.mocked(ipc.qwenModels).mockResolvedValue({
+      models: [
+        { id: 'mine-up', name: 'My Up Model', baseUrl: 'https://up.example.com', up: true },
+        { id: 'mine-down', name: 'My Down Model', baseUrl: 'https://down.example.com', up: false },
+      ],
+      defaultId: null,
+    });
+    render(<SettingsView />);
+    const rail = screen.getByRole('navigation', { name: 'Settings' });
+    await userEvent.click(within(rail).getByRole('button', { name: /Recap/ }));
+    const select = await screen.findByRole('combobox', { name: 'Recap model' });
+    expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'Claude Haiku',
+      'My Up Model',
+      'My Down Model (not answering)',
+    ]);
   });
 });
 

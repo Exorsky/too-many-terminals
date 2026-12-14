@@ -1,5 +1,5 @@
 //! Installs Claude Code's own lifecycle hooks (SessionStart, PreToolUse,
-//! PostToolUse, Stop, Notification, SessionEnd, UserPromptSubmit) into a project's
+//! PostToolUse, Stop, StopFailure, Notification, SessionEnd, UserPromptSubmit) into a project's
 //! `.claude/settings.local.json`, pointing them back at this same executable
 //! invoked with `--too-many-terminals-hook <event>`. That invocation runs
 //! [`run_hook_client`] instead of launching the GUI — it reads the hook's
@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 /// The third field is the hook's tool matcher: PostToolUse only listens to the
 /// tools that can write outside the machine (see `activity::write_label`), so
 /// a Read or Grep doesn't spawn a hook process for nothing.
-type HookEvents = [(&'static str, &'static str, &'static str); 7];
+type HookEvents = [(&'static str, &'static str, &'static str); 8];
 
 const HOOK_EVENTS: HookEvents = [
     ("SessionStart", "session-start", ""),
@@ -24,11 +24,14 @@ const HOOK_EVENTS: HookEvents = [
     ("PreToolUse", "pre-tool-use", ""),
     ("PostToolUse", "post-tool-use", "Bash|PowerShell|mcp__.*"),
     ("Stop", "stop", ""),
+    // Fires instead of Stop when a turn ends on an API error (rate limit,
+    // a local server out of RAM…). Without it the row stays "working".
+    ("StopFailure", "stop-failure", ""),
     ("Notification", "notification", ""),
     ("SessionEnd", "session-end", ""),
 ];
 
-/// Qwen Code takes the same seven events under the same names; only its tool
+/// Qwen Code takes the same eight events under the same names; only its tool
 /// names differ, so PostToolUse listens to its shell tool instead of Bash.
 const QWEN_HOOK_EVENTS: HookEvents = [
     ("SessionStart", "session-start", ""),
@@ -36,6 +39,7 @@ const QWEN_HOOK_EVENTS: HookEvents = [
     ("PreToolUse", "pre-tool-use", ""),
     ("PostToolUse", "post-tool-use", "run_shell_command|mcp__.*"),
     ("Stop", "stop", ""),
+    ("StopFailure", "stop-failure", ""),
     ("Notification", "notification", ""),
     ("SessionEnd", "session-end", ""),
 ];
@@ -393,6 +397,9 @@ pub fn run_hook_client(event_arg: &str) {
             write_from_payload(&payload).map(|label| json!({ "tabId": tab_id, "event": "tab:write", "data": label }))
         }
         "stop" => Some(json!({ "tabId": tab_id, "event": "tab:status:idle", "data": null })),
+        // The turn ended on an API error and the agent waits for a retry:
+        // that's waiting on you, with the error as the question.
+        "stop-failure" => Some(json!({ "tabId": tab_id, "event": "tab:status:input", "data": stop_failure_text(&payload) })),
         // Forward the Notification's `message` so the server can tell a real
         // permission/input request from Claude Code's idle "waiting for your
         // input" nudge (fired ~60s after a turn ends, even when nothing was
@@ -445,6 +452,14 @@ fn asks_for_input(payload: &Value) -> bool {
         Some(kind) => matches!(kind, "permission_prompt" | "elicitation_dialog"),
         None => true,
     }
+}
+
+/// What a StopFailure says: `error_details` (the server's own words, e.g.
+/// "RAM low (630 MiB free < 1024 MiB guard)…"), else the `error` type.
+fn stop_failure_text(payload: &Value) -> String {
+    let field = |k| payload.get(k).and_then(Value::as_str).filter(|s| !s.trim().is_empty());
+    let why = field("error_details").or_else(|| field("error")).unwrap_or("unknown");
+    format!("API error: {}", why.chars().take(200).collect::<String>())
 }
 
 #[cfg(windows)]
@@ -628,6 +643,14 @@ mod tests {
             assert_eq!(asks_for_input(&json!({ "notification_type": kind })), asks, "{kind}");
         }
         assert!(asks_for_input(&json!({ "message": "Claude needs your permission" })));
+    }
+
+    #[test]
+    fn a_failed_turn_says_why() {
+        let ram = json!({ "error": "server_error", "error_details": "RAM low (630 MiB free < 1024 MiB guard)" });
+        assert_eq!(stop_failure_text(&ram), "API error: RAM low (630 MiB free < 1024 MiB guard)");
+        assert_eq!(stop_failure_text(&json!({ "error": "rate_limit", "error_details": "" })), "API error: rate_limit");
+        assert_eq!(stop_failure_text(&json!({})), "API error: unknown");
     }
 
     #[test]

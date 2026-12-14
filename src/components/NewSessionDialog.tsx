@@ -9,13 +9,13 @@ import { useSettings } from '@/lib/settings-store';
 import type { NewSessionKind } from './SessionsSidebar';
 import type { AgentId } from '@/types';
 import * as ipc from '@/lib/ipc';
-import { AGENT_LABEL, lastAgent, lastQwenModel, pickModel, rememberAgent, rememberModels, type NewSessionAgent } from '@/lib/agents';
+import { lastAgent, lastAgentLabel, lastQwenModel, pickModel, rememberAgent, rememberModels, type NewSessionAgent } from '@/lib/agents';
 import AgentTag from './AgentTag';
 
 const KINDS: { kind: NewSessionKind; label: string; hint: string }[] = [
-  { kind: 'claude', label: 'Claude', hint: 'A Claude Code session.' },
+  { kind: 'claude', label: 'Agent', hint: 'A coding agent, on the model below.' },
   { kind: 'shell', label: 'Shell', hint: 'Just a terminal.' },
-  { kind: 'both', label: 'Claude + Shell', hint: 'Side by side, same folder.' },
+  { kind: 'both', label: 'Agent + Shell', hint: 'Side by side, same folder.' },
 ];
 
 /** The layout a kind opens as, drawn small — the choice is about what lands on
@@ -122,16 +122,24 @@ export default function NewSessionDialog({
     setSummary(initialIssue?.summary ? { key: initialIssue.key, text: initialIssue.summary } : null);
   }, [open, defaultDir, initialIssue]);
 
-  // Qwen's servers are asked only once Qwen is the pick: each check can take
-  // up to two seconds on a server that's down.
+  // The user's own models are asked for on every opening, in the background:
+  // Claude is there at once, and a model that's down takes up to 2s to say so.
+  // The last model picked is preselected if it answers; if none does, Claude.
   useEffect(() => {
-    if (!open || agent !== 'qwen' || qwen) return;
+    if (!open || qwen) return;
     let alive = true;
     ipc.qwenModels()
-      .then((list) => { rememberModels(list.models); if (alive) { setQwen(list); setModel(pickModel(list, lastQwenModel())?.id ?? null); } })
-      .catch(() => { if (alive) setQwen({ models: [], defaultId: null }); });
+      .then((list) => {
+        rememberModels(list.models);
+        if (!alive) return;
+        setQwen(list);
+        const picked = pickModel(list, lastQwenModel())?.id ?? null;
+        setModel(picked);
+        if (!picked) setAgent('claude');
+      })
+      .catch(() => { if (alive) { setQwen({ models: [], defaultId: null }); setAgent('claude'); } });
     return () => { alive = false; };
-  }, [open, agent, qwen]);
+  }, [open, qwen]);
 
   // A second live session in the same project is the case where two agents
   // trip over each other's files — so that's when "Own branch" starts ticked.
@@ -203,7 +211,7 @@ export default function NewSessionDialog({
       footer={(
         <>
           <span className="text-[11.5px] text-muted-foreground">
-            <kbd className="px-1 rounded-sm border border-border bg-raised font-mono text-[11px] text-dim">⌘N</kbd> again starts {AGENT_LABEL[lastAgent()]} in {defaultDir ? folderName(defaultDir) : 'the Inbox'}
+            <kbd className="px-1 rounded-sm border border-border bg-raised font-mono text-[11px] text-dim">⌘N</kbd> again starts {lastAgentLabel()} in {defaultDir ? folderName(defaultDir) : 'the Inbox'}
           </span>
           <DialogClose className={cn(DIALOG_BUTTON, 'ml-auto')}>
             Cancel
@@ -276,25 +284,12 @@ export default function NewSessionDialog({
 
           {agentKind && (
             <div className="flex flex-col gap-1.5">
-              <div className="text-[12px] font-semibold text-muted-foreground">Agent</div>
-              <div role="radiogroup" aria-label="Agent" className="flex gap-2">
-                {(['claude', 'qwen'] as const).map((a) => (
-                  <button
-                    key={a}
-                    type="button"
-                    role="radio"
-                    aria-checked={agent === a}
-                    onClick={() => setAgent(a)}
-                    className={cn(
-                      'flex items-center gap-2 h-[30px] px-2.5 rounded-sm border cursor-pointer font-inherit text-[13px]',
-                      agent === a ? 'border-primary bg-primary/10 text-foreground' : 'border-border bg-transparent text-dim hover:border-border-hover',
-                    )}
-                  >
-                    <AgentTag agent={a} />{AGENT_LABEL[a]}
-                  </button>
-                ))}
-              </div>
-              {agent === 'qwen' && <QwenServers list={qwen} value={model} onChange={setModel} />}
+              <div className="text-[12px] font-semibold text-muted-foreground">Model</div>
+              <ModelList
+                list={qwen}
+                value={agent === 'claude' ? null : model ?? ''}
+                onChange={(id) => { setAgent(id ? 'qwen' : 'claude'); if (id) setModel(id); }}
+              />
             </div>
           )}
 
@@ -383,22 +378,29 @@ export default function NewSessionDialog({
   );
 }
 
-/** The Qwen servers from the user's own settings, each with whether it
- *  answered just now. One that's down can't be picked; availability is
- *  plain text, not a status colour — those are a session's (docs/design.md). */
-function QwenServers({ list, value, onChange }: {
+/** Claude, then every model in the user's own Qwen Code settings
+ *  (`modelProviders`: a local server, OpenRouter, any OpenAI-compatible API),
+ *  each with whether it answered just now. One that's down can't be picked;
+ *  availability is plain text, not a status colour — those are a session's
+ *  (docs/design.md). `value` null is Claude. */
+function ModelList({ list, value, onChange }: {
   list: ipc.QwenModels | null;
   value: string | null;
-  onChange: (id: string) => void;
+  onChange: (id: string | null) => void;
 }) {
-  if (!list) return <div className="text-[11.5px] text-muted-foreground">Checking Qwen servers…</div>;
-  if (list.models.length === 0) {
-    return <div className="text-[11.5px] text-muted-foreground">No servers in ~/.qwen/settings.json (modelProviders).</div>;
-  }
-  const none = !list.models.some((m) => m.up);
+  const row = (picked: boolean, up = true) => cn(
+    'flex items-center gap-2 w-full h-[28px] px-2.5 border-none font-inherit text-left text-[12.5px]',
+    !up ? 'bg-transparent text-faint cursor-default'
+      : picked ? 'bg-selected text-foreground cursor-pointer' : 'bg-transparent text-dim hover:bg-hover cursor-pointer',
+  );
   return (
-    <div role="radiogroup" aria-label="Qwen server" className="flex flex-col rounded-sm border border-border overflow-hidden">
-      {list.models.map((m) => (
+    <div role="radiogroup" aria-label="Model" className="flex flex-col rounded-sm border border-border overflow-hidden">
+      <button type="button" role="radio" aria-checked={value === null} onClick={() => onChange(null)} className={row(value === null)}>
+        <AgentTag agent="claude" />
+        <span className="flex-1 truncate">Claude</span>
+        <span className="font-mono text-[11px] text-muted-foreground">Claude Code</span>
+      </button>
+      {list?.models.map((m) => (
         <button
           key={m.id}
           type="button"
@@ -406,21 +408,17 @@ function QwenServers({ list, value, onChange }: {
           aria-checked={value === m.id}
           disabled={!m.up}
           onClick={() => onChange(m.id)}
-          className={cn(
-            'flex items-center gap-2 w-full h-[28px] px-2.5 border-none font-inherit text-left text-[12.5px]',
-            !m.up ? 'bg-transparent text-faint cursor-default'
-              : value === m.id ? 'bg-selected text-foreground cursor-pointer' : 'bg-transparent text-dim hover:bg-hover cursor-pointer',
-          )}
+          className={row(value === m.id, m.up)}
         >
+          <AgentTag agent="qwen" />
           <span className="flex-1 truncate">{m.name}</span>
           <span className="font-mono text-[11px] text-muted-foreground">{m.up ? m.baseUrl.replace(/^https?:\/\//, '').replace(/\/v1$/, '') : 'not answering'}</span>
         </button>
       ))}
-      {none && (
-        <div className="px-2.5 py-1.5 border-t border-border text-[11.5px] text-muted-foreground">
-          None of them answers — start one (Basalt, Strata, Ollama…) and reopen this dialog.
-        </div>
-      )}
+      <div className="px-2.5 py-1.5 border-t border-border text-[11.5px] text-muted-foreground">
+        {!list ? 'Looking for your models…'
+          : 'More models: add them to modelProviders in ~/.qwen/settings.json (any OpenAI-compatible API, OpenRouter too).'}
+      </div>
     </div>
   );
 }

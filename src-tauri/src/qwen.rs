@@ -19,6 +19,25 @@ pub struct QwenModel {
     pub base_url: String,
     /// Whether the server answered just now. Filled in by [`check`].
     pub up: bool,
+    /// The variable holding its API key (`envKey`) — the name, never the
+    /// value, and never sent to the frontend.
+    #[serde(skip)]
+    pub env_key: Option<String>,
+}
+
+/// The user's `~/.qwen/settings.json`, or `Null` when there is none.
+pub fn read_settings() -> Value {
+    dirs::home_dir()
+        .and_then(|h| std::fs::read_to_string(h.join(".qwen").join("settings.json")).ok())
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or(Value::Null)
+}
+
+/// A model's API key: its `envKey` variable from the environment, else from
+/// the settings file's own `env` block (where Qwen Code reads it too).
+pub fn api_key(settings: &Value, env_key: Option<&str>) -> Option<String> {
+    let key = env_key?;
+    std::env::var(key).ok().or_else(|| settings.pointer(&format!("/env/{key}"))?.as_str().map(str::to_string))
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq, Default)]
@@ -56,7 +75,8 @@ pub fn parse(settings: &Value) -> QwenModels {
             let id = entry.get("id")?.as_str()?.to_string();
             let base_url = entry.get("baseUrl")?.as_str()?.trim_end_matches('/').to_string();
             let name = entry.get("name").and_then(Value::as_str).unwrap_or(&id).to_string();
-            Some(QwenModel { id, name, base_url, up: false })
+            let env_key = entry.get("envKey").and_then(Value::as_str).map(str::to_string);
+            Some(QwenModel { id, name, base_url, up: false, env_key })
         })
         .collect();
     let default_id = settings.pointer("/model/name").and_then(Value::as_str).map(str::to_string);
@@ -133,6 +153,16 @@ mod tests {
         assert_eq!(list.models[1].name, "qwen4:35b-a3b");
         assert_eq!(list.models[1].base_url, "http://127.0.0.1:11434/v1");
         assert!(list.models.iter().all(|m| !m.up));
+    }
+
+    #[test]
+    fn a_key_comes_from_the_environment_or_the_settings_env_block() {
+        let settings = json!({ "env": { "TMT_TEST_RECAP_KEY": "from-file" } });
+        assert_eq!(api_key(&settings, Some("TMT_TEST_RECAP_KEY")).as_deref(), Some("from-file"));
+        assert_eq!(api_key(&settings, None), None);
+        assert_eq!(api_key(&settings, Some("TMT_TEST_NO_SUCH_KEY")), None);
+        let list = parse(&json!({ "modelProviders": { "openai": [{ "id": "m", "baseUrl": "http://x", "envKey": "K" }] } }));
+        assert_eq!(list.models[0].env_key.as_deref(), Some("K"));
     }
 
     #[test]

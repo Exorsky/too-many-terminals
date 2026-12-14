@@ -50,6 +50,9 @@ vi.mock('@/lib/ipc', () => {
     onCliStart: ok(noop),
     cliReply: ok(undefined),
     hasTranscript: ok(true),
+    qwenModels: ok({ models: [], defaultId: null }),
+    sessionRecap: ok({ recap: null, away: null, turns: 0 }),
+    refreshRecap: vi.fn(() => new Promise(() => {})), // never asked: no turns
     onTabWrite: ok(noop),
     getSessionActivity: ok(null),
     onPtyExit: ok(noop),
@@ -852,7 +855,7 @@ describe('starting a session', () => {
     await ready();
 
     await userEvent.click(screen.getByRole('button', { name: /New session/ }));
-    await userEvent.click(await screen.findByRole('radio', { name: /Claude \+ Shell/ }));
+    await userEvent.click(await screen.findByRole('radio', { name: /Agent \+ Shell/ }));
     await userEvent.click(screen.getByRole('button', { name: 'Start session' }));
 
     await waitFor(() => expect(document.querySelectorAll('[data-pane-tab]')).toHaveLength(2));
@@ -1045,5 +1048,43 @@ describe('tmt start', () => {
     });
     await waitFor(() => expect(ipc.cliReply).toHaveBeenCalledWith('r2', { error: expect.stringContaining('Inbox') }));
     expect(ipc.spawnPty).not.toHaveBeenCalled();
+  });
+});
+
+describe('fork a recap topic', () => {
+  it('a copy of the whole session forks the parent, sits under it, and is no worker', async () => {
+    vi.mocked(ipc.sessionRecap).mockResolvedValue({
+      turns: 4, away: null,
+      recap: {
+        now: 'On the new thread', done: [], how: '', yours: '', turns: 4, model: 'Haiku', at: '',
+        topics: [
+          { title: 'Old thread', status: 'open', fromTurn: 1, toTurn: 2 },
+          { title: 'New thread', status: 'open', fromTurn: 3, toTurn: 4 },
+        ],
+      },
+    });
+    render(<App />);
+    await ready();
+    fireEvent.click(sessionRow('Alpha'));
+    await userEvent.click(await screen.findByRole('button', { name: /^Recap/ }));
+    await openMenu(await screen.findByRole('button', { name: 'Fork Old thread' }));
+    await userEvent.click(await screen.findByText('With the whole session'));
+
+    await waitFor(() => expect(lastCall(vi.mocked(ipc.spawnPty).mock.calls)[0].forkSession).toBe(true));
+    const spawn = lastCall(vi.mocked(ipc.spawnPty).mock.calls)[0];
+    expect(spawn.resumeSessionId).toBe('sess-a');
+    expect(spawn.worker).toBe(false);
+    expect(spawn.tabId).not.toBe('tab-alpha');
+    await waitFor(() => expect(currentSessionTab()).toBe('Old thread'));
+    // Saved as a fork of sess-a naming its topic, so a restart before its own
+    // id arrives forks again instead of resuming the parent, and the recap can
+    // link the topic to this session instead of offering Fork again.
+    await waitFor(() => {
+      const saved = lastCall(vi.mocked(ipc.saveWorkspace).mock.calls)[0] as { tabs: { name: string; fork?: unknown; parentId?: string }[] };
+      expect(saved.tabs.find((t) => t.name === 'Old thread')).toMatchObject({
+        fork: { from: 'sess-a', copy: true, topic: { title: 'Old thread', fromTurn: 1 } },
+        parentId: 'tab-alpha',
+      });
+    });
   });
 });

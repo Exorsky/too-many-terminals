@@ -48,6 +48,25 @@ pub struct AppSettings {
     pub jira_prompt_templates: BTreeMap<String, String>,
     /// Project directories pinned to the project rail, in the user's order.
     pub pinned_projects: Vec<String>,
+    /// Show the recap section in the tab strip, left of Split. Off: no
+    /// section, no model calls. Defaults to true.
+    pub recap_enabled: bool,
+    /// Use the summary Claude Code writes into the transcript when you come
+    /// back. Free: nothing is called. Defaults to true.
+    pub recap_use_away_summary: bool,
+    /// When we write our own recap at the end of a turn: "missing" (only
+    /// where Claude Code's is missing or old), "onOpen" (only when the session
+    /// or its recap is opened — the cheapest), "always" or "never".
+    pub recap_own: String,
+    /// Model that writes our recap: "haiku", or the id of one of the user's
+    /// own Qwen models.
+    pub recap_model: String,
+    /// The language recaps are written in ("Russian"); empty for the one
+    /// the user writes in.
+    pub recap_language: String,
+    /// Split a session into the separate questions asked in it, each open or
+    /// done, with Reanalyze. Defaults to true.
+    pub recap_topics: bool,
 }
 
 impl Default for AppSettings {
@@ -68,6 +87,12 @@ impl Default for AppSettings {
             jira_token_var: String::new(),
             jira_prompt_templates: BTreeMap::new(),
             pinned_projects: Vec::new(),
+            recap_enabled: true,
+            recap_use_away_summary: true,
+            recap_own: "missing".to_string(),
+            recap_model: "haiku".to_string(),
+            recap_language: String::new(),
+            recap_topics: true,
         }
     }
 }
@@ -154,6 +179,13 @@ mod tests {
         assert!(settings.notifications_enabled);
         assert_eq!(settings.auto_sleep_minutes, 15);
         assert_eq!(settings.usage_refresh_seconds, 300);
+        // An old file predates the recap keys — they load with their defaults.
+        assert!(settings.recap_enabled);
+        assert!(settings.recap_use_away_summary);
+        assert_eq!(settings.recap_own, "missing");
+        assert_eq!(settings.recap_model, "haiku");
+        assert!(settings.recap_topics);
+        assert_eq!(settings.recap_language, "");
     }
 
     #[test]

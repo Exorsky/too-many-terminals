@@ -3,7 +3,7 @@ import { ChevronRight, Lock, MoreHorizontal, Pencil, Pin, Plus } from 'lucide-re
 import { TAB_MIME } from '@/lib/dnd';
 import { useSettings } from '@/lib/settings-store';
 import {
-  agentOf, bySessionOrder, nestChildren, rowDetail, compactAge, recencyOf, sessionGroup, sessionState, STATE_DOT, STATE_LABEL,
+  agentOf, bySessionOrder, familyGroups, nestChildren, rowDetail, compactAge, recencyOf, sessionGroup, sessionState, STATE_DOT, STATE_LABEL,
   type SessionGroup,
 } from '@/lib/sessions';
 import { cn, folderName } from '@/lib/utils';
@@ -287,7 +287,8 @@ export default function SessionsSidebar({
   const sessions = all.filter((t) => inScope(t, scope)).sort(order);
   const live = sessions.filter((t) => !t.archived);
   const archived = sessions.filter((t) => t.archived);
-  const groupOf = (t: Tab) => sessionGroup(t, ageOf(t), now);
+  const families = familyGroups(live, (t) => sessionGroup(t, ageOf(t), now));
+  const groupOf = (t: Tab) => families.get(t.id) ?? sessionGroup(t, ageOf(t), now);
   const inGroup = (key: SessionGroup) => live.filter((t) => groupOf(t) === key);
   const small = scope !== ALL && live.length <= SMALL_SCOPE;
 
