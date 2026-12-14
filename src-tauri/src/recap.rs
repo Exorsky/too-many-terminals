@@ -231,7 +231,7 @@ pub fn build_prompt(previous: Option<&Recap>, turns: &[Turn], full: bool, langua
     };
     let mut out = format!(
         "You keep a short recap of a coding session so it can be picked back up \
-         later. Write every value in {lang}. Reply with ONLY \
+         later. Write every value (now, each done item, how, yours and every topic title) in {lang}. Reply with ONLY \
          a JSON object — no markdown fences, no text around it — with exactly these \
          keys:\n\
          \"now\": one line, at most 80 chars, what the session is doing right now.\n\
@@ -485,7 +485,7 @@ mod tests {
         let turns = vec![Turn { prompt: "привет".into(), answer: "hi".into(), tools: vec![] }];
         assert!(build_prompt(None, &turns, false, "").contains("language of the USER lines"));
         let fixed = build_prompt(None, &turns, false, "English");
-        assert!(fixed.contains("Write every value in English.") && !fixed.contains("USER lines below ("));
+        assert!(fixed.contains("every topic title) in English.") && !fixed.contains("USER lines below ("));
     }
 
     #[test]
