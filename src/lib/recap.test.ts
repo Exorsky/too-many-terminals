@@ -76,6 +76,8 @@ describe('forkable', () => {
     expect([...forkable([topic('done', 1, 3), topic('open', 4, 6), topic('open', 7, 9)])]).toEqual([1]);
     expect([...forkable([topic('open', 1, 9)])]).toEqual([]);
     expect([...forkable([topic('done', 1, 3), topic('done', 4, 9)])]).toEqual([]);
+    // Ranges a recap draws to the last turn: only the narrowest is current.
+    expect([...forkable([topic('open', 1, 23), topic('done', 3, 6), topic('open', 12, 23), topic('open', 21, 23)])]).toEqual([0, 2]);
     expect([...forkable([])]).toEqual([]);
   });
 

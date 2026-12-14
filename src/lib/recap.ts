@@ -41,13 +41,18 @@ export function nowLine(view: SessionRecap | null, prefs: RecapPrefs): string | 
  *  --fork-session`), or a fresh session started from a short brief of it. */
 export type ForkMode = 'context' | 'brief';
 
-/** The topics worth forking: open ones the session has moved on from. The
- *  open topic of its latest turns is where it is now — forking that is just
- *  the session itself. */
+/** The topics worth forking: every open one but the one the session is on
+ *  now — forking that is just the session itself. That one is the open topic
+ *  reaching furthest, and of those the one that began last: a recap draws
+ *  long threads as ranges that run to the latest turn (1–23, 12–23, 21–23),
+ *  and only the narrowest of them is what the last turns are about. */
 export function forkable(topics: RecapTopic[]): Set<number> {
   const open = topics.map((t, i) => ({ t, i })).filter(({ t }) => t.status === 'open');
-  const latest = Math.max(...topics.map((t) => t.toTurn));
-  return new Set(open.filter(({ t }) => t.toTurn < latest).map(({ i }) => i));
+  const current = open.reduce<{ t: RecapTopic; i: number } | null>(
+    (best, x) => (!best || x.t.toTurn > best.t.toTurn || (x.t.toTurn === best.t.toTurn && x.t.fromTurn > best.t.fromTurn) ? x : best),
+    null,
+  );
+  return new Set(open.filter((x) => x !== current).map(({ i }) => i));
 }
 
 /** The first message of a fork that carries the whole session: which topic
