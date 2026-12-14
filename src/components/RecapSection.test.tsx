@@ -57,6 +57,22 @@ describe('RecapSection', () => {
     await waitFor(() => expect(ipc.refreshRecap).toHaveBeenLastCalledWith('t1', 'claude', 'D:/p', 's1', 'haiku', true, ''));
   });
 
+  it('waits out a permission prompt: the turn is not over', async () => {
+    vi.mocked(ipc.sessionRecap).mockResolvedValue({ recap: { ...recap, turns: 4 }, away: null, turns: 6 });
+    render(<RecapSection tab={{ ...tab, status: 'requires_response' }} prefs={prefs} />);
+    expect(await screen.findByText('Model picker works; tests pass')).toBeTruthy();
+    expect(ipc.refreshRecap).not.toHaveBeenCalled();
+  });
+
+  it('a failed first recap shows, rather than leaving no section', async () => {
+    vi.mocked(ipc.sessionRecap).mockResolvedValue({ recap: null, away: null, turns: 2 });
+    vi.mocked(ipc.refreshRecap).mockRejectedValue('no model nope in ~/.qwen/settings.json');
+    render(<RecapSection tab={tab} prefs={prefs} />);
+    expect(await screen.findByText('couldn’t write one')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /Recap/ }));
+    expect((await screen.findByRole('alert')).textContent).toContain('no model nope');
+  });
+
   it('is absent with nothing to say, and when switched off', async () => {
     vi.mocked(ipc.sessionRecap).mockResolvedValue({ recap: null, away: null, turns: 0 });
     const { container, rerender } = render(<RecapSection tab={tab} prefs={prefs} />);

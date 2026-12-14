@@ -634,11 +634,8 @@ pub fn session_recap(
     let recap = recap_dir()
         .filter(|_| crate::recap::valid_session_id(&session_id))
         .and_then(|d| crate::recap::load(&d, &session_id));
-    serde_json::json!({
-        "recap": recap,
-        "away": crate::recap::away_summary(&text),
-        "turns": crate::recap::turns(&text).len(),
-    })
+    let (turns, away) = crate::recap::scan(&text);
+    serde_json::json!({ "recap": recap, "away": away, "turns": turns })
 }
 
 /// A fresh recap from `model` — the stored one plus the turns after it, or

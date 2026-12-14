@@ -48,7 +48,8 @@ export function useRecap(tab: Tab | undefined, prefs: RecapPrefs) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const key = tab ? recapKey(tab) : null;
-  const working = tab?.status === 'working';
+  // A permission prompt is mid-turn too: the turn ends at idle.
+  const working = tab?.status === 'working' || tab?.status === 'requires_response';
 
   const refresh = async (full: boolean, base: SessionRecap | null) => {
     if (!tab || !key || inflight.has(key.sessionId)) return;

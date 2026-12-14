@@ -45,10 +45,15 @@ hosted API such as OpenRouter.
 ### When the model is called
 
 Only for the session you're looking at: when you open it, and when its turn
-ends. Never mid-turn, never when no turn has happened since the last recap,
+ends. Never mid-turn (a permission prompt counts as mid-turn), never when no
+turn has happened since the last recap,
 and one call at a time per session. In the default mode ("when Claude's is
 missing or old") no call is made while Claude Code's own recap already covers
 the latest turn. The strip shows whichever of the two recaps is newer.
+
+A turn is a prompt you typed. Claude Code also records as user messages
+things nobody typed: compaction summaries, background tasks' notices,
+interrupt markers, slash commands and their output. Those don't count.
 
 ## Settings
 

@@ -1296,7 +1296,7 @@ export default function App() {
               actions={sessionActions}
               trailing={focusMode || !activeTab ? undefined : (
                 <>
-                  <RecapSection tab={activeTab} prefs={settings} />
+                  <RecapSection key={activeTab.id} tab={activeTab} prefs={settings} />
                   <SessionControls
                     canRead={!!activeCanRead}
                     mode={sessionModeOf(activeTab, mdTabs, settings.showMarkdownToggle)}

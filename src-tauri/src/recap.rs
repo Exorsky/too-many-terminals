@@ -87,7 +87,7 @@ pub fn turns(transcript: &str) -> Vec<Turn> {
         let Ok(record) = serde_json::from_str::<Value>(line) else {
             continue;
         };
-        if is_prompt(&record) {
+        if is_turn(&record) {
             out.push(Turn {
                 prompt: prompt_text(&record),
                 answer: String::new(),
@@ -128,6 +128,19 @@ pub fn turns(transcript: &str) -> Vec<Turn> {
         }
     }
     out
+}
+
+/// A prompt the person typed. `is_prompt` also lets through what Claude Code
+/// records as a user message without anyone typing it: a compaction summary,
+/// a background task's notice, an interrupt marker, a slash command and its
+/// output. Counted as turns they'd make a recap look stale for nothing, and a
+/// compaction summary would eat the prompt's budget.
+fn is_turn(record: &Value) -> bool {
+    if !is_prompt(record) || record.get("isCompactSummary").and_then(Value::as_bool) == Some(true) {
+        return false;
+    }
+    let text = prompt_text(record);
+    !crate::session_history::looks_synthetic(&text) && !text.starts_with("[Request interrupted")
 }
 
 /// The text of a prompt record — Claude's `message.content` (a string or text
@@ -172,11 +185,17 @@ fn push_tool(tools: &mut Vec<String>, name: &str) {
 /// The LAST `away_summary` record Claude Code wrote into the transcript,
 /// without its "turn off recaps" suffix, and how many prompts preceded it.
 pub fn away_summary(transcript: &str) -> Option<AwaySummary> {
+    scan(transcript).1
+}
+
+/// How many turns the transcript has, and its last away summary — one pass,
+/// for the cheap read the tab strip makes on every turn end.
+pub fn scan(transcript: &str) -> (usize, Option<AwaySummary>) {
     let mut found: Option<AwaySummary> = None;
     let mut prompts = 0usize;
     for line in transcript.lines() {
         let Ok(record) = serde_json::from_str::<Value>(line) else { continue };
-        if is_prompt(&record) {
+        if is_turn(&record) {
             prompts += 1;
         } else if record.get("type").and_then(Value::as_str) == Some("system")
             && record.get("subtype").and_then(Value::as_str) == Some("away_summary")
@@ -189,7 +208,7 @@ pub fn away_summary(transcript: &str) -> Option<AwaySummary> {
             });
         }
     }
-    found
+    (prompts, found)
 }
 
 /// The instruction for a small model to (re)write the recap. With no
@@ -310,6 +329,7 @@ pub fn parse_recap(raw: &str, turns: usize, model: &str, at: &str) -> Option<Rec
                         to_turn: t.get("toTurn").and_then(Value::as_u64).unwrap_or(0) as usize,
                     })
                 })
+                .take(12)
                 .collect()
         })
         .unwrap_or_default();
@@ -465,6 +485,24 @@ mod tests {
         assert!(build_prompt(None, &turns, false, "").contains("language of the USER lines"));
         let fixed = build_prompt(None, &turns, false, "English");
         assert!(fixed.contains("Write every value in English.") && !fixed.contains("USER lines below ("));
+    }
+
+    #[test]
+    fn only_typed_prompts_are_turns() {
+        let t = [
+            r#"{"type":"user","message":{"content":"fix the hook"}}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"done"}]}}"#,
+            r#"{"type":"user","message":{"content":"<task-notification>\n<task-id>x</task-id>"}}"#,
+            r#"{"type":"user","isCompactSummary":true,"message":{"content":"This session is being continued..."}}"#,
+            r#"{"type":"user","message":{"content":[{"type":"text","text":"[Request interrupted by user]"}]}}"#,
+            r#"{"type":"user","message":{"content":"<command-name>/clear</command-name>"}}"#,
+            r#"{"type":"user","message":{"content":"<local-command-stdout></local-command-stdout>"}}"#,
+            r#"{"type":"user","message":{"content":"now the docs"}}"#,
+        ]
+        .join("\n");
+        let got: Vec<String> = turns(&t).into_iter().map(|t| t.prompt).collect();
+        assert_eq!(got, ["fix the hook", "now the docs"]);
+        assert_eq!(scan(&t).0, 2, "the strip's count agrees");
     }
 
     #[test]

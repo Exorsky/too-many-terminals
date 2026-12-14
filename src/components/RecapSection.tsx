@@ -17,9 +17,9 @@ export default function RecapSection({ tab, prefs }: { tab: Tab | undefined; pre
   const { view, busy, error, reanalyze } = useRecap(tab, prefs);
   const [open, setOpen] = useState(false);
   const line = nowLine(view, prefs);
-  if (!prefs.recapEnabled || !tab || (!line && !busy)) return null;
+  if (!prefs.recapEnabled || !tab || (!line && !busy && !error)) return null;
 
-  const covered = view?.recap?.turns ?? view?.away?.turn ?? 0;
+  const covered = Math.max(view?.recap?.turns ?? 0, view?.away?.turn ?? 0);
   const unread = covered > (seenAt.get(tab.id) ?? 0);
   const openTopics = prefs.recapTopics ? (view?.recap?.topics ?? []).filter((t) => t.status === 'open').length : 0;
 
@@ -38,11 +38,13 @@ export default function RecapSection({ tab, prefs }: { tab: Tab | undefined; pre
           >
             <ScrollText size={13} className="shrink-0" />
             <span className="shrink-0 font-semibold">Recap</span>
-            {unread && !open && <span aria-label="new" className="w-1.5 h-1.5 shrink-0 rounded-full bg-primary" />}
+            {unread && !open && <span role="img" aria-label="new" className="w-1.5 h-1.5 shrink-0 rounded-full bg-primary" />}
             {busy && !line ? (
               <Loader2 size={12} className="shrink-0 animate-spin" />
-            ) : (
+            ) : line ? (
               <span className="truncate text-foreground/80">{line}</span>
+            ) : (
+              <span className="truncate text-destructive">couldn’t write one</span>
             )}
             {openTopics > 1 && (
               <span className="shrink-0 font-mono text-[11px] tabular-nums">{openTopics} topics</span>
@@ -51,6 +53,7 @@ export default function RecapSection({ tab, prefs }: { tab: Tab | undefined; pre
         </Popover.Trigger>
         <Popover.Portal>
           <Popover.Content
+            aria-label="Session recap"
             align="end"
             sideOffset={6}
             className="z-50 w-[420px] max-h-[70vh] overflow-y-auto rounded-md border border-border bg-popover text-popover-foreground shadow-lg p-4 text-[12.5px]"
