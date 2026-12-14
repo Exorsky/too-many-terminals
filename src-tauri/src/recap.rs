@@ -16,6 +16,9 @@ use crate::session_history::encode_project_dir;
 const RECAP_SUFFIX: &str = " (turn off recaps in /config)";
 /// Hard cap on `build_prompt`'s output, in chars.
 const PROMPT_BUDGET: usize = 24_000;
+/// Reanalyze reads the whole session, so it gets more: ~12-15K tokens, about
+/// a cent and a half on Haiku, seconds on a local model.
+const FULL_BUDGET: usize = 48_000;
 /// One char of slack so the finished prompt is strictly under the budget.
 const MARGIN: usize = 1;
 /// Each turn's prompt and answer are cut to this before the budget is spent,
@@ -240,7 +243,8 @@ pub fn build_prompt(previous: Option<&Recap>, turns: &[Turn], full: bool, langua
          \"yours\": a question or decision the assistant last asked the user for and \
          didn't get yet; \"\" if it isn't waiting on the user. Never the assistant's \
          own next step.\n\
-         \"topics\": the separate questions or threads the user raised — an array of \
+         \"topics\": the separate questions or threads the user raised, at most 8 \
+         (fold small side questions into the thread they belong to) — an array of \
          {{\"title\": at most 40 chars, \"status\": \"open\"/\"done\", \"fromTurn\": \
          first turn it spans, \"toTurn\": last turn it spans}}.\n",
     );
@@ -256,12 +260,21 @@ pub fn build_prompt(previous: Option<&Recap>, turns: &[Turn], full: bool, langua
 
     out.push_str("\nTurns, numbered from 1:\n");
 
-    let mut budget = PROMPT_BUDGET.saturating_sub(out.chars().count() + MARGIN);
+    let whole_session = previous.is_none();
+    let mut budget = (if whole_session { FULL_BUDGET } else { PROMPT_BUDGET }).saturating_sub(out.chars().count() + MARGIN);
+    // Every turn gets an even share, so a long session shows all its turns,
+    // shorter, rather than its newest ones only: the old ones hold the topics
+    // it drifted away from. The question gets 2/5 of a share — it names the
+    // topic — the answer the rest.
+    let shown = turns.len() - start;
+    let share = if shown == 0 { 0 } else { (budget / shown).saturating_sub(40) };
+    let prompt_cap = PROMPT_CAP.min((share * 2 / 5).max(60));
+    let answer_cap = ANSWER_CAP.min(share.saturating_sub(prompt_cap));
     let mut sections: Vec<String> = Vec::new();
     for (idx, turn) in turns[start..].iter().enumerate().rev() {
         let tools = if turn.tools.is_empty() { String::new() } else { format!(" (used {})", turn.tools.join(", ")) };
         let head = format!("Turn {}{tools}\nUSER: ", start + idx + 1);
-        let (prompt, answer) = (clip(&turn.prompt, PROMPT_CAP), clip(&turn.answer, ANSWER_CAP));
+        let (prompt, answer) = (clip(&turn.prompt, prompt_cap), clip(&turn.answer, answer_cap));
         let whole = head.chars().count() + prompt.chars().count() + 13 + answer.chars().count() + 1;
         if whole <= budget {
             budget -= whole;
@@ -283,6 +296,21 @@ pub fn build_prompt(previous: Option<&Recap>, turns: &[Turn], full: bool, langua
     sections.reverse();
     out.push_str(&sections.concat());
     out
+}
+
+/// An answer cut off mid-JSON (the model hit its token limit, usually deep in
+/// `topics`): the longest prefix that ends after a complete topic or field,
+/// closed. Keeps `now`, `done`, `how` and the topics that made it whole.
+fn repair(cut: &str) -> Option<Value> {
+    for (i, _) in cut.char_indices().rev().filter(|&(_, c)| c == '}' || c == ']' || c == '"') {
+        let head = cut[..=i].trim_end_matches(',');
+        for tail in ["}", "]}", "}]}", "\"}", "\"]}", "\"}]}"] {
+            if let Ok(v @ Value::Object(_)) = serde_json::from_str::<Value>(&format!("{head}{tail}")) {
+                return Some(v);
+            }
+        }
+    }
+    None
 }
 
 /// `text` cut to `max` chars at a word, with an ellipsis when it was cut.
@@ -310,7 +338,7 @@ pub fn parse_recap(raw: &str, turns: usize, model: &str, at: &str) -> Option<Rec
     if end <= start {
         return None;
     }
-    let value: Value = serde_json::from_str(&raw[start..=end]).ok()?;
+    let value: Value = serde_json::from_str(&raw[start..=end]).ok().or_else(|| repair(&raw[start..]))?;
 
     let topics = value
         .get("topics")
@@ -319,6 +347,8 @@ pub fn parse_recap(raw: &str, turns: usize, model: &str, at: &str) -> Option<Rec
             items
                 .iter()
                 .filter_map(|t| {
+                    // A topic with no turns can't be found or forked: dropped.
+                    let from_turn = t.get("fromTurn").and_then(Value::as_u64)? as usize;
                     Some(Topic {
                         title: t.get("title").and_then(Value::as_str)?.to_string(),
                         status: if t.get("status").and_then(Value::as_str) == Some("done") {
@@ -326,8 +356,8 @@ pub fn parse_recap(raw: &str, turns: usize, model: &str, at: &str) -> Option<Rec
                         } else {
                             TopicStatus::Open
                         },
-                        from_turn: t.get("fromTurn").and_then(Value::as_u64).unwrap_or(0) as usize,
-                        to_turn: t.get("toTurn").and_then(Value::as_u64).unwrap_or(0) as usize,
+                        from_turn,
+                        to_turn: t.get("toTurn").and_then(Value::as_u64).map_or(from_turn, |n| n as usize),
                     })
                 })
                 .take(12)
@@ -468,9 +498,32 @@ mod tests {
             .map(|i| Turn { prompt: format!("question {i} {}", "q".repeat(3_000)), answer: "a".repeat(3_000), tools: vec!["Edit".into(), "Bash".into()] })
             .collect();
         let prompt = build_prompt(None, &turns, true, "");
-        assert!(prompt.chars().count() < 24_000, "{} chars", prompt.chars().count());
+        assert!(prompt.chars().count() < 48_000, "{} chars", prompt.chars().count());
         assert!(prompt.contains("Turn 1 (used Edit, Bash)\nUSER: question 1 "), "the oldest turn is still there");
         assert!(prompt.contains("Turn 20 (used Edit, Bash)"));
+    }
+
+    #[test]
+    fn a_very_long_session_still_shows_its_first_turn() {
+        let turns: Vec<Turn> = (1..=300)
+            .map(|i| Turn { prompt: format!("question {i} {}", "q".repeat(2_000)), answer: "a".repeat(5_000), tools: vec![] })
+            .collect();
+        let prompt = build_prompt(None, &turns, true, "");
+        assert!(prompt.chars().count() < 48_000, "{} chars", prompt.chars().count());
+        assert!(prompt.contains("Turn 1\nUSER: question 1 "), "the oldest turn is still there");
+        assert!(prompt.contains("Turn 300\n"));
+    }
+
+    #[test]
+    fn an_answer_cut_off_in_its_topics_keeps_what_came_whole() {
+        let raw = r#"{"now": "Бот обновлён", "done": ["a"], "how": "h", "yours": "",
+          "topics": [{"title": "Переходы", "status": "open", "fromTurn": 1, "toTurn": 53},
+                     {"title": "Формы", "status": "done", "fromTurn": 2, "to"#;
+        let recap = parse_recap(raw, 53, "Basalt", "").expect("the whole fields survive");
+        assert_eq!(recap.now, "Бот обновлён");
+        assert_eq!(recap.topics.len(), 1);
+        assert_eq!(recap.topics[0].title, "Переходы");
+        assert!(parse_recap("no json here", 1, "m", "").is_none());
     }
 
     #[test]

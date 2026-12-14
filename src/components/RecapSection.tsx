@@ -88,7 +88,7 @@ export function RecapBody({ view, prefs, busy, error, onReanalyze }: {
           <Section label="Now"><p className="m-0 text-foreground">{recap.now}</p></Section>
           {recap.done.length > 0 && (
             <Section label="Done">
-              <ul className="m-0 pl-4 flex flex-col gap-0.5">{recap.done.map((d, i) => <li key={i}>{d}</li>)}</ul>
+              <ul className="m-0 pl-4 list-disc space-y-0.5 marker:text-muted-foreground">{recap.done.map((d, i) => <li key={i}>{d}</li>)}</ul>
             </Section>
           )}
           {recap.how && <Section label="How it works"><p className="m-0">{recap.how}</p></Section>}

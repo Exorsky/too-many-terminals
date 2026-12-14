@@ -38,7 +38,7 @@ pub fn chat_body(model: &str, prompt: &str) -> Value {
         "model": model,
         "messages": [{ "role": "user", "content": prompt }],
         "temperature": 0.2,
-        "max_tokens": 1200,
+        "max_tokens": 3000,
         "stream": false,
     })
 }
@@ -97,3 +97,36 @@ mod tests {
     }
 }
 
+
+/// A dev tool, not a test: runs the recap on any transcript and prints what
+/// it costs. `RECAP_TRANSCRIPT=<path.jsonl> [RECAP_MODEL=haiku|<id>] [RECAP_DRY=1]
+/// cargo test --lib try_recap -- --ignored --nocapture`. See docs/features/recap.md.
+#[cfg(test)]
+mod try_it {
+    #[tokio::test]
+    #[ignore]
+    async fn try_recap() {
+        let path = std::env::var("RECAP_TRANSCRIPT").expect("RECAP_TRANSCRIPT=<path to a .jsonl>");
+        let t = std::time::Instant::now();
+        let text = std::fs::read_to_string(&path).unwrap();
+        let (count, _) = crate::recap::scan(&text);
+        let scan_ms = t.elapsed().as_millis();
+        let turns = crate::recap::turns(&text);
+        let prompt = crate::recap::build_prompt(None, &turns, true, "");
+        let shown = prompt.matches("\nTurn ").count();
+        let first = prompt.split("\nTurn ").nth(1).and_then(|s| s.split(|c: char| !c.is_ascii_digit()).next()).unwrap_or("-").to_string();
+        println!("{} MB, scan {scan_ms} ms, {count} turns; Reanalyze prompt {} chars, {shown} turns shown, from turn {first}",
+            text.len() / 1_000_000, prompt.chars().count());
+        if std::env::var("RECAP_DRY").is_ok() {
+            return;
+        }
+        let model = std::env::var("RECAP_MODEL").unwrap_or_else(|_| super::HAIKU.to_string());
+        let t = std::time::Instant::now();
+        let (raw, label) = super::complete(&model, prompt).await.unwrap();
+        let recap = crate::recap::parse_recap(&raw, turns.len(), &label, "");
+        if recap.is_none() {
+            println!("--- raw answer, {} chars ---\n{raw}", raw.chars().count());
+        }
+        println!("{label} in {:?}\n{}", t.elapsed(), serde_json::to_string_pretty(&recap).unwrap());
+    }
+}

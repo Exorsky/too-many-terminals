@@ -29,7 +29,7 @@ you click it.
    writes none.
 2. **Our own recap.** When a turn ends, TMT asks the model picked in Settings
    for an updated recap: the last recap (as JSON) plus the turns after it,
-   capped at ~24K characters with the newest turns kept whole. The answer is
+   capped at ~24K characters. The answer is
    a JSON object (`now`, `done`, `how`, `yours`, `topics`), parsed leniently
    and stored in the app's data folder as `recaps/<session id>.json`.
    **Reanalyze** reads the whole session again instead of the last recap plus
@@ -59,6 +59,29 @@ watching waits for that.
 A turn is a prompt you typed. Claude Code also records as user messages
 things nobody typed: compaction summaries, background tasks' notices,
 interrupt markers, slash commands and their output. Those don't count.
+
+### Long sessions
+
+Each turn is cut to 400 characters of the question and 600 of the answer;
+when the session is too long even for that, every turn gets an even share of
+the budget (the question 2/5 of it), so **all** turns are shown, shorter:
+the old ones hold the topics a session drifted away from. Reanalyze has a
+48K-character budget (~12-15K tokens). Measured on real transcripts up to
+91 MB / 53 turns: reading and counting takes under 100 ms; a Reanalyze takes
+~14 s on Haiku and ~10-18 s on a local Qwen.
+
+A model answers with at most 8 topics; an answer cut off by its token limit
+keeps its complete fields and topics instead of failing.
+
+To try it on any transcript:
+
+```sh
+cd src-tauri
+RECAP_TRANSCRIPT=<path.jsonl> RECAP_MODEL=haiku cargo test --release --lib try_recap -- --ignored --nocapture
+```
+
+(`RECAP_MODEL` takes a model id from `~/.qwen/settings.json`; `RECAP_DRY=1`
+prints only the sizes.)
 
 ## Settings
 
