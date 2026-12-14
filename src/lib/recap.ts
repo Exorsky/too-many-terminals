@@ -4,7 +4,7 @@
 // user picked in Settings › Recap. See docs/features/recap.md.
 import { useEffect, useRef, useState } from 'react';
 import * as ipc from '@/lib/ipc';
-import type { AppSettings, SessionRecap, Tab } from '@/types';
+import type { AppSettings, RecapTopic, SessionRecap, Tab } from '@/types';
 
 export type RecapPrefs = Pick<AppSettings, 'recapEnabled' | 'recapUseAwaySummary' | 'recapOwn' | 'recapModel' | 'recapLanguage' | 'recapTopics'>;
 
@@ -35,6 +35,26 @@ export function nowLine(view: SessionRecap | null, prefs: RecapPrefs): string | 
   if (own && !(away && view.away!.turn > (view.recap?.turns ?? 0))) return own;
   if (away) return away.split(/(?<=[.!?])\s/)[0];
   return own || null;
+}
+
+/** How a topic is forked: a copy of the whole session (`--resume
+ *  --fork-session`), or a fresh session started from a short brief of it. */
+export type ForkMode = 'context' | 'brief';
+
+/** The topics worth forking: open ones the session has moved on from. The
+ *  open topic of its latest turns is where it is now — forking that is just
+ *  the session itself. */
+export function forkable(topics: RecapTopic[]): Set<number> {
+  const open = topics.map((t, i) => ({ t, i })).filter(({ t }) => t.status === 'open');
+  const latest = Math.max(...topics.map((t) => t.toTurn));
+  return new Set(open.filter(({ t }) => t.toTurn < latest).map(({ i }) => i));
+}
+
+/** The first message of a fork that carries the whole session: which topic
+ *  to keep to. */
+export function forkPrompt(topic: RecapTopic): string {
+  const turns = topic.fromTurn === topic.toTurn ? `turn ${topic.fromTurn}` : `turns ${topic.fromTurn}–${topic.toTurn}`;
+  return `Continue only with the topic "${topic.title}" (${turns} of this session). Leave its other topics aside.`;
 }
 
 /** The session id and transcript a recap is keyed by, or null for a session

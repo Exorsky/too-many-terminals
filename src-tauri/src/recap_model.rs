@@ -128,5 +128,8 @@ mod try_it {
             println!("--- raw answer, {} chars ---\n{raw}", raw.chars().count());
         }
         println!("{label} in {:?}\n{}", t.elapsed(), serde_json::to_string_pretty(&recap).unwrap());
+        if let (Ok(out), Some(recap)) = (std::env::var("RECAP_OUT"), recap.as_ref()) {
+            std::fs::write(out, serde_json::to_string_pretty(recap).unwrap()).unwrap();
+        }
     }
 }

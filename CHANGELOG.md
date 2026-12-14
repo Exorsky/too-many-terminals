@@ -21,6 +21,10 @@ listed here; see `git log` for the full history.
   Haiku or one of your own models. Settings › Recap turns it off and picks
   the model, its language, and when it's called — down to only when you open
   a session or its recap.
+- **Fork a topic.** An open topic a session has moved on from gets Fork in
+  the Recap popover: a fresh session from a short brief the recap model
+  writes, or a copy of the whole session (`--fork-session`). It opens under
+  its session with its first message ready to send.
 
 ### Changed
 

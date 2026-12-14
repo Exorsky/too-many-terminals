@@ -107,10 +107,28 @@ Settings › General › **Recap**:
 - `src/lib/recap.ts` — when to call the model (`needsRefresh`), which line the
   strip shows (`nowLine`), `useRecap`.
 - `src/components/RecapSection.tsx` — the section and its popover.
+- Fork: `recap::brief_prompt` and the `topic_brief` command; `--fork-session`
+  in `claude.rs`; `forkable` and `forkPrompt` in `src/lib/recap.ts`;
+  `handleForkTopic` in `App.tsx`.
+
+## Fork a topic
+
+An open topic the session has moved on from (not the one its latest turns are
+about) gets **Fork ▾** in the popover, with two ways to take it to a session
+of its own. The new session sits under its session in the list and starts
+with its first message in the input, not sent, so you can look it over.
+
+- **From a short brief**: a fresh session. The recap model reads the topic's
+  turns (all of them, each shorter when the topic is long: 30K characters in
+  all) with the recap for context, and writes the first message: the
+  question, what was found and done, what's left, and "work only on this".
+  Cheap and focused, but it knows only what the brief says.
+- **With the whole session**: `--resume <id> --fork-session`, a copy of the
+  whole session under a new id (Claude and Qwen both take it), with a first
+  message naming the topic to keep to. It knows every detail, and every turn
+  re-reads the whole context.
 
 ## Not yet
 
-- **Fork** a topic into a session of its own (`--fork-session`, or a new
-  session started from a short brief of that topic).
 - **Pin** the recap beside the terminal as a pane.
 - Recaps of sessions you're not looking at: they catch up when you open them.

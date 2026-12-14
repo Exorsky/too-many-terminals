@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { needsRefresh, nowLine, recapKey, type RecapPrefs } from './recap';
+import { forkable, forkPrompt, needsRefresh, nowLine, recapKey, type RecapPrefs } from './recap';
 import type { Recap, SessionRecap, Tab } from '@/types';
 
 const prefs: RecapPrefs = {
@@ -67,5 +67,20 @@ describe('recapKey', () => {
     expect(recapKey({ ...tab, agent: 'qwen' })).toEqual({ sessionId: 's1', agent: 'qwen' });
     expect(recapKey({ ...tab, kind: 'shell' })).toBeNull();
     expect(recapKey({ ...tab, resumeSessionId: null })).toBeNull();
+  });
+});
+
+describe('forkable', () => {
+  const topic = (status: 'open' | 'done', fromTurn: number, toTurn: number) => ({ title: 't', status, fromTurn, toTurn });
+  it('open topics the session moved on from, not the one it is on', () => {
+    expect([...forkable([topic('done', 1, 3), topic('open', 4, 6), topic('open', 7, 9)])]).toEqual([1]);
+    expect([...forkable([topic('open', 1, 9)])]).toEqual([]);
+    expect([...forkable([topic('done', 1, 3), topic('done', 4, 9)])]).toEqual([]);
+    expect([...forkable([])]).toEqual([]);
+  });
+
+  it('the context fork says which topic to keep to', () => {
+    expect(forkPrompt(topic('open', 4, 6))).toBe('Continue only with the topic "t" (turns 4–6 of this session). Leave its other topics aside.');
+    expect(forkPrompt(topic('open', 5, 5))).toContain('(turn 5 of');
   });
 });

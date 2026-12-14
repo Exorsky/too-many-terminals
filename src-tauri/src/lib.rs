@@ -79,6 +79,7 @@ pub fn run() {
             commands::qwen_models,
             commands::session_recap,
             commands::refresh_recap,
+            commands::topic_brief,
             commands::cli_reply,
             commands::has_transcript,
             commands::create_worktree,

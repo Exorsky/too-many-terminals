@@ -39,6 +39,8 @@ export interface SpawnPtyOptions {
   envDir?: string | null;
   /** Opened by an agent (`tmt start`): Qwen runs without its memory subagents. */
   worker?: boolean;
+  /** With `resumeSessionId`: a copy under a new id (`--fork-session`). */
+  forkSession?: boolean;
 }
 
 export async function spawnPty(opts: SpawnPtyOptions): Promise<void> {
@@ -56,6 +58,7 @@ export async function spawnPty(opts: SpawnPtyOptions): Promise<void> {
     model: opts.model ?? null,
     envDir: opts.envDir ?? null,
     worker: opts.worker ?? false,
+    forkSession: opts.forkSession ?? false,
   });
 }
 
@@ -81,6 +84,14 @@ export function qwenModels(): Promise<QwenModels> {
  *  Reads only the disk. */
 export function sessionRecap(tabId: string, agent: string, cwd: string, sessionId: string): Promise<SessionRecap> {
   return invoke<SessionRecap>('session_recap', { tabId, agent, cwd, sessionId });
+}
+
+/** The first message for a new session that takes up topic `topic` of the
+ *  stored recap on its own, written by `model`. */
+export function topicBrief(
+  tabId: string, agent: string, cwd: string, sessionId: string, model: string, language: string, topic: number,
+): Promise<string> {
+  return invoke<string>('topic_brief', { tabId, agent, cwd, sessionId, model, language, topic });
 }
 
 /** Asks `model` ('haiku' or a model id from ~/.qwen/settings.json) for a fresh

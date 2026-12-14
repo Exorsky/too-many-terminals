@@ -70,6 +70,19 @@ describe('RecapSection', () => {
     await waitFor(() => expect(ipc.refreshRecap).toHaveBeenCalledTimes(1));
   });
 
+  it('offers Fork on an open topic the session moved on from, not on the current one', async () => {
+    vi.mocked(ipc.sessionRecap).mockResolvedValue({ recap, away: null, turns: 6 });
+    const onFork = vi.fn(() => Promise.resolve());
+    render(<RecapSection tab={tab} prefs={prefs} onFork={onFork} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Recap/ }));
+    expect(screen.queryByRole('button', { name: 'Fork Recap design' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Fork Model picker' })).toBeNull();
+    const trigger = await screen.findByRole('button', { name: 'Fork RAM headroom' });
+    fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false, pointerType: 'mouse' });
+    fireEvent.click(await screen.findByText('From a short brief'));
+    await waitFor(() => expect(onFork).toHaveBeenCalledWith(recap.topics[1], 1, 'brief'));
+  });
+
   it('waits out a permission prompt: the turn is not over', async () => {
     vi.mocked(ipc.sessionRecap).mockResolvedValue({ recap: { ...recap, turns: 4 }, away: null, turns: 6 });
     render(<RecapSection tab={{ ...tab, status: 'requires_response' }} prefs={prefs} />);

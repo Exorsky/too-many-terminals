@@ -38,7 +38,8 @@ import {
 import {
   agentOf, bySessionOrder, learnSessionNames, restoreTab, shellPtyId, toSavedTab, UNNAMED_QWEN, UNNAMED_SESSION,
 } from '@/lib/sessions';
-import { patchSettings, useSettings } from '@/lib/settings-store';
+import { getSettings, patchSettings, useSettings } from '@/lib/settings-store';
+import { forkPrompt, recapKey, type ForkMode } from '@/lib/recap';
 import { addTask, linkSession, loadTasks, updateTask, useTasks } from '@/lib/tasks';
 import { activeTabId, askDetail, currentLayout, initialTabsState, sessionModeOf, tabsReducer } from '@/lib/tabs';
 import { useDragValue } from '@/lib/use-drag-value';
@@ -47,7 +48,7 @@ import { projectHue } from '@/types';
 import { confirmAction } from '@/lib/confirm';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import NewSessionDialog from '@/components/NewSessionDialog';
-import type { AgentId, AppView, SessionHistoryEntry, SessionWorktree, ShellOption, Tab, TabStatus, Task } from '@/types';
+import type { AgentId, AppView, RecapTopic, SessionHistoryEntry, SessionWorktree, ShellOption, Tab, TabStatus, Task } from '@/types';
 import { AGENT_LABEL, agentLabel, lastAgent, lastQwenModel, type NewSessionAgent } from '@/lib/agents';
 
 const INITIAL_COLS = 120;
@@ -271,6 +272,9 @@ export default function App() {
   /** Text queued for a session that isn't live yet — flushed by the status
    *  listener once Claude Code's SessionStart hook says it's up. */
   const pendingPromptRef = useRef<Map<string, string>>(new Map());
+  // Sessions to spawn as a fork of their `resumeSessionId` (`--fork-session`):
+  // only their first spawn — once forked, the session has an id of its own.
+  const forkRef = useRef<Set<string>>(new Set());
   /** Sessions whose queued prompt is also submitted — ones opened by
    *  `tmt start`, where an agent handed over a task (docs/features/qwen.md). */
   const submitPromptRef = useRef<Set<string>>(new Set());
@@ -393,6 +397,7 @@ export default function App() {
       kind: tab.kind === 'claude' ? 'claude' : tab.shellId!,
       cwd: tab.cwd,
       resumeSessionId: tab.resumeSessionId,
+      forkSession: forkRef.current.delete(tab.id),
       ...spawnSize(tab.id),
       onData: (data) => writeToTerminal(tab.id, data),
       agent: tab.agent,
@@ -460,6 +465,8 @@ export default function App() {
         background?: boolean;
         /** The session whose agent opened this one. */
         parentId?: string;
+        /** Start as a copy of `resumeSessionId` under a new id. */
+        fork?: boolean;
       } = {},
     ): Tab => {
       const tab: Tab = {
@@ -478,6 +485,7 @@ export default function App() {
         ...(opts.parentId ? { parentId: opts.parentId } : {}),
       };
       if (opts.prompt) pendingPromptRef.current.set(tab.id, opts.prompt);
+      if (opts.fork && opts.resumeSessionId) forkRef.current.add(tab.id);
       if (opts.prompt && opts.submit) submitPromptRef.current.add(tab.id);
       dispatch(opts.background ? { type: 'add', tab, select: false } : { type: 'add', tab, at: newTabPositionRef.current });
       // Where the repo stood when this session began — "This session" in the
@@ -778,6 +786,25 @@ export default function App() {
     const name = sessionNames[entry.sessionId] || entry.preview.slice(0, 30) || UNNAMED_SESSION;
     handleResumeRecent({ dir, entry, name, at: 0 });
   }, [handleResumeRecent, sessionNames]);
+
+  /** Takes a recap topic to a session of its own, beside its session in the
+   *  list: a copy of the whole session, or a fresh one from a brief the recap
+   *  model writes. Its first message lands in the input, not sent: you look
+   *  it over. See docs/features/recap.md. */
+  const handleForkTopic = useCallback(async (tab: Tab, topic: RecapTopic, index: number, mode: ForkMode) => {
+    const key = recapKey(tab);
+    if (!key) return;
+    const base = { projectDir: tab.projectDir, agent: tab.agent, model: tab.model, parentId: tab.id };
+    if (mode === 'context') {
+      spawnSessionAt(tab.cwd, 'claude', null, topic.title, {
+        ...base, resumeSessionId: key.sessionId, fork: true, prompt: forkPrompt(topic),
+      });
+      return;
+    }
+    const s = getSettings();
+    const brief = await ipc.topicBrief(tab.id, key.agent, tab.cwd, key.sessionId, s.recapModel, s.recapLanguage, index);
+    spawnSessionAt(tab.cwd, 'claude', null, topic.title, { ...base, prompt: brief });
+  }, [spawnSessionAt]);
 
   const handleImportSession = useCallback(async (dir: string) => {
     const sessionId = await ipc.importSession(dir).catch((e) => { window.alert(String(e)); return null; });
@@ -1296,7 +1323,10 @@ export default function App() {
               actions={sessionActions}
               trailing={focusMode || !activeTab ? undefined : (
                 <>
-                  <RecapSection key={activeTab.id} tab={activeTab} prefs={settings} />
+                  <RecapSection
+                    key={activeTab.id} tab={activeTab} prefs={settings}
+                    onFork={(topic, i, mode) => handleForkTopic(activeTab, topic, i, mode)}
+                  />
                   <SessionControls
                     canRead={!!activeCanRead}
                     mode={sessionModeOf(activeTab, mdTabs, settings.showMarkdownToggle)}

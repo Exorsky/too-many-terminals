@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { Popover } from 'radix-ui';
-import { Check, Circle, Loader2, RotateCw, ScrollText } from 'lucide-react';
-import { nowLine, useRecap, type RecapPrefs } from '@/lib/recap';
+import { Check, ChevronDown, Circle, GitFork, Loader2, RotateCw, ScrollText } from 'lucide-react';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { forkable, nowLine, useRecap, type ForkMode, type RecapPrefs } from '@/lib/recap';
 import { cn } from '@/lib/utils';
-import type { Recap, SessionRecap, Tab } from '@/types';
+import type { Recap, RecapTopic, SessionRecap, Tab } from '@/types';
 
 // Turns of a session the user has read the recap at — an unread dot until
 // they open it again after a new one. Kept for the app's run, not saved.
@@ -13,7 +14,9 @@ const seenAt = new Map<string, number>();
  *  line, a dot when there's a recap you haven't opened, the open topics; one
  *  click opens the whole recap. Absent when there's nothing to say.
  *  See docs/features/recap.md. */
-export default function RecapSection({ tab, prefs }: { tab: Tab | undefined; prefs: RecapPrefs }) {
+export type OnFork = (topic: RecapTopic, index: number, mode: ForkMode) => Promise<void>;
+
+export default function RecapSection({ tab, prefs, onFork }: { tab: Tab | undefined; prefs: RecapPrefs; onFork?: OnFork }) {
   const { view, busy, error, reanalyze, popoverOpened } = useRecap(tab, prefs);
   const [open, setOpen] = useState(false);
   const line = nowLine(view, prefs);
@@ -58,7 +61,10 @@ export default function RecapSection({ tab, prefs }: { tab: Tab | undefined; pre
             sideOffset={6}
             className="z-50 w-[420px] max-h-[70vh] overflow-y-auto rounded-md border border-border bg-popover text-popover-foreground shadow-lg p-4 text-[12.5px]"
           >
-            <RecapBody view={view} prefs={prefs} busy={busy} error={error} onReanalyze={reanalyze} />
+            <RecapBody
+              view={view} prefs={prefs} busy={busy} error={error} onReanalyze={reanalyze}
+              onFork={onFork && (async (topic, i, mode) => { await onFork(topic, i, mode); setOpen(false); })}
+            />
           </Popover.Content>
         </Popover.Portal>
       </Popover.Root>
@@ -68,18 +74,34 @@ export default function RecapSection({ tab, prefs }: { tab: Tab | undefined; pre
 
 const LABEL = 'text-[11px] font-semibold text-muted-foreground';
 
-export function RecapBody({ view, prefs, busy, error, onReanalyze }: {
+export function RecapBody({ view, prefs, busy, error, onReanalyze, onFork }: {
   view: SessionRecap | null;
   prefs: RecapPrefs;
   busy: boolean;
   error: string | null;
   onReanalyze: () => void;
+  onFork?: OnFork;
 }) {
+  const [forking, setForking] = useState<number | null>(null);
+  const [forkError, setForkError] = useState<string | null>(null);
+  const fork = async (topic: RecapTopic, i: number, mode: ForkMode) => {
+    if (!onFork) return;
+    setForking(i);
+    setForkError(null);
+    try {
+      await onFork(topic, i, mode);
+    } catch (e) {
+      setForkError(String(e));
+    } finally {
+      setForking(null);
+    }
+  };
   const recap: Recap | null = view?.recap ?? null;
   const away = prefs.recapUseAwaySummary ? view?.away ?? null : null;
   // Claude's own summary is shown when it's newer than ours, or there's no ours.
   const showAway = away && (!recap || away.turn > recap.turns);
   const behind = recap && view ? view.turns - recap.turns : 0;
+  const canFork = onFork ? forkable(recap?.topics ?? []) : new Set<number>();
 
   return (
     <div className="flex flex-col gap-3">
@@ -126,13 +148,45 @@ export function RecapBody({ view, prefs, busy, error, onReanalyze }: {
                   <span className="ml-auto shrink-0 font-mono text-[10.5px] text-muted-foreground">
                     {t.fromTurn === t.toTurn ? `turn ${t.fromTurn}` : `turns ${t.fromTurn}–${t.toTurn}`}
                   </span>
+                  {canFork.has(i) && (
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <button
+                          type="button"
+                          aria-label={`Fork ${t.title}`}
+                          title="Take this topic to a session of its own"
+                          disabled={forking !== null}
+                          className="shrink-0 flex items-center gap-0.5 h-5 px-1.5 rounded-sm border border-border bg-transparent text-[11px] text-muted-foreground cursor-pointer hover:text-foreground hover:bg-selected disabled:opacity-50 disabled:cursor-default"
+                        >
+                          {forking === i ? <Loader2 size={10} className="animate-spin" /> : <GitFork size={10} />}
+                          Fork
+                          <ChevronDown size={9} />
+                        </button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" sideOffset={4} className="w-72">
+                        <DropdownMenuItem onClick={() => void fork(t, i, 'brief')}>
+                          <div className="flex flex-col">
+                            <span>From a short brief</span>
+                            <span className="text-[11px] text-muted-foreground">A fresh session; the recap model writes its first message. Cheap and focused.</span>
+                          </div>
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => void fork(t, i, 'context')}>
+                          <div className="flex flex-col">
+                            <span>With the whole session</span>
+                            <span className="text-[11px] text-muted-foreground">A copy of everything so far. Knows every detail; every turn re-reads all of it.</span>
+                          </div>
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  )}
                 </li>
               ))}
             </ul>
           )}
         </div>
       )}
-      {error && <p role="alert" className="m-0 text-destructive">{error}</p>}
+      {forking !== null && <span className="text-muted-foreground">Writing the brief…</span>}
+      {(error || forkError) && <p role="alert" className="m-0 text-destructive">{forkError ?? error}</p>}
       {recap && (
         <span className="font-mono text-[10.5px] text-muted-foreground">
           {recap.model} · {recap.turns} {recap.turns === 1 ? 'turn' : 'turns'}

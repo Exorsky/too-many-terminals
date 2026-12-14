@@ -43,6 +43,7 @@ pub fn pty_spawn(
     kind: String,
     cwd: String,
     resume_session_id: Option<String>,
+    fork_session: Option<bool>,
     cols: u16,
     rows: u16,
     on_data: Channel<InvokeResponseBody>,
@@ -55,12 +56,13 @@ pub fn pty_spawn(
     // `kind == "claude"` is "an agent's terminal"; `agent` says which one.
     // Absent means Claude, so every caller from before Qwen stays as it was.
     let qwen = kind == "claude" && agent.as_deref() == Some("qwen");
+    let fork = fork_session.unwrap_or(false);
     let (program, args) = if qwen {
-        cli_command(platform, "qwen", &qwen_flags(model.as_deref(), resume_session_id.as_deref()))
+        cli_command(platform, "qwen", &qwen_flags(model.as_deref(), resume_session_id.as_deref(), fork))
     } else if kind == "claude" {
         let flags = resume_session_id
             .as_deref()
-            .map(resume_flags)
+            .map(|id| resume_flags(id, fork))
             .unwrap_or_default();
         claude_command(platform, &flags)
     } else {
@@ -656,6 +658,35 @@ pub async fn refresh_recap(
     let recap = crate::recap::parse_recap(&raw, turns.len(), &label, &at).ok_or_else(|| format!("{label} didn't answer with a recap"))?;
     crate::recap::save(&dir, &session_id, &recap).map_err(|e| e.to_string())?;
     Ok(recap)
+}
+
+/// The first message of a new session continuing one topic of this session's
+/// recap — a brief for the new agent, written by `model` from the topic and
+/// its turns. See docs/features/recap.md.
+#[tauri::command]
+pub async fn topic_brief(
+    cli: State<'_, crate::cli::Cli>, tab_id: String, agent: String, cwd: String, session_id: String, model: String, language: String, topic: usize,
+) -> Result<String, String> {
+    let recap = recap_dir()
+        .filter(|_| crate::recap::valid_session_id(&session_id))
+        .and_then(|d| crate::recap::load(&d, &session_id))
+        .ok_or("no recap yet — open Recap first")?;
+    let topic = recap.topics.get(topic).ok_or_else(|| format!("the recap has no topic {topic}"))?;
+    let path = recap_transcript(&cli, &tab_id, &agent, &cwd, &session_id).ok_or("no transcript for this session")?;
+    let text = tokio::fs::read_to_string(&path).await.map_err(|e| format!("{}: {e}", path.display()))?;
+    let turns = crate::recap::turns(&text);
+    let prompt = crate::recap::brief_prompt(&recap, topic, &turns, &language);
+    let (raw, _label) = crate::recap_model::complete(&model, prompt).await?;
+    Ok(unfence(&raw).trim().to_string())
+}
+
+/// The model's answer as text to paste: a plain-text brief wrapped in ```
+/// fences is the model's habit, not content — take what's inside.
+fn unfence(text: &str) -> &str {
+    let text = text.trim();
+    let Some(rest) = text.strip_prefix("```") else { return text };
+    let (_, body) = rest.split_once('\n').unwrap_or((rest, ""));
+    body.strip_suffix("```").map(str::trim).unwrap_or(text)
 }
 
 /// Seconds since the epoch, as text: when a recap was written.

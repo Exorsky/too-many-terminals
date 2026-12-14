@@ -27,6 +27,12 @@ const MARGIN: usize = 1;
 /// the old turns too.
 const PROMPT_CAP: usize = 400;
 const ANSWER_CAP: usize = 600;
+/// Hard cap on `brief_prompt`'s output, in chars.
+const BRIEF_BUDGET: usize = 30_000;
+/// A topic's turns are shown more fully in a brief than in a recap prompt:
+/// the brief is the new session's whole starting point.
+const BRIEF_QUESTION_CAP: usize = 1500;
+const BRIEF_ANSWER_CAP: usize = 2500;
 
 /// One user prompt with everything the agent did before the next one: the
 /// answer text (not thoughts) and the tools it called, each at most once,
@@ -298,6 +304,63 @@ pub fn build_prompt(previous: Option<&Recap>, turns: &[Turn], full: bool, langua
     out
 }
 
+/// The instruction for a small model to write the FIRST MESSAGE of a new
+/// coding session that continues only `topic`: the topic's title and turn
+/// range, the whole recap as JSON for context, and the topic's turns — as
+/// [`build_prompt`] shows them, cut to [`BRIEF_QUESTION_CAP`]/
+/// [`BRIEF_ANSWER_CAP`] chars, less when the topic spans many turns: the
+/// prompt stays under [`BRIEF_BUDGET`] chars with every turn of it shown. `language` works as in
+/// `build_prompt`: the one picked in Settings, or empty for the language the
+/// user writes in.
+pub fn brief_prompt(recap: &Recap, topic: &Topic, turns: &[Turn], language: &str) -> String {
+    let lang = if language.trim().is_empty() {
+        "the language of the USER lines below (if they write Russian, answer in Russian), not the assistant's".to_string()
+    } else {
+        language.trim().to_string()
+    };
+    let mut out = format!(
+        "A coding session covered several topics; the user is starting a new one that continues only ONE of them. \
+         Write that new session's FIRST MESSAGE — the user speaking directly to the agent — in {lang}. Plain text, \
+         no JSON, no markdown, at most 1500 chars. Say what the question is, what was already found or done (files, \
+         commands, decisions), what is left to do, and tell the agent to work only on this topic and nothing else.\n\
+         \n\
+         The topic: \"{}\", spans turns {}-{}.\n",
+        topic.title, topic.from_turn, topic.to_turn,
+    );
+    out.push_str("\nThe whole recap, for context (JSON): ");
+    out.push_str(&serde_json::to_string(recap).unwrap_or_default());
+    out.push('\n');
+    out.push_str("\nThe turns it covers, numbered from 1:\n");
+
+    // 1-based, clamped to the turns that exist.
+    let total = turns.len();
+    let start = topic.from_turn.saturating_sub(1).min(total);
+    let end = topic.to_turn.min(total);
+    let mut budget = BRIEF_BUDGET.saturating_sub(out.chars().count() + MARGIN);
+    // A topic can span dozens of turns (threads interleave): each gets an even
+    // share, as in `build_prompt`, so its start isn't lost.
+    let share = if end > start { (budget / (end - start)).saturating_sub(40) } else { 0 };
+    let question_cap = BRIEF_QUESTION_CAP.min((share * 2 / 5).max(80));
+    let answer_cap = BRIEF_ANSWER_CAP.min(share.saturating_sub(question_cap));
+    let mut sections: Vec<String> = Vec::new();
+    for idx in (start..end).rev() {
+        let turn = &turns[idx];
+        let tools = if turn.tools.is_empty() { String::new() } else { format!(" (used {})", turn.tools.join(", ")) };
+        let head = format!("Turn {}{tools}\nUSER: ", idx + 1);
+        let prompt = clip(&turn.prompt, question_cap);
+        let answer = clip(&turn.answer, answer_cap);
+        let whole = head.chars().count() + prompt.chars().count() + 13 + answer.chars().count() + 1;
+        if whole > budget {
+            break; // the oldest of these turns are dropped first
+        }
+        budget -= whole;
+        sections.push(format!("{head}{prompt}\nASSISTANT: {answer}\n"));
+    }
+    sections.reverse();
+    out.push_str(&sections.concat());
+    out
+}
+
 /// An answer cut off mid-JSON (the model hit its token limit, usually deep in
 /// `topics`): the longest prefix that ends after a complete topic or field,
 /// closed. Keeps `now`, `done`, `how` and the topics that made it whole.
@@ -512,6 +575,59 @@ mod tests {
         assert!(prompt.chars().count() < 48_000, "{} chars", prompt.chars().count());
         assert!(prompt.contains("Turn 1\nUSER: question 1 "), "the oldest turn is still there");
         assert!(prompt.contains("Turn 300\n"));
+    }
+
+    fn brief_topic() -> Topic {
+        Topic { title: "auth bug".into(), status: TopicStatus::Open, from_turn: 2, to_turn: 3 }
+    }
+
+    #[test]
+    fn a_wide_topic_keeps_its_first_turn() {
+        let topic = Topic { title: "t".into(), status: TopicStatus::Open, from_turn: 1, to_turn: 50 };
+        let recap = Recap { topics: vec![topic.clone()], ..Default::default() };
+        let turns: Vec<Turn> = (1..=50).map(|i| Turn { prompt: format!("q{i} {}", "x".repeat(3000)), answer: "a".repeat(5000), tools: vec![] }).collect();
+        let prompt = brief_prompt(&recap, &topic, &turns, "");
+        assert!(prompt.chars().count() < 30_000);
+        assert!(prompt.contains("Turn 1\nUSER: q1 ") && prompt.contains("Turn 50\n"));
+    }
+
+    #[test]
+    fn brief_prompt_shows_only_the_topics_turns() {
+        let recap = Recap { topics: vec![brief_topic()], ..Default::default() };
+        let turns = vec![
+            Turn { prompt: "before the topic".into(), answer: "x".into(), tools: vec![] },
+            Turn { prompt: "the auth bug itself".into(), answer: "y".into(), tools: vec![] },
+            Turn { prompt: "a follow-up on auth".into(), answer: "z".into(), tools: vec![] },
+            Turn { prompt: "after the topic".into(), answer: "w".into(), tools: vec![] },
+        ];
+        let prompt = brief_prompt(&recap, &recap.topics[0], &turns, "");
+        assert!(prompt.contains("auth bug") && prompt.contains("turns 2-3"));
+        assert!(prompt.contains("Turn 2\nUSER: the auth bug itself"));
+        assert!(prompt.contains("Turn 3\nUSER: a follow-up on auth"));
+        assert!(!prompt.contains("before the topic") && !prompt.contains("after the topic"));
+        assert!(prompt.contains("\"topics\""), "the recap goes in as JSON");
+    }
+
+    #[test]
+    fn brief_prompt_follows_the_language_rule() {
+        let recap = Recap::default();
+        let topic = Topic { title: "t".into(), status: TopicStatus::Open, from_turn: 1, to_turn: 1 };
+        let turns = vec![Turn { prompt: "q".into(), answer: "a".into(), tools: vec![] }];
+        assert!(brief_prompt(&recap, &topic, &turns, "").contains("language of the USER lines"));
+        assert!(brief_prompt(&recap, &topic, &turns, "English").contains("in English."));
+    }
+
+    #[test]
+    fn brief_prompt_clamps_a_range_past_the_end() {
+        let turns = vec![
+            Turn { prompt: "one".into(), answer: "uno".into(), tools: vec![] },
+            Turn { prompt: "two".into(), answer: "dos".into(), tools: vec![] },
+        ];
+        let recap = Recap { turns: 2, ..Default::default() };
+        let topic = Topic { title: "t".into(), status: TopicStatus::Open, from_turn: 2, to_turn: 99 };
+        let prompt = brief_prompt(&recap, &topic, &turns, "");
+        assert!(prompt.contains("Turn 2\nUSER: two"));
+        assert!(!prompt.contains("Turn 1\n"));
     }
 
     #[test]
