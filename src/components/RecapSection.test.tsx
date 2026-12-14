@@ -57,6 +57,19 @@ describe('RecapSection', () => {
     await waitFor(() => expect(ipc.refreshRecap).toHaveBeenLastCalledWith('t1', 'claude', 'D:/p', 's1', 'haiku', true, ''));
   });
 
+  it('in the cheapest mode, opening the popover catches the recap up', async () => {
+    vi.mocked(ipc.sessionRecap).mockResolvedValue({ recap: { ...recap, turns: 4 }, away: null, turns: 6 });
+    vi.mocked(ipc.refreshRecap).mockResolvedValue({ ...recap, now: 'Caught up' });
+    const lazy = { ...prefs, recapOwn: 'onOpen' as const };
+    const { rerender } = render(<RecapSection tab={{ ...tab, status: 'working' }} prefs={lazy} />);
+    expect(await screen.findByText('Model picker works; tests pass')).toBeTruthy();
+    rerender(<RecapSection tab={tab} prefs={lazy} />); // the turn ends
+    await waitFor(() => expect(ipc.sessionRecap).toHaveBeenCalledTimes(2));
+    expect(ipc.refreshRecap).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /Recap/ }));
+    await waitFor(() => expect(ipc.refreshRecap).toHaveBeenCalledTimes(1));
+  });
+
   it('waits out a permission prompt: the turn is not over', async () => {
     vi.mocked(ipc.sessionRecap).mockResolvedValue({ recap: { ...recap, turns: 4 }, away: null, turns: 6 });
     render(<RecapSection tab={{ ...tab, status: 'requires_response' }} prefs={prefs} />);

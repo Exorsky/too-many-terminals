@@ -14,7 +14,7 @@ const seenAt = new Map<string, number>();
  *  click opens the whole recap. Absent when there's nothing to say.
  *  See docs/features/recap.md. */
 export default function RecapSection({ tab, prefs }: { tab: Tab | undefined; prefs: RecapPrefs }) {
-  const { view, busy, error, reanalyze } = useRecap(tab, prefs);
+  const { view, busy, error, reanalyze, popoverOpened } = useRecap(tab, prefs);
   const [open, setOpen] = useState(false);
   const line = nowLine(view, prefs);
   if (!prefs.recapEnabled || !tab || (!line && !busy && !error)) return null;
@@ -27,7 +27,7 @@ export default function RecapSection({ tab, prefs }: { tab: Tab | undefined; pre
     <div className="flex items-center shrink-0 min-w-0 pr-2 mr-1 border-r border-border">
       <Popover.Root
         open={open}
-        onOpenChange={(next) => { setOpen(next); if (next) seenAt.set(tab.id, covered); }}
+        onOpenChange={(next) => { setOpen(next); if (next) { seenAt.set(tab.id, covered); popoverOpened(); } }}
       >
         <Popover.Trigger asChild>
           <button

@@ -2,17 +2,23 @@
 // left of Split. The text comes from the backend (src-tauri/src/recap.rs):
 // Claude Code's own away summary, free, and our own recap from the model the
 // user picked in Settings › Recap. See docs/features/recap.md.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as ipc from '@/lib/ipc';
 import type { AppSettings, SessionRecap, Tab } from '@/types';
 
 export type RecapPrefs = Pick<AppSettings, 'recapEnabled' | 'recapUseAwaySummary' | 'recapOwn' | 'recapModel' | 'recapLanguage' | 'recapTopics'>;
 
+/** What brought the recap up to date: opening the session, its turn ending,
+ *  or opening the popover. */
+export type RecapTrigger = 'open' | 'turn' | 'popover';
+
 /** Whether to ask the model for a fresh recap now. Never mid-turn (the turn
- *  isn't over), never when nothing happened since the last one, and in
- *  'missing' mode not when Claude's own summary already covers every turn. */
-export function needsRefresh(view: SessionRecap, prefs: RecapPrefs, working: boolean): boolean {
+ *  isn't over), never when nothing happened since the last one, in 'onOpen'
+ *  mode not at a turn's end, and except in 'always' mode not when Claude's
+ *  own summary already covers every turn. */
+export function needsRefresh(view: SessionRecap, prefs: RecapPrefs, working: boolean, trigger: RecapTrigger = 'turn'): boolean {
   if (!prefs.recapEnabled || prefs.recapOwn === 'never' || working || view.turns === 0) return false;
+  if (prefs.recapOwn === 'onOpen' && trigger === 'turn') return false;
   if ((view.recap?.turns ?? 0) >= view.turns) return false;
   if (prefs.recapOwn === 'always') return true;
   return !(prefs.recapUseAwaySummary && view.away && view.away.turn >= view.turns);
@@ -67,20 +73,30 @@ export function useRecap(tab: Tab | undefined, prefs: RecapPrefs) {
     }
   };
 
+  // The first load after the section mounts is opening the session (it
+  // remounts per session); later ones are a turn's end or a settings change.
+  const opened = useRef(false);
+
   useEffect(() => {
-    setView(null);
     setError(null);
     if (!tab || !key || !prefs.recapEnabled) return;
+    const trigger: RecapTrigger = opened.current ? 'turn' : 'open';
+    opened.current = true;
     let alive = true;
     ipc.sessionRecap(tab.id, key.agent, tab.cwd, key.sessionId).then((v) => {
       if (!alive) return;
       setView(v);
-      if (needsRefresh(v, prefs, working)) void refresh(false, v);
+      if (needsRefresh(v, prefs, working, trigger)) void refresh(false, v);
     }).catch(() => {});
     return () => { alive = false; };
     // Reloaded when the session changes and each time a turn ends.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab?.id, key?.sessionId, working, prefs.recapEnabled, prefs.recapOwn, prefs.recapModel]);
 
-  return { view, busy, error, reanalyze: () => refresh(true, view) };
+  return {
+    view, busy, error,
+    reanalyze: () => refresh(true, view),
+    /** The popover opened: catch up if the recap is behind. */
+    popoverOpened: () => { if (view && needsRefresh(view, prefs, working, 'popover')) void refresh(false, view); },
+  };
 }

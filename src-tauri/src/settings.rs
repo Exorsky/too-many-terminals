@@ -55,7 +55,8 @@ pub struct AppSettings {
     /// back. Free: nothing is called. Defaults to true.
     pub recap_use_away_summary: bool,
     /// When we write our own recap at the end of a turn: "missing" (only
-    /// where Claude Code's is missing or old), "always" or "never".
+    /// where Claude Code's is missing or old), "onOpen" (only when the session
+    /// or its recap is opened — the cheapest), "always" or "never".
     pub recap_own: String,
     /// Model that writes our recap: "haiku", or the id of one of the user's
     /// own Qwen models.

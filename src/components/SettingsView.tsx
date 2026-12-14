@@ -76,6 +76,7 @@ const RECAP_LANGUAGE_OPTIONS = [
 
 const RECAP_OWN_OPTIONS: { label: string; value: RecapOwn }[] = [
   { label: "When Claude's is missing or old", value: 'missing' },
+  { label: 'When you open the session or the recap', value: 'onOpen' },
   { label: 'After every turn', value: 'always' },
   { label: 'Never', value: 'never' },
 ];
@@ -520,7 +521,7 @@ function RecapCategory() {
       />
       <StringChoiceRow
         title="Write our own recap"
-        description="When a turn ends. Qwen sessions have no recap of their own, so they need this."
+        description="Qwen sessions have no recap of their own, so they need this. The cheapest: only when you open the session or its recap — the line of the session you're watching then waits for that."
         value={settings.recapOwn}
         options={RECAP_OWN_OPTIONS}
         disabled={!settings.recapEnabled}

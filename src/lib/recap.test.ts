@@ -36,6 +36,17 @@ describe('needsRefresh', () => {
   });
 });
 
+describe('the cheapest mode', () => {
+  const lazy = { ...prefs, recapOwn: 'onOpen' as const };
+  it('calls when the session or its popover opens, never at a turn end', () => {
+    expect(needsRefresh(view(3, 2), lazy, false, 'turn')).toBe(false);
+    expect(needsRefresh(view(3, 2), lazy, false, 'open')).toBe(true);
+    expect(needsRefresh(view(3, 2), lazy, false, 'popover')).toBe(true);
+    expect(needsRefresh(view(3, 3), lazy, false, 'popover')).toBe(false);
+    expect(needsRefresh(view(3, 1, 3), lazy, false, 'open')).toBe(false);
+  });
+});
+
 describe('nowLine', () => {
   it('the newer of the two recaps speaks', () => {
     expect(nowLine(view(3, 3, 2), prefs)).toBe('Fixing the hook');

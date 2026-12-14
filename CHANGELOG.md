@@ -19,7 +19,8 @@ listed here; see `git log` for the full history.
   topics the session went through, with Reanalyze to re-read it all. It uses
   Claude Code's own free recap when there is one, and otherwise asks Claude
   Haiku or one of your own models. Settings › Recap turns it off and picks
-  the model.
+  the model, its language, and when it's called — down to only when you open
+  a session or its recap.
 
 ### Changed
 

@@ -51,6 +51,11 @@ and one call at a time per session. In the default mode ("when Claude's is
 missing or old") no call is made while Claude Code's own recap already covers
 the latest turn. The strip shows whichever of the two recaps is newer.
 
+The cheapest mode, "when you open the session or the recap", skips the call
+at a turn's end: the model runs when you switch to the session or open its
+popover, and only if the recap is behind. The line of the session you're
+watching waits for that.
+
 A turn is a prompt you typed. Claude Code also records as user messages
 things nobody typed: compaction summaries, background tasks' notices,
 interrupt markers, slash commands and their output. Those don't count.
@@ -63,7 +68,7 @@ Settings › General › **Recap**:
 | --- | --- | --- |
 | Show recaps | on | Off hides the section and makes no model calls. |
 | Use Claude Code's own recap | on | Read the free `away_summary`. |
-| Write our own recap | when Claude's is missing or old | Or after every turn, or never. Qwen sessions need it. |
+| Write our own recap | when Claude's is missing or old | Or only when you open the session or its recap (cheapest), after every turn, or never. Qwen sessions need it. |
 | Recap model | Claude Haiku | Or one of your own models. |
 | Recap language | the one you write in | Or a fixed one (English, Russian…). |
 | Topics | on | Topics and Reanalyze in the popover. |

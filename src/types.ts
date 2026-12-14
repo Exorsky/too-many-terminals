@@ -26,7 +26,7 @@ export type NewTabPosition = 'start' | 'afterCurrent';
 
 /** When we write a recap of our own: only where Claude Code's is missing or
  *  old, after every turn, or never. */
-export type RecapOwn = 'missing' | 'always' | 'never';
+export type RecapOwn = 'missing' | 'onOpen' | 'always' | 'never';
 
 /** How a tab is being shown: the terminal alone, its transcript alone, or both
  *  side by side. Lives here rather than on SessionControls because App and

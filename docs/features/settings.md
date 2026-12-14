@@ -68,8 +68,9 @@ calls, and the four controls below it are disabled.
 - **Use Claude Code's own recap** (`recapUseAwaySummary`, default `true`) —
   the summary Claude Code writes into the transcript when you come back.
   Free: nothing is called.
-- **Write our own recap** (`recapOwn`, default `missing`) — when a turn
-  ends: *When Claude's is missing or old* / *After every turn* / *Never*.
+- **Write our own recap** (`recapOwn`, default `missing`) — *When Claude's
+  is missing or old* (at a turn's end) / *When you open the session or the
+  recap* (`onOpen`, the cheapest) / *After every turn* / *Never*.
   Qwen sessions have no recap of their own, so they need this.
 - **Recap model** (`recapModel`, default `haiku`) — Claude Haiku, or any of
   the user's own models from `~/.qwen/settings.json`; one that's down shows
