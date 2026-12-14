@@ -35,6 +35,8 @@ const BRIEF_QUESTION_CAP: usize = 1500;
 const BRIEF_ANSWER_CAP: usize = 2500;
 /// How many of the session's last turns a brief sees besides the topic's own.
 const BRIEF_LATEST: usize = 3;
+/// How many turns right after a topic's range a brief shows fuller.
+const BRIEF_AFTER: usize = 3;
 
 /// One user prompt with everything the agent did before the next one: the
 /// answer text (not thoughts) and the tools it called, each at most once,
@@ -338,8 +340,8 @@ pub fn brief_prompt(recap: &Recap, topic: &Topic, turns: &[Turn], language: &str
     out.push_str(&serde_json::to_string(recap).unwrap_or_default());
     out.push('\n');
     out.push_str(
-        "\nThe whole session, numbered from 1. Turns marked [topic] are the topic's own and [latest] the \
-         session's last ones: those are shown fuller, the rest shortened. Work on a topic often goes on in \
+        "\nThe whole session, numbered from 1. Turns marked [topic] are the topic's own, [right after] \
+         follow it (its results often land there) and [latest] are the session's last ones: those are shown fuller, the rest shortened. Work on a topic often goes on in \
          turns the recap didn't file under it, so read them all.\n",
     );
 
@@ -351,7 +353,10 @@ pub fn brief_prompt(recap: &Recap, topic: &Topic, turns: &[Turn], language: &str
     let start = topic.from_turn.saturating_sub(1).min(total);
     let end = topic.to_turn.min(total);
     let latest = total.saturating_sub(BRIEF_LATEST).max(start);
-    let focus = |i: usize| (start..end).contains(&i) || i >= latest;
+    // The turns right after a topic's range are where its results tend to
+    // land (the recap files a turn under the question, not the answer to it).
+    let after = end..(end + BRIEF_AFTER).min(total);
+    let focus = |i: usize| (start..end).contains(&i) || after.contains(&i) || i >= latest;
     let budget = BRIEF_BUDGET.saturating_sub(out.chars().count() + MARGIN);
     let focused = (0..total).filter(|&i| focus(i)).count();
     let others = total - focused;
@@ -365,7 +370,15 @@ pub fn brief_prompt(recap: &Recap, topic: &Topic, turns: &[Turn], language: &str
     let (oq, oa) = caps(budget - focus_budget, others, 400, 600);
     let mut sections: Vec<String> = Vec::new();
     for (idx, turn) in turns.iter().enumerate() {
-        let mark = if (start..end).contains(&idx) { " [topic]" } else if idx >= latest { " [latest]" } else { "" };
+        let mark = if (start..end).contains(&idx) {
+            " [topic]"
+        } else if after.contains(&idx) {
+            " [right after]"
+        } else if idx >= latest {
+            " [latest]"
+        } else {
+            ""
+        };
         let (q, a) = if focus(idx) { (fq, fa) } else { (oq, oa) };
         let tools = if turn.tools.is_empty() { String::new() } else { format!(" (used {})", turn.tools.join(", ")) };
         sections.push(format!("Turn {}{mark}{tools}\nUSER: {}\nASSISTANT: {}\n", idx + 1, clip(&turn.prompt, q), clip(&turn.answer, a)));
@@ -615,8 +628,9 @@ mod tests {
             assert!(shown(i) > 0, "turn {i} is there");
         }
         assert!(prompt.contains("Turn 2 [topic]\nUSER: q2") && prompt.contains("Turn 10 [latest]\nUSER: q10"));
-        assert!(prompt.contains("Turn 5\nUSER: q5"), "an unmarked turn is still shown");
-        assert!(shown(2) > 2 * shown(5), "the topic's turns get more room: {} vs {}", shown(2), shown(5));
+        assert!(prompt.contains("Turn 4 [right after]\nUSER: q4"));
+        assert!(prompt.contains("Turn 7\nUSER: q7"), "an unmarked turn is still shown");
+        assert!(shown(2) > 2 * shown(7), "the topic's turns get more room: {} vs {}", shown(2), shown(7));
     }
 
     #[test]

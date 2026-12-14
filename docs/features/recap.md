@@ -124,7 +124,8 @@ with its first message in the input, not sent, so you can look it over.
   re-reads the whole context.
 - **From a short brief**: a fresh session. The recap model reads every turn
   of the session (40K characters in all: the topic's turns and the last three
-  fuller, marked, the rest shortened) with the recap for context, and writes
+  fuller, marked, and the three right after it, where its results tend to
+  land; the rest shortened) with the recap for context, and writes
   a handover of up to ~2500 characters: DONE (with exact names), DECIDED (and
   rejected), OPEN, NEXT, "work only on this". It reads them all because work
   on a topic often goes on in turns the recap didn't file under it. TMT then
