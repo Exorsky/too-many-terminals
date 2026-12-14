@@ -238,10 +238,13 @@ session gets its path in `$TMT`:
   `read` retries for up to 5 s rather than return the previous one.
 
 The sidebar nests a session an agent opened under the one that opened it,
-joined by a small elbow; if the two are in different groups the row says
-"from <name>" instead — ahead of what it's doing while it works, so a
-running session (it sits in Now, apart from its parent) still shows who
-opened it. The link (`Tab.parentId`) is saved with the workspace.
+joined by a small elbow. A family stays in one group, the most urgent of its
+members' (`familyGroups`): a working parent keeps its finished children
+under it in Now, and a working child brings its quiet parent up to Now with
+it. Before, each sat in its own group, so a family split into rows saying
+"from <name>" whenever one of them started or stopped. That line is left for
+a child whose parent is archived or in another project's list. The link
+(`Tab.parentId`) is saved with the workspace.
 
 How it travels: the CLI writes one JSON line on the hook pipe
 (`TOO_MANY_TERMINALS_PIPE`, as the caller's tab) and reads one line back —

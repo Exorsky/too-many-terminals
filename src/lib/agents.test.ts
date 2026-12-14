@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Tab } from '@/types';
 import { agentCounts, agentLabel, modelShortName, pickModel, rememberModels } from './agents';
-import { isUnnamed, nestChildren, restoreTab, rowDetail, toSavedTab } from './sessions';
+import { familyGroups, isUnnamed, nestChildren, restoreTab, rowDetail, toSavedTab, type SessionGroup } from './sessions';
 
 const basalt = { id: 'Qwen4-35B-A3B', name: 'Qwen4 35B-A3B NVFP4 (Basalt)', baseUrl: 'http://127.0.0.1:8081/v1', up: true };
 const strata = { id: 'qwen4-udq4', name: 'Qwen4 (Strata)', baseUrl: 'http://127.0.0.1:8080/v1', up: false };
@@ -87,4 +87,26 @@ it('names a session by the model it runs on, not the CLI underneath', () => {
   rememberModels([{ id: 'basalt', name: 'Qwen4 (Basalt)', baseUrl: 'http://x/v1', up: true }]);
   expect(agentLabel({ agent: 'qwen', model: 'basalt' })).toBe('Basalt');
   expect(agentLabel({ agent: 'qwen', model: 'openai/gpt-5' })).toBe('openai/gpt-5');
+});
+
+describe('familyGroups', () => {
+  const g = (groups: Record<string, SessionGroup>) => (t: { id: string }) => groups[t.id];
+  const tabs = [{ id: 'p' }, { id: 'a', parentId: 'p' }, { id: 'b', parentId: 'a' }, { id: 'x' }];
+
+  it('keeps finished children with a parent that is working', () => {
+    const out = familyGroups(tabs, g({ p: 'now', a: 'today', b: 'today', x: 'today' }));
+    expect([out.get('p'), out.get('a'), out.get('b'), out.get('x')]).toEqual(['now', 'now', 'now', 'today']);
+  });
+
+  it('brings a quiet parent up with a child that is working', () => {
+    const out = familyGroups(tabs, g({ p: 'yesterday', a: 'now', b: 'today', x: 'week' }));
+    expect([out.get('p'), out.get('a'), out.get('b'), out.get('x')]).toEqual(['now', 'now', 'now', 'week']);
+  });
+
+  it('survives a parent loop and a parent that is gone', () => {
+    const loop = [{ id: 'a', parentId: 'b' }, { id: 'b', parentId: 'a' }, { id: 'c', parentId: 'gone' }];
+    const out = familyGroups(loop, g({ a: 'now', b: 'earlier', c: 'week' }));
+    expect(out.get('a')).toBe(out.get('b'));
+    expect(out.get('c')).toBe('week');
+  });
 });

@@ -323,6 +323,37 @@ export function ageBucket(at: number, now: number): AgeBucket {
  *  comes back to Now or Today the moment it does anything. */
 export type SessionGroup = 'now' | 'today' | 'yesterday' | 'week' | 'earlier';
 
+const GROUP_RANK: SessionGroup[] = ['now', 'today', 'yesterday', 'week', 'earlier'];
+
+/** Each session's group, with a family kept together: a session an agent
+ *  opened (`parentId`) and its opener land in one group — the most urgent of
+ *  theirs — so the child stays nested under its parent rather than splitting
+ *  into "from <parent>" the moment one of them starts or stops working. */
+export function familyGroups<T extends { id: string; parentId?: string }>(
+  list: T[], groupOf: (t: T) => SessionGroup,
+): Map<string, SessionGroup> {
+  const byId = new Map(list.map((t) => [t.id, t]));
+  const rootOf = (t: T): string => {
+    const seen = new Set<string>();
+    let cur = t;
+    while (cur.parentId && byId.has(cur.parentId)) {
+      if (seen.has(cur.id)) return [...seen].sort()[0]; // a loop: one root for all of it
+      seen.add(cur.id);
+      cur = byId.get(cur.parentId)!;
+    }
+    return cur.id;
+  };
+  const best = new Map<string, number>();
+  const roots = new Map<string, string>();
+  for (const t of list) {
+    const root = rootOf(t);
+    roots.set(t.id, root);
+    const rank = GROUP_RANK.indexOf(groupOf(t));
+    best.set(root, Math.min(best.get(root) ?? rank, rank));
+  }
+  return new Map(list.map((t) => [t.id, GROUP_RANK[best.get(roots.get(t.id)!)!]]));
+}
+
 export function sessionGroup(tab: Tab, lastUsedAt: number | undefined, now: number): SessionGroup {
   if (tab.pinned) return 'now';
   const state = sessionState(tab);

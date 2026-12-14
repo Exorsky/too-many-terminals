@@ -20,6 +20,10 @@ listed here; see `git log` for the full history.
 
 ### Fixed
 
+- **Sessions an agent opened stay nested under it.** A parent and the
+  sessions it opened now share one group in the sidebar (the most urgent of
+  theirs), instead of splitting into "from …" rows whenever one of them was
+  working and the others weren't.
 - **A turn that ends on an API error no longer looks busy forever.** Claude
   Code and Qwen Code fire StopFailure instead of Stop when a request fails
   (a rate limit, a local server out of RAM); the app now listens, and the
