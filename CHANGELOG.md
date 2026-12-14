@@ -11,6 +11,8 @@ listed here; see `git log` for the full history.
 
 ## [Unreleased]
 
+## [0.34.0] - 2026-12-14
+
 ### Added
 
 - **Recap: what a session did and where it stands.** A section in the tab
@@ -814,7 +816,8 @@ listed here; see `git log` for the full history.
 - The transcript reader now renders pipe tables, nested/checkbox lists,
   italics, autolinks, and horizontal rules.
 
-[Unreleased]: https://github.com/Exorsky/too-many-terminals/compare/v0.33.0...HEAD
+[Unreleased]: https://github.com/Exorsky/too-many-terminals/compare/v0.34.0...HEAD
+[0.34.0]: https://github.com/Exorsky/too-many-terminals/compare/v0.33.0...v0.34.0
 [0.33.0]: https://github.com/Exorsky/too-many-terminals/compare/v0.32.0...v0.33.0
 [0.32.0]: https://github.com/Exorsky/too-many-terminals/compare/v0.31.1...v0.32.0
 [0.31.1]: https://github.com/Exorsky/too-many-terminals/compare/v0.31.0...v0.31.1
