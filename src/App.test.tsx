@@ -1076,11 +1076,15 @@ describe('fork a recap topic', () => {
     expect(spawn.worker).toBe(false);
     expect(spawn.tabId).not.toBe('tab-alpha');
     await waitFor(() => expect(currentSessionTab()).toBe('Old thread'));
-    // Saved as a fork of sess-a, so a restart before its own id arrives
-    // forks again instead of resuming the parent.
+    // Saved as a fork of sess-a naming its topic, so a restart before its own
+    // id arrives forks again instead of resuming the parent, and the recap can
+    // link the topic to this session instead of offering Fork again.
     await waitFor(() => {
       const saved = lastCall(vi.mocked(ipc.saveWorkspace).mock.calls)[0] as { tabs: { name: string; fork?: unknown; parentId?: string }[] };
-      expect(saved.tabs.find((t) => t.name === 'Old thread')).toMatchObject({ fork: { from: 'sess-a', copy: true }, parentId: 'tab-alpha' });
+      expect(saved.tabs.find((t) => t.name === 'Old thread')).toMatchObject({
+        fork: { from: 'sess-a', copy: true, topic: { title: 'Old thread', fromTurn: 1 } },
+        parentId: 'tab-alpha',
+      });
     });
   });
 });

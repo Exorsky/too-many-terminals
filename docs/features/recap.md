@@ -140,6 +140,13 @@ than resuming the parent, and it shows no recap of the parent's.
 A fork is yours, not an agent's: a Qwen fork keeps its memory. A fork of a
 session in a worktree runs in the same worktree, on the same branch.
 
+Once a topic has its fork open in the strip, the popover shows a link to it —
+the fork session's name in place of the Fork button — so the topic is not
+forked twice and the session is one click away. The fork tab remembers the
+topic it came from (`Tab.fork.topic`: title and first turn, saved across
+restarts); the recap model may retitle a topic between recaps, so the first
+turn is the fallback when the title no longer matches.
+
 ### Which one
 
 Measured on three topics of two long real sessions (`try_recap` plus a

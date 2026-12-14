@@ -83,6 +83,19 @@ describe('RecapSection', () => {
     await waitFor(() => expect(onFork).toHaveBeenCalledWith(recap.topics[1], 'brief'));
   });
 
+  it('a topic already forked links to its fork instead of offering Fork again', async () => {
+    vi.mocked(ipc.sessionRecap).mockResolvedValue({ recap, away: null, turns: 6 });
+    const forks = [{ id: 'f1', name: 'RAM headroom (copy)', fork: { from: 's1', topic: { title: 'RAM headroom', fromTurn: 4 } } } as Tab];
+    const onOpenFork = vi.fn();
+    render(<RecapSection tab={tab} prefs={prefs} onFork={vi.fn(() => Promise.resolve())} forks={forks} onOpenFork={onOpenFork} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Recap/ }));
+    const link = await screen.findByRole('button', { name: 'Open the fork of RAM headroom' });
+    expect(link.textContent).toContain('RAM headroom (copy)');
+    expect(screen.queryByRole('button', { name: 'Fork RAM headroom' })).toBeNull();
+    fireEvent.click(link);
+    expect(onOpenFork).toHaveBeenCalledWith('f1');
+  });
+
   it('waits out a permission prompt: the turn is not over', async () => {
     vi.mocked(ipc.sessionRecap).mockResolvedValue({ recap: { ...recap, turns: 4 }, away: null, turns: 6 });
     render(<RecapSection tab={{ ...tab, status: 'requires_response' }} prefs={prefs} />);

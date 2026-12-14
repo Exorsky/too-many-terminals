@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { forkable, forkPrompt, isUnresolvedCopy, needsRefresh, nowLine, recapKey, type RecapPrefs } from './recap';
-import type { Recap, SessionRecap, Tab } from '@/types';
+import { forkable, forkOf, forkPrompt, isUnresolvedCopy, needsRefresh, nowLine, recapKey, type RecapPrefs } from './recap';
+import type { Recap, RecapTopic, SessionRecap, Tab } from '@/types';
 
 const prefs: RecapPrefs = {
   recapEnabled: true, recapUseAwaySummary: true, recapOwn: 'missing', recapModel: 'haiku', recapLanguage: '', recapTopics: true,
@@ -84,6 +84,30 @@ describe('forkable', () => {
   it('the context fork says which topic to keep to', () => {
     expect(forkPrompt(topic('open', 4, 6))).toBe('Continue only with the topic "t" (turns 4–6 of this session). Leave its other topics aside.');
     expect(forkPrompt(topic('open', 5, 5))).toContain('(turn 5 of');
+  });
+});
+
+describe('forkOf', () => {
+  const topic = (status: 'open' | 'done', title: string, fromTurn: number): RecapTopic => ({ title, status, fromTurn, toTurn: fromTurn + 1 });
+  const forkTab = (id: string, name: string, f: Tab['fork']) => ({ id, name, fork: f } as Tab);
+  const topicFork = { from: 's1', topic: { title: 'Old thread', fromTurn: 1 } };
+  it('finds the fork by the topic it was made from', () => {
+    const forks = [forkTab('f1', 'Old thread', topicFork)];
+    expect(forkOf(topic('open', 'Old thread', 1), forks)).toBe(forks[0]);
+  });
+
+  it('falls back to fromTurn when the recap retitled the topic', () => {
+    const renamed = { from: 's1', topic: { title: 'The old thread', fromTurn: 1 } };
+    expect(forkOf(topic('open', 'Old thread, revisited', 1), [forkTab('f1', 'x', renamed)])).toBeTruthy();
+    // Neither the title nor the turn matches: no link.
+    expect(forkOf(topic('open', 'Other', 2), [forkTab('f1', 'x', renamed)])).toBeUndefined();
+  });
+
+  it('a done topic, and forks with no topic field, have no link', () => {
+    const forks = [forkTab('f1', 'Old thread', topicFork)];
+    expect(forkOf(topic('done', 'Old thread', 1), forks)).toBeUndefined();
+    expect(forkOf(topic('open', 'Old thread', 1), [forkTab('f2', 'y', { from: 's1', copy: true })])).toBeUndefined();
+    expect(forkOf(topic('open', 'Old thread', 1), [])).toBeUndefined();
   });
 });
 

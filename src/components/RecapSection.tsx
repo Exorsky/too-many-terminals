@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Popover } from 'radix-ui';
 import { Check, ChevronDown, Circle, GitFork, Loader2, RotateCw, ScrollText } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { forkable, nowLine, useRecap, type ForkMode, type RecapPrefs } from '@/lib/recap';
+import { forkable, forkOf, nowLine, useRecap, type ForkMode, type RecapPrefs } from '@/lib/recap';
 import { cn } from '@/lib/utils';
 import type { Recap, RecapTopic, SessionRecap, Tab } from '@/types';
 
@@ -16,7 +16,12 @@ const seenAt = new Map<string, number>();
  *  See docs/features/recap.md. */
 export type OnFork = (topic: RecapTopic, mode: ForkMode) => Promise<void>;
 
-export default function RecapSection({ tab, prefs, onFork }: { tab: Tab | undefined; prefs: RecapPrefs; onFork?: OnFork }) {
+export default function RecapSection({ tab, prefs, onFork, forks, onOpenFork }: {
+  tab: Tab | undefined; prefs: RecapPrefs; onFork?: OnFork;
+  /** Sessions forked from this tab's session, to link a forked topic to its fork. */
+  forks?: Tab[];
+  onOpenFork?: (tabId: string) => void;
+}) {
   const { view, busy, error, reanalyze, popoverOpened } = useRecap(tab, prefs);
   const [open, setOpen] = useState(false);
   // Here, not in the popover: a brief can take half a minute, and closing the
@@ -81,6 +86,7 @@ export default function RecapSection({ tab, prefs, onFork }: { tab: Tab | undefi
             <RecapBody
               view={view} prefs={prefs} busy={busy} error={error} onReanalyze={reanalyze}
               onFork={fork} forking={forking} forkError={forkError}
+              forks={forks} onOpenFork={onOpenFork}
             />
           </Popover.Content>
         </Popover.Portal>
@@ -91,7 +97,7 @@ export default function RecapSection({ tab, prefs, onFork }: { tab: Tab | undefi
 
 const LABEL = 'text-[11px] font-semibold text-muted-foreground';
 
-export function RecapBody({ view, prefs, busy, error, onReanalyze, onFork, forking = null, forkError = null }: {
+export function RecapBody({ view, prefs, busy, error, onReanalyze, onFork, forking = null, forkError = null, forks, onOpenFork }: {
   view: SessionRecap | null;
   prefs: RecapPrefs;
   busy: boolean;
@@ -100,8 +106,11 @@ export function RecapBody({ view, prefs, busy, error, onReanalyze, onFork, forki
   onFork?: (topic: RecapTopic, index: number, mode: ForkMode) => void;
   forking?: number | null;
   forkError?: string | null;
+  forks?: Tab[];
+  onOpenFork?: (tabId: string) => void;
 }) {
   const fork = (topic: RecapTopic, i: number, mode: ForkMode) => onFork?.(topic, i, mode);
+  const forked = (t: RecapTopic) => (onOpenFork && forks ? forkOf(t, forks) : undefined);
   const recap: Recap | null = view?.recap ?? null;
   const away = prefs.recapUseAwaySummary ? view?.away ?? null : null;
   // Claude's own summary is shown when it's newer than ours, or there's no ours.
@@ -145,7 +154,9 @@ export function RecapBody({ view, prefs, busy, error, onReanalyze, onFork, forki
             <span className="text-muted-foreground">{busy ? 'Reading the session…' : 'One thread so far.'}</span>
           ) : (
             <ul className="m-0 p-0 list-none flex flex-col gap-1">
-              {recap!.topics.map((t, i) => (
+              {recap!.topics.map((t, i) => {
+                const f = forked(t);
+                return (
                 <li key={i} className="flex items-center gap-2">
                   {t.status === 'done'
                     ? <Check size={12} className="shrink-0 text-muted-foreground" />
@@ -154,7 +165,18 @@ export function RecapBody({ view, prefs, busy, error, onReanalyze, onFork, forki
                   <span className="ml-auto shrink-0 font-mono text-[10.5px] text-muted-foreground">
                     {t.fromTurn === t.toTurn ? `turn ${t.fromTurn}` : `turns ${t.fromTurn}–${t.toTurn}`}
                   </span>
-                  {canFork.has(i) && (
+                  {f ? (
+                    <button
+                      type="button"
+                      aria-label={`Open the fork of ${t.title}`}
+                      title="Open the session this topic was forked to"
+                      onClick={() => onOpenFork?.(f.id)}
+                      className="shrink-0 flex items-center gap-0.5 h-5 px-1.5 rounded-sm border border-border bg-transparent text-[11px] text-muted-foreground cursor-pointer hover:text-foreground hover:bg-selected"
+                    >
+                      <GitFork size={10} />
+                      <span className="max-w-[14ch] truncate">{f.name}</span>
+                    </button>
+                  ) : canFork.has(i) ? (
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
                         <button
@@ -186,9 +208,10 @@ export function RecapBody({ view, prefs, busy, error, onReanalyze, onFork, forki
                         </DropdownMenuItem>
                       </DropdownMenuContent>
                     </DropdownMenu>
-                  )}
+                  ) : null}
                 </li>
-              ))}
+                );
+              })}
             </ul>
           )}
         </div>

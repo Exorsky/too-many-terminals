@@ -261,6 +261,9 @@ export interface SavedTab {
 export interface TabFork {
   from: string;
   copy?: boolean;
+  /** The recap topic this fork was taken from, so its session can link back
+   *  to it in the Recap popover instead of offering Fork again. */
+  topic?: { title: string; fromTurn: number };
 }
 
 export interface WorkspaceState {

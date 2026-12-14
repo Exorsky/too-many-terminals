@@ -237,6 +237,10 @@ export default function App() {
   const newTabPositionRef = useRef(settings.newTabPosition);
   newTabPositionRef.current = settings.newTabPosition;
   const activeTab = state.tabs.find((t) => t.id === currentTabId) ?? null;
+  // Forks of the active session's recap: a topic already taken to a session
+  // links to it in the Recap popover instead of offering Fork again.
+  const activeRecapId = activeTab ? recapKey(activeTab)?.sessionId : null;
+  const recapForks = activeRecapId ? state.tabs.filter((t) => t.fork?.from === activeRecapId) : [];
   const overlaysUp = showSettings || showArchive || readerTarget !== null;
   const onSessions = view === 'sessions' && !overlaysUp;
   const jiraActive = jiraOn(settings);
@@ -794,15 +798,16 @@ export default function App() {
     const key = recapKey(tab);
     if (!key) return;
     const base = { projectDir: tab.projectDir, agent: tab.agent, model: tab.model, parentId: tab.id };
+    const from = { title: topic.title, fromTurn: topic.fromTurn };
     if (mode === 'context') {
       spawnSessionAt(tab.cwd, 'claude', null, topic.title, {
-        ...base, resumeSessionId: key.sessionId, fork: { from: key.sessionId, copy: true }, prompt: forkPrompt(topic),
+        ...base, resumeSessionId: key.sessionId, fork: { from: key.sessionId, copy: true, topic: from }, prompt: forkPrompt(topic),
       });
       return;
     }
     const s = getSettings();
     const brief = await ipc.topicBrief(tab.id, key.agent, tab.cwd, key.sessionId, s.recapModel, s.recapLanguage, topic);
-    spawnSessionAt(tab.cwd, 'claude', null, topic.title, { ...base, fork: { from: key.sessionId }, prompt: brief });
+    spawnSessionAt(tab.cwd, 'claude', null, topic.title, { ...base, fork: { from: key.sessionId, topic: from }, prompt: brief });
   }, [spawnSessionAt]);
 
   const handleImportSession = useCallback(async (dir: string) => {
@@ -1325,6 +1330,7 @@ export default function App() {
                   <RecapSection
                     key={activeTab.id} tab={activeTab} prefs={settings}
                     onFork={(topic, mode) => handleForkTopic(activeTab, topic, mode)}
+                    forks={recapForks} onOpenFork={handleSelect}
                   />
                   <SessionControls
                     canRead={!!activeCanRead}
