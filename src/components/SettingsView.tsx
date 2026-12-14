@@ -1,16 +1,16 @@
 import { useEffect, useState } from 'react';
 import {
-  Bell, Bot, FileSearch, FileText, FolderOpen, Link2, Settings as SettingsIcon, Sparkles, SlidersHorizontal, Moon,
+  Bell, Bot, FileSearch, FileText, FolderOpen, Link2, ScrollText, Settings as SettingsIcon, Sparkles, SlidersHorizontal, Moon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { patchSettings, useSettings } from '@/lib/settings-store';
 import * as ipc from '@/lib/ipc';
 import { jiraOn } from '@/lib/jira';
-import type { AppSettings, NewTabPosition } from '@/types';
+import type { AppSettings, NewTabPosition, RecapOwn } from '@/types';
 import CustomizeTab from './CustomizeTab';
 import Switch from './ui/switch';
 
-type SettingsCategory = 'interface' | 'notifications' | 'sessions' | 'appearance' | 'claude' | 'paths' | 'jira';
+type SettingsCategory = 'interface' | 'notifications' | 'sessions' | 'recap' | 'appearance' | 'claude' | 'paths' | 'jira';
 
 /** The rail, in three groups: the app itself, Claude Code's own files, and
  *  one page per integration — each with its own switch, so adding the next
@@ -22,6 +22,7 @@ const GROUPS: { label: string; items: { id: SettingsCategory; label: string; ico
       { id: 'interface', label: 'Interface', icon: SlidersHorizontal },
       { id: 'notifications', label: 'Notifications', icon: Bell },
       { id: 'sessions', label: 'Sessions', icon: Moon },
+      { id: 'recap', label: 'Recap', icon: ScrollText },
       { id: 'appearance', label: 'Appearance', icon: Sparkles },
     ],
   },
@@ -66,6 +67,19 @@ const USAGE_REFRESH_OPTIONS = [
   { label: '30 minutes', value: 1800 },
 ];
 
+// The value goes into the prompt as is, so it's the language's English name.
+const RECAP_LANGUAGE_OPTIONS = [
+  { label: 'The one you write in', value: '' },
+  ...['English', 'Russian', 'Ukrainian', 'German', 'French', 'Spanish', 'Polish', 'Chinese', 'Japanese']
+    .map((l) => ({ label: l, value: l })),
+];
+
+const RECAP_OWN_OPTIONS: { label: string; value: RecapOwn }[] = [
+  { label: "When Claude's is missing or old", value: 'missing' },
+  { label: 'After every turn', value: 'always' },
+  { label: 'Never', value: 'never' },
+];
+
 function SettingRow({ title, description, checked, disabled, onChange }: {
   title: string;
   description: string;
@@ -102,6 +116,36 @@ function ChoiceRow({ title, description, value, options, onChange }: {
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
         className="shrink-0 px-2 py-1 rounded-sm border border-border bg-card text-foreground text-[12px] cursor-pointer hover:border-border-hover focus:outline-none font-inherit"
+      >
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>{o.label}</option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+/** The same row with string values — the Recap page's picks aren't numbers. */
+function StringChoiceRow({ title, description, value, options, disabled, onChange }: {
+  title: string;
+  description: string;
+  value: string;
+  options: { label: string; value: string }[];
+  disabled?: boolean;
+  onChange: (next: string) => void;
+}) {
+  return (
+    <div className="flex items-center gap-4 py-3 border-t border-border first:border-t-0">
+      <div className="flex-1 min-w-0">
+        <div className="text-[13.5px] text-foreground">{title}</div>
+        <div className="text-[12px] text-muted-foreground leading-relaxed">{description}</div>
+      </div>
+      <select
+        aria-label={title}
+        value={value}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value)}
+        className="shrink-0 px-2 py-1 rounded-sm border border-border bg-card text-foreground text-[12px] cursor-pointer hover:border-border-hover focus:outline-none font-inherit disabled:opacity-40 disabled:cursor-default"
       >
         {options.map((o) => (
           <option key={o.value} value={o.value}>{o.label}</option>
@@ -442,6 +486,73 @@ function SessionsCategory() {
   );
 }
 
+function RecapCategory() {
+  const settings = useSettings();
+  const [models, setModels] = useState<ipc.QwenModel[]>([]);
+  useEffect(() => {
+    let alive = true;
+    ipc.qwenModels().then((list) => { if (alive) setModels(list.models); }).catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  // Haiku first, then the user's own models; a down one is still pickable —
+  // it may be up by the next recap.
+  const modelOptions = [
+    { label: 'Claude Haiku', value: 'haiku' },
+    ...models.map((m) => ({ label: m.up ? m.name : `${m.name} (not answering)`, value: m.id })),
+  ];
+  return (
+    <div className="flex flex-col px-5 py-4 max-w-xl">
+      <div className="text-[12px] text-muted-foreground leading-relaxed pb-2">
+        What each session did and where it stands.
+      </div>
+      <SettingRow
+        title="Show recaps"
+        description="What each session did and where it stands, in the tab strip left of Split. Off: no section, no model calls."
+        checked={settings.recapEnabled}
+        onChange={(v) => patchSettings({ recapEnabled: v })}
+      />
+      <SettingRow
+        title="Use Claude Code's own recap"
+        description="The summary Claude Code writes into the transcript when you come back. Free: nothing is called."
+        checked={settings.recapUseAwaySummary}
+        disabled={!settings.recapEnabled}
+        onChange={(v) => patchSettings({ recapUseAwaySummary: v })}
+      />
+      <StringChoiceRow
+        title="Write our own recap"
+        description="When a turn ends. Qwen sessions have no recap of their own, so they need this."
+        value={settings.recapOwn}
+        options={RECAP_OWN_OPTIONS}
+        disabled={!settings.recapEnabled}
+        onChange={(v) => patchSettings({ recapOwn: v as RecapOwn })}
+      />
+      <StringChoiceRow
+        title="Recap model"
+        description="Haiku costs up to about a cent per recap. Your own models come from ~/.qwen/settings.json."
+        value={settings.recapModel}
+        options={modelOptions}
+        disabled={!settings.recapEnabled}
+        onChange={(v) => patchSettings({ recapModel: v })}
+      />
+      <StringChoiceRow
+        title="Recap language"
+        description="What our recaps are written in. Claude Code's own recap keeps its language. A new choice shows from the next recap, or at once with Reanalyze."
+        value={settings.recapLanguage}
+        options={RECAP_LANGUAGE_OPTIONS}
+        disabled={!settings.recapEnabled}
+        onChange={(v) => patchSettings({ recapLanguage: v })}
+      />
+      <SettingRow
+        title="Topics"
+        description="Split a session into the separate questions asked in it, each open or done. Reanalyze reads the whole session again on demand, with the recap model."
+        checked={settings.recapTopics}
+        disabled={!settings.recapEnabled}
+        onChange={(v) => patchSettings({ recapTopics: v })}
+      />
+    </div>
+  );
+}
+
 export default function SettingsView({ onOpenFile }: {
   /** Open a file in the workspace's editor (Claude Code's global files). */
   onOpenFile?: (dir: string, path: string) => void;
@@ -497,6 +608,7 @@ export default function SettingsView({ onOpenFile }: {
           {category === 'interface' && <InterfaceCategory />}
           {category === 'notifications' && <NotificationsCategory />}
           {category === 'sessions' && <SessionsCategory />}
+          {category === 'recap' && <RecapCategory />}
           {category === 'claude' && <ClaudeCategory onOpenFile={onOpenFile} />}
           {category === 'paths' && <PathLinksIntegration />}
           {category === 'jira' && <JiraIntegration />}

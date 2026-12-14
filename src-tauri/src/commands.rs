@@ -572,14 +572,7 @@ pub fn write_file(path: String, root: String, contents: String) -> Result<(), St
 /// answers right now. Empty when Qwen Code isn't set up. See `qwen.rs`.
 #[tauri::command]
 pub async fn qwen_models() -> crate::qwen::QwenModels {
-    let Some(path) = dirs::home_dir().map(|h| h.join(".qwen").join("settings.json")) else {
-        return Default::default();
-    };
-    let settings = std::fs::read_to_string(path)
-        .ok()
-        .and_then(|raw| serde_json::from_str(&raw).ok())
-        .unwrap_or_default();
-    crate::qwen::check(crate::qwen::parse(&settings)).await
+    crate::qwen::check(crate::qwen::parse(&crate::qwen::read_settings())).await
 }
 
 /// A worktree on a branch of its own for a new session in `repo`. See
@@ -609,4 +602,66 @@ pub fn has_transcript(cli: State<'_, crate::cli::Cli>, tab_id: String) -> bool {
 #[tauri::command]
 pub fn cli_reply(cli: State<'_, crate::cli::Cli>, request_id: String, reply: serde_json::Value) {
     cli.finish_start(&request_id, reply);
+}
+
+/// Where a session's transcript is: the path its hooks reported this run,
+/// else where its agent keeps it (a session restored but not yet resumed).
+fn recap_transcript(cli: &crate::cli::Cli, tab_id: &str, agent: &str, cwd: &str, session_id: &str) -> Option<std::path::PathBuf> {
+    if !crate::recap::valid_session_id(session_id) {
+        return None;
+    }
+    if let Some(path) = cli.transcript(tab_id) {
+        return Some(path.into());
+    }
+    let home = dirs::home_dir()?;
+    let claude_root = crate::session_history::projects_root()?;
+    Some(crate::recap::transcript_path(agent, cwd, session_id, &claude_root, &home.join(".qwen").join("projects")))
+}
+
+fn recap_dir() -> Option<std::path::PathBuf> {
+    workspace::config_dir().map(|d| d.join("recaps"))
+}
+
+/// A session's stored recap, Claude Code's own away summary and how many
+/// turns it has. Reads only the disk. See docs/features/recap.md.
+#[tauri::command(async)]
+pub fn session_recap(
+    cli: State<'_, crate::cli::Cli>, tab_id: String, agent: String, cwd: String, session_id: String,
+) -> serde_json::Value {
+    let text = recap_transcript(&cli, &tab_id, &agent, &cwd, &session_id)
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .unwrap_or_default();
+    let recap = recap_dir()
+        .filter(|_| crate::recap::valid_session_id(&session_id))
+        .and_then(|d| crate::recap::load(&d, &session_id));
+    serde_json::json!({
+        "recap": recap,
+        "away": crate::recap::away_summary(&text),
+        "turns": crate::recap::turns(&text).len(),
+    })
+}
+
+/// A fresh recap from `model` — the stored one plus the turns after it, or
+/// the whole session when `full` — saved and returned.
+#[tauri::command]
+pub async fn refresh_recap(
+    cli: State<'_, crate::cli::Cli>, tab_id: String, agent: String, cwd: String, session_id: String, model: String, full: bool,
+    language: String,
+) -> Result<crate::recap::Recap, String> {
+    let path = recap_transcript(&cli, &tab_id, &agent, &cwd, &session_id).ok_or("no transcript for this session")?;
+    let text = tokio::fs::read_to_string(&path).await.map_err(|e| format!("{}: {e}", path.display()))?;
+    let turns = crate::recap::turns(&text);
+    let dir = recap_dir().ok_or("could not resolve config directory")?;
+    let previous = crate::recap::load(&dir, &session_id);
+    let prompt = crate::recap::build_prompt(previous.as_ref(), &turns, full, &language);
+    let (raw, label) = crate::recap_model::complete(&model, prompt).await?;
+    let at = unix_now();
+    let recap = crate::recap::parse_recap(&raw, turns.len(), &label, &at).ok_or_else(|| format!("{label} didn't answer with a recap"))?;
+    crate::recap::save(&dir, &session_id, &recap).map_err(|e| e.to_string())?;
+    Ok(recap)
+}
+
+/// Seconds since the epoch, as text: when a recap was written.
+fn unix_now() -> String {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs().to_string()).unwrap_or_default()
 }

@@ -14,7 +14,7 @@ import {
   requestPermission,
   sendNotification,
 } from '@tauri-apps/plugin-notification';
-import type { AgentId, AppSettings, SessionWorktree, SessionHistoryEntry, SessionStat, SessionUsageStats, ShellOption, TabStatus, TranscriptHit, TranscriptTurn, WorkspaceState } from '@/types';
+import type { AgentId, AppSettings, Recap, SessionRecap, SessionWorktree, SessionHistoryEntry, SessionStat, SessionUsageStats, ShellOption, TabStatus, TranscriptHit, TranscriptTurn, WorkspaceState } from '@/types';
 
 export interface DirEntry {
   name: string;
@@ -75,6 +75,21 @@ export interface QwenModels {
 
 export function qwenModels(): Promise<QwenModels> {
   return invoke<QwenModels>('qwen_models');
+}
+
+/** A session's stored recap, Claude's own away summary and its turn count.
+ *  Reads only the disk. */
+export function sessionRecap(tabId: string, agent: string, cwd: string, sessionId: string): Promise<SessionRecap> {
+  return invoke<SessionRecap>('session_recap', { tabId, agent, cwd, sessionId });
+}
+
+/** Asks `model` ('haiku' or a model id from ~/.qwen/settings.json) for a fresh
+ *  recap, from the last one plus new turns, or from the whole session when
+ *  `full`; stores and returns it. */
+export function refreshRecap(
+  tabId: string, agent: string, cwd: string, sessionId: string, model: string, full: boolean, language: string,
+): Promise<Recap> {
+  return invoke<Recap>('refresh_recap', { tabId, agent, cwd, sessionId, model, full, language });
 }
 
 /** A worktree on a branch of its own, for a new session in `repo`. */

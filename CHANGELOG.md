@@ -11,6 +11,16 @@ listed here; see `git log` for the full history.
 
 ## [Unreleased]
 
+### Added
+
+- **Recap: what a session did and where it stands.** A section in the tab
+  strip, left of Split, shows the current session's "now" line; one click
+  opens Now, Done, How it works, what it waits for from you, and the separate
+  topics the session went through, with Reanalyze to re-read it all. It uses
+  Claude Code's own free recap when there is one, and otherwise asks Claude
+  Haiku or one of your own models. Settings › Recap turns it off and picks
+  the model.
+
 ### Changed
 
 - **New Session picks a model, not "Claude or Qwen".** One list: Claude, then

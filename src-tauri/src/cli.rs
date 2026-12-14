@@ -233,7 +233,7 @@ pub fn last_reply(transcript: &str) -> Option<String> {
 
 /// Something a person (or `tmt send`) typed — not a tool's result, which
 /// Claude records as a user message too.
-fn is_prompt(record: &Value) -> bool {
+pub(crate) fn is_prompt(record: &Value) -> bool {
     if record.get("type").and_then(Value::as_str) != Some("user")
         || record.get("isMeta").and_then(Value::as_bool) == Some(true)
     {

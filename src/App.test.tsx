@@ -51,6 +51,8 @@ vi.mock('@/lib/ipc', () => {
     cliReply: ok(undefined),
     hasTranscript: ok(true),
     qwenModels: ok({ models: [], defaultId: null }),
+    sessionRecap: ok({ recap: null, away: null, turns: 0 }),
+    refreshRecap: vi.fn(() => new Promise(() => {})), // never asked: no turns
     onTabWrite: ok(noop),
     getSessionActivity: ok(null),
     onPtyExit: ok(noop),

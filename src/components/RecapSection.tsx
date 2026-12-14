@@ -1,0 +1,150 @@
+import { useState } from 'react';
+import { Popover } from 'radix-ui';
+import { Check, Circle, Loader2, RotateCw, ScrollText } from 'lucide-react';
+import { nowLine, useRecap, type RecapPrefs } from '@/lib/recap';
+import { cn } from '@/lib/utils';
+import type { Recap, SessionRecap, Tab } from '@/types';
+
+// Turns of a session the user has read the recap at — an unread dot until
+// they open it again after a new one. Kept for the app's run, not saved.
+const seenAt = new Map<string, number>();
+
+/** The tab strip's Recap section, left of Split: the current session's "now"
+ *  line, a dot when there's a recap you haven't opened, the open topics; one
+ *  click opens the whole recap. Absent when there's nothing to say.
+ *  See docs/features/recap.md. */
+export default function RecapSection({ tab, prefs }: { tab: Tab | undefined; prefs: RecapPrefs }) {
+  const { view, busy, error, reanalyze } = useRecap(tab, prefs);
+  const [open, setOpen] = useState(false);
+  const line = nowLine(view, prefs);
+  if (!prefs.recapEnabled || !tab || (!line && !busy)) return null;
+
+  const covered = view?.recap?.turns ?? view?.away?.turn ?? 0;
+  const unread = covered > (seenAt.get(tab.id) ?? 0);
+  const openTopics = prefs.recapTopics ? (view?.recap?.topics ?? []).filter((t) => t.status === 'open').length : 0;
+
+  return (
+    <div className="flex items-center shrink-0 min-w-0 pr-2 mr-1 border-r border-border">
+      <Popover.Root
+        open={open}
+        onOpenChange={(next) => { setOpen(next); if (next) seenAt.set(tab.id, covered); }}
+      >
+        <Popover.Trigger asChild>
+          <button
+            type="button"
+            aria-label="Recap"
+            title="What this session did and where it stands"
+            className="flex items-center gap-1.5 h-7 max-w-[340px] min-w-0 px-2 rounded-sm cursor-pointer border-none bg-transparent font-inherit text-[12px] text-muted-foreground hover:text-foreground hover:bg-selected"
+          >
+            <ScrollText size={13} className="shrink-0" />
+            <span className="shrink-0 font-semibold">Recap</span>
+            {unread && !open && <span aria-label="new" className="w-1.5 h-1.5 shrink-0 rounded-full bg-primary" />}
+            {busy && !line ? (
+              <Loader2 size={12} className="shrink-0 animate-spin" />
+            ) : (
+              <span className="truncate text-foreground/80">{line}</span>
+            )}
+            {openTopics > 1 && (
+              <span className="shrink-0 font-mono text-[11px] tabular-nums">{openTopics} topics</span>
+            )}
+          </button>
+        </Popover.Trigger>
+        <Popover.Portal>
+          <Popover.Content
+            align="end"
+            sideOffset={6}
+            className="z-50 w-[420px] max-h-[70vh] overflow-y-auto rounded-md border border-border bg-popover text-popover-foreground shadow-lg p-4 text-[12.5px]"
+          >
+            <RecapBody view={view} prefs={prefs} busy={busy} error={error} onReanalyze={reanalyze} />
+          </Popover.Content>
+        </Popover.Portal>
+      </Popover.Root>
+    </div>
+  );
+}
+
+const LABEL = 'text-[11px] font-semibold text-muted-foreground';
+
+export function RecapBody({ view, prefs, busy, error, onReanalyze }: {
+  view: SessionRecap | null;
+  prefs: RecapPrefs;
+  busy: boolean;
+  error: string | null;
+  onReanalyze: () => void;
+}) {
+  const recap: Recap | null = view?.recap ?? null;
+  const away = prefs.recapUseAwaySummary ? view?.away ?? null : null;
+  // Claude's own summary is shown when it's newer than ours, or there's no ours.
+  const showAway = away && (!recap || away.turn > recap.turns);
+  const behind = recap && view ? view.turns - recap.turns : 0;
+
+  return (
+    <div className="flex flex-col gap-3">
+      {recap && (
+        <>
+          <Section label="Now"><p className="m-0 text-foreground">{recap.now}</p></Section>
+          {recap.done.length > 0 && (
+            <Section label="Done">
+              <ul className="m-0 pl-4 flex flex-col gap-0.5">{recap.done.map((d, i) => <li key={i}>{d}</li>)}</ul>
+            </Section>
+          )}
+          {recap.how && <Section label="How it works"><p className="m-0">{recap.how}</p></Section>}
+          {recap.yours && <Section label="From you"><p className="m-0 text-foreground">{recap.yours}</p></Section>}
+        </>
+      )}
+      {showAway && (
+        <Section label="Claude Code’s recap"><p className="m-0">{away.text}</p></Section>
+      )}
+      {prefs.recapTopics && prefs.recapOwn !== 'never' && (
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center gap-2">
+            <span className={LABEL}>Topics</span>
+            <button
+              type="button"
+              onClick={onReanalyze}
+              disabled={busy}
+              title="Read the whole session again and look for questions that drifted apart"
+              className="ml-auto flex items-center gap-1 h-6 px-2 rounded-sm border border-border bg-transparent text-[11.5px] text-muted-foreground cursor-pointer hover:text-foreground hover:bg-selected disabled:opacity-50 disabled:cursor-default"
+            >
+              {busy ? <Loader2 size={11} className="animate-spin" /> : <RotateCw size={11} />}
+              Reanalyze
+            </button>
+          </div>
+          {(recap?.topics ?? []).length === 0 ? (
+            <span className="text-muted-foreground">{busy ? 'Reading the session…' : 'One thread so far.'}</span>
+          ) : (
+            <ul className="m-0 p-0 list-none flex flex-col gap-1">
+              {recap!.topics.map((t, i) => (
+                <li key={i} className="flex items-center gap-2">
+                  {t.status === 'done'
+                    ? <Check size={12} className="shrink-0 text-muted-foreground" />
+                    : <Circle size={9} className="shrink-0 mx-[1.5px] text-primary fill-primary" />}
+                  <span className={cn('truncate', t.status === 'done' && 'text-muted-foreground')}>{t.title}</span>
+                  <span className="ml-auto shrink-0 font-mono text-[10.5px] text-muted-foreground">
+                    {t.fromTurn === t.toTurn ? `turn ${t.fromTurn}` : `turns ${t.fromTurn}–${t.toTurn}`}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+      {error && <p role="alert" className="m-0 text-destructive">{error}</p>}
+      {recap && (
+        <span className="font-mono text-[10.5px] text-muted-foreground">
+          {recap.model} · {recap.turns} {recap.turns === 1 ? 'turn' : 'turns'}
+          {behind > 0 && ` · ${behind} newer ${behind === 1 ? 'turn' : 'turns'} not in it yet`}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function Section({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <span className={LABEL}>{label}</span>
+      {children}
+    </div>
+  );
+}

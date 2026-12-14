@@ -98,9 +98,9 @@ pub fn fallback_name(user_message: &str) -> Option<String> {
     tidy(&words.join(" "))
 }
 
-fn naming_flags() -> Vec<String> {
+fn print_flags(model: &str) -> Vec<String> {
     [
-        "-p", "--no-session-persistence", "--model", NAMING_MODEL, "--tools", "",
+        "-p", "--no-session-persistence", "--model", model, "--tools", "",
         "--setting-sources", "",
     ]
     .iter()
@@ -109,10 +109,16 @@ fn naming_flags() -> Vec<String> {
 }
 
 /// Calls `claude -p` with the prompt on stdin and returns the cleaned reply,
-/// or `None` on any spawn failure, non-zero exit, or timeout. Run from
-/// `$HOME` so no project `CLAUDE.md` is pulled into context.
+/// or `None` on any spawn failure, non-zero exit, or timeout.
 pub fn run_naming_subprocess(prompt: &str) -> Option<String> {
-    let (program, args) = claude_command(Platform::current(), &naming_flags());
+    clean_name(&run_claude_print(prompt, NAMING_MODEL, NAMING_TIMEOUT)?)
+}
+
+/// One-shot `claude -p` on `model`, no tools, no settings: the raw reply, or
+/// `None` on any spawn failure, non-zero exit, or timeout. Run from `$HOME`
+/// so no project `CLAUDE.md` is pulled into context. Also the recap's Haiku.
+pub fn run_claude_print(prompt: &str, model: &str, timeout: Duration) -> Option<String> {
+    let (program, args) = claude_command(Platform::current(), &print_flags(model));
     let home = dirs::home_dir()?;
 
     let mut command = Command::new(&program);
@@ -143,10 +149,8 @@ pub fn run_naming_subprocess(prompt: &str) -> Option<String> {
         let _ = tx.send(child.wait_with_output());
     });
 
-    match rx.recv_timeout(NAMING_TIMEOUT) {
-        Ok(Ok(output)) if output.status.success() => {
-            clean_name(&String::from_utf8_lossy(&output.stdout))
-        }
+    match rx.recv_timeout(timeout) {
+        Ok(Ok(output)) if output.status.success() => Some(String::from_utf8_lossy(&output.stdout).into_owned()),
         _ => {
             kill_pid(pid);
             None

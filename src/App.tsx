@@ -26,6 +26,7 @@ import ProjectHome from '@/components/ProjectHome';
 import SettingsView from '@/components/SettingsView';
 import TaskInspector from '@/components/TaskInspector';
 import TodoView from '@/components/TodoView';
+import RecapSection from '@/components/RecapSection';
 import SessionControls, { type MarkdownView, type SessionMode, type SplitDirection } from '@/components/SessionControls';
 import { disposeTerminal, terminalCache, trimScrollback, writeToTerminal } from '@/components/terminalCache';
 import * as ipc from '@/lib/ipc';
@@ -1294,6 +1295,8 @@ export default function App() {
               projects={projects}
               actions={sessionActions}
               trailing={focusMode || !activeTab ? undefined : (
+                <>
+                  <RecapSection tab={activeTab} prefs={settings} />
                   <SessionControls
                     canRead={!!activeCanRead}
                     mode={sessionModeOf(activeTab, mdTabs, settings.showMarkdownToggle)}
@@ -1307,6 +1310,7 @@ export default function App() {
                     onSetSplitDirection={setSplitDirection}
                     onSplitShell={(edge) => dispatch({ type: 'splitShell', edge })}
                   />
+                </>
               )}
             />
           )}

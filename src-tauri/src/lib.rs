@@ -13,6 +13,8 @@ mod jira;
 mod namer;
 mod pty;
 mod qwen;
+mod recap;
+mod recap_model;
 mod session_history;
 mod session_stats;
 mod session_transfer;
@@ -75,6 +77,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::pty_spawn,
             commands::qwen_models,
+            commands::session_recap,
+            commands::refresh_recap,
             commands::cli_reply,
             commands::has_transcript,
             commands::create_worktree,

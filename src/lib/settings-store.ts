@@ -28,6 +28,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
   jiraTokenVar: '',
   jiraPromptTemplates: {},
   pinnedProjects: [],
+  recapEnabled: true,
+  recapUseAwaySummary: true,
+  recapOwn: 'missing',
+  recapModel: 'haiku',
+  recapLanguage: '',
+  recapTopics: true,
 };
 
 let current: AppSettings = { ...DEFAULT_SETTINGS };

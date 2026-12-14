@@ -1,0 +1,525 @@
+//! The session recap: a small model turns a transcript into a short JSON
+//! summary — what's happening, what's done, what waits on the user — kept
+//! per session so a long run can be picked back up. Plain Rust, no Tauri
+//! types; the commands layer wires this up.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::cli::is_prompt;
+use crate::session_history::encode_project_dir;
+
+/// Claude Code's own recaps end with this; the recap shows the text without it.
+const RECAP_SUFFIX: &str = " (turn off recaps in /config)";
+/// Hard cap on `build_prompt`'s output, in chars.
+const PROMPT_BUDGET: usize = 24_000;
+/// One char of slack so the finished prompt is strictly under the budget.
+const MARGIN: usize = 1;
+/// Each turn's prompt and answer are cut to this before the budget is spent,
+/// so a long session shows every turn, briefly, rather than only its newest
+/// ones whole: Reanalyze exists to see where the session drifted, which needs
+/// the old turns too.
+const PROMPT_CAP: usize = 400;
+const ANSWER_CAP: usize = 600;
+
+/// One user prompt with everything the agent did before the next one: the
+/// answer text (not thoughts) and the tools it called, each at most once,
+/// in order.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Turn {
+    pub prompt: String,
+    pub answer: String,
+    pub tools: Vec<String>,
+}
+
+/// Claude Code's own "away summary" — what it wrote when the user stepped
+/// away — located in the transcript and reduced.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AwaySummary {
+    pub text: String,
+    pub at: String,
+    /// How many prompts came before it.
+    pub turn: usize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TopicStatus {
+    Open,
+    Done,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Topic {
+    pub title: String,
+    pub status: TopicStatus,
+    pub from_turn: usize,
+    pub to_turn: usize,
+}
+
+/// The recap itself. `turns`, `model` and `at` are filled in by
+/// `parse_recap` from the caller's knowledge, never from the model.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Recap {
+    pub now: String,
+    pub done: Vec<String>,
+    pub how: String,
+    pub yours: String,
+    pub topics: Vec<Topic>,
+    pub turns: usize,
+    pub model: String,
+    pub at: String,
+}
+
+/// Splits a transcript into one `Turn` per user prompt (Claude's or Qwen's —
+/// `is_prompt` knows both). Assistant text after a prompt belongs to that
+/// turn; thoughts and tool results never do.
+pub fn turns(transcript: &str) -> Vec<Turn> {
+    let mut out: Vec<Turn> = Vec::new();
+    for line in transcript.lines() {
+        let Ok(record) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        if is_prompt(&record) {
+            out.push(Turn {
+                prompt: prompt_text(&record),
+                answer: String::new(),
+                tools: Vec::new(),
+            });
+            continue;
+        }
+        let Some(turn) = out.last_mut() else { continue };
+        if record.get("type").and_then(Value::as_str) != Some("assistant") {
+            continue;
+        }
+        let msg = message(&record);
+        if let Some(content) = msg.get("content") {
+            // Claude Code: a string, or blocks of text and tool calls.
+            match content {
+                Value::String(text) => push_answer(&mut turn.answer, text),
+                Value::Array(items) => {
+                    for item in items {
+                        match item.get("type").and_then(Value::as_str) {
+                            Some("text") => push_answer(&mut turn.answer, item.get("text").and_then(Value::as_str).unwrap_or_default()),
+                            Some("tool_use") => push_tool(&mut turn.tools, item.get("name").and_then(Value::as_str).unwrap_or_default()),
+                            _ => {}
+                        }
+                    }
+                }
+                _ => {}
+            }
+        } else if let Some(parts) = msg.get("parts").and_then(Value::as_array) {
+            // Qwen Code: parts of thought-marked text, function calls, and
+            // function results (the last contribute nothing here).
+            for part in parts {
+                if let Some(name) = part.get("functionCall").and_then(|c| c.get("name")).and_then(Value::as_str) {
+                    push_tool(&mut turn.tools, name);
+                } else if !part.get("thought").and_then(Value::as_bool).unwrap_or(false) {
+                    push_answer(&mut turn.answer, part.get("text").and_then(Value::as_str).unwrap_or_default());
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The text of a prompt record — Claude's `message.content` (a string or text
+/// blocks) or Qwen's `message.parts`.
+fn prompt_text(record: &Value) -> String {
+    match message(record).get("content").or_else(|| message(record).get("parts")) {
+        Some(Value::String(text)) => text.trim().to_string(),
+        Some(Value::Array(items)) => items
+            .iter()
+            .filter(|i| i.get("type").and_then(Value::as_str) == Some("text") || (i.get("type").is_none() && i.get("text").is_some()))
+            .filter_map(|i| i.get("text").and_then(Value::as_str))
+            .collect::<Vec<_>>()
+            .join("\n")
+            .trim()
+            .to_string(),
+        _ => String::new(),
+    }
+}
+
+fn message(record: &Value) -> &Value {
+    record.get("message").unwrap_or(&Value::Null)
+}
+
+fn push_answer(answer: &mut String, text: &str) {
+    let text = text.trim();
+    if text.is_empty() {
+        return;
+    }
+    if !answer.is_empty() {
+        answer.push('\n');
+    }
+    answer.push_str(text);
+}
+
+fn push_tool(tools: &mut Vec<String>, name: &str) {
+    if name.is_empty() || tools.iter().any(|t| t == name) {
+        return;
+    }
+    tools.push(name.to_string());
+}
+
+/// The LAST `away_summary` record Claude Code wrote into the transcript,
+/// without its "turn off recaps" suffix, and how many prompts preceded it.
+pub fn away_summary(transcript: &str) -> Option<AwaySummary> {
+    let mut found: Option<AwaySummary> = None;
+    let mut prompts = 0usize;
+    for line in transcript.lines() {
+        let Ok(record) = serde_json::from_str::<Value>(line) else { continue };
+        if is_prompt(&record) {
+            prompts += 1;
+        } else if record.get("type").and_then(Value::as_str) == Some("system")
+            && record.get("subtype").and_then(Value::as_str) == Some("away_summary")
+        {
+            let text = record.get("content").and_then(Value::as_str).unwrap_or_default();
+            found = Some(AwaySummary {
+                text: text.strip_suffix(RECAP_SUFFIX).unwrap_or(text).trim().to_string(),
+                at: record.get("timestamp").and_then(Value::as_str).unwrap_or_default().to_string(),
+                turn: prompts,
+            });
+        }
+    }
+    found
+}
+
+/// The instruction for a small model to (re)write the recap. With no
+/// `previous` (or `full`), every turn is shown; otherwise the previous recap
+/// goes in as JSON and only the turns after it, so the model updates instead
+/// of redoing. The whole prompt stays under [`PROMPT_BUDGET`] chars: newest
+/// turns are kept whole first, and the turn that no longer fits whole is
+/// clipped.
+/// `language` is the one picked in Settings (`"Russian"`), or empty for the
+/// language the user writes in.
+pub fn build_prompt(previous: Option<&Recap>, turns: &[Turn], full: bool, language: &str) -> String {
+    let previous = if full { None } else { previous };
+    let start = previous.map_or(0, |p| p.turns.min(turns.len()));
+
+    let lang = if language.trim().is_empty() {
+        "the language of the USER lines below (if they write Russian, answer in Russian), not the assistant's".to_string()
+    } else {
+        language.trim().to_string()
+    };
+    let mut out = format!(
+        "You keep a short recap of a coding session so it can be picked back up \
+         later. Write every value in {lang}. Reply with ONLY \
+         a JSON object — no markdown fences, no text around it — with exactly these \
+         keys:\n\
+         \"now\": one line, at most 80 chars, what the session is doing right now.\n\
+         \"done\": at most 3 short items, what was achieved.\n\
+         \"how\": at most 2 sentences, how the result works now.\n\
+         \"yours\": a question or decision the assistant last asked the user for and \
+         didn't get yet; \"\" if it isn't waiting on the user. Never the assistant's \
+         own next step.\n\
+         \"topics\": the separate questions or threads the user raised — an array of \
+         {{\"title\": at most 40 chars, \"status\": \"open\"/\"done\", \"fromTurn\": \
+         first turn it spans, \"toTurn\": last turn it spans}}.\n",
+    );
+
+    match previous {
+        Some(prev) => {
+            out.push_str("\nThe recap so far, to update (JSON): ");
+            out.push_str(&serde_json::to_string(prev).unwrap_or_default());
+            out.push('\n');
+        }
+        None => out.push_str("\nSummarise the whole session.\n"),
+    }
+
+    out.push_str("\nTurns, numbered from 1:\n");
+
+    let mut budget = PROMPT_BUDGET.saturating_sub(out.chars().count() + MARGIN);
+    let mut sections: Vec<String> = Vec::new();
+    for (idx, turn) in turns[start..].iter().enumerate().rev() {
+        let tools = if turn.tools.is_empty() { String::new() } else { format!(" (used {})", turn.tools.join(", ")) };
+        let head = format!("Turn {}{tools}\nUSER: ", start + idx + 1);
+        let (prompt, answer) = (clip(&turn.prompt, PROMPT_CAP), clip(&turn.answer, ANSWER_CAP));
+        let whole = head.chars().count() + prompt.chars().count() + 13 + answer.chars().count() + 1;
+        if whole <= budget {
+            budget -= whole;
+            sections.push(format!("{head}{prompt}\nASSISTANT: {answer}\n"));
+        } else {
+            // Only room for a clipped version of this turn; older turns are
+            // dropped whole.
+            if budget > 14 + head.chars().count() {
+                let room = budget - head.chars().count() - 14;
+                sections.push(format!(
+                    "{head}{}\nASSISTANT: {}\n",
+                    clip(&turn.prompt, room / 2),
+                    clip(&turn.answer, room - room / 2),
+                ));
+            }
+            break;
+        }
+    }
+    sections.reverse();
+    out.push_str(&sections.concat());
+    out
+}
+
+/// `text` cut to `max` chars at a word, with an ellipsis when it was cut.
+fn shorten(text: &str, max: usize) -> String {
+    let text = text.trim();
+    if text.chars().count() <= max {
+        return text.to_string();
+    }
+    let head: String = text.chars().take(max - 1).collect();
+    let cut = head.rfind(' ').filter(|&i| i > max / 2).unwrap_or(head.len());
+    format!("{}…", head[..cut].trim_end())
+}
+
+fn clip(text: &str, max_chars: usize) -> String {
+    text.chars().take(max_chars).collect()
+}
+
+/// Reads a model's answer into a `Recap`. Tolerant: everything from the first
+/// `{` to the last `}` is taken (fences and chat around it are ignored),
+/// missing keys default, `now` is clamped to 80 chars and `done` to 3 items.
+/// `turns`, `model` and `at` come from the caller, never the model.
+pub fn parse_recap(raw: &str, turns: usize, model: &str, at: &str) -> Option<Recap> {
+    let start = raw.find('{')?;
+    let end = raw.rfind('}')?;
+    if end <= start {
+        return None;
+    }
+    let value: Value = serde_json::from_str(&raw[start..=end]).ok()?;
+
+    let topics = value
+        .get("topics")
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|t| {
+                    Some(Topic {
+                        title: t.get("title").and_then(Value::as_str)?.to_string(),
+                        status: if t.get("status").and_then(Value::as_str) == Some("done") {
+                            TopicStatus::Done
+                        } else {
+                            TopicStatus::Open
+                        },
+                        from_turn: t.get("fromTurn").and_then(Value::as_u64).unwrap_or(0) as usize,
+                        to_turn: t.get("toTurn").and_then(Value::as_u64).unwrap_or(0) as usize,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    Some(Recap {
+        now: shorten(value.get("now").and_then(Value::as_str).unwrap_or_default(), 80),
+        done: value
+            .get("done")
+            .and_then(Value::as_array)
+            .map(|items| items.iter().filter_map(Value::as_str).map(str::to_string).take(3).collect())
+            .unwrap_or_default(),
+        how: value.get("how").and_then(Value::as_str).unwrap_or_default().to_string(),
+        yours: value.get("yours").and_then(Value::as_str).unwrap_or_default().to_string(),
+        topics,
+        turns,
+        model: model.to_string(),
+        at: at.to_string(),
+    })
+}
+
+/// Where an agent keeps this session's transcript. Claude Code writes
+/// `claude_root/<encoded cwd>/<id>.jsonl`; Qwen Code writes
+/// `qwen_root/<encoded cwd, lowercased>/chats/<id>.jsonl`.
+pub fn transcript_path(agent: &str, cwd: &str, session_id: &str, claude_root: &Path, qwen_root: &Path) -> PathBuf {
+    let encoded = encode_project_dir(cwd);
+    match agent {
+        "qwen" => qwen_root.join(encoded.to_lowercase()).join("chats").join(format!("{session_id}.jsonl")),
+        _ => claude_root.join(encoded).join(format!("{session_id}.jsonl")),
+    }
+}
+
+/// A session id that is safe as a file name: an agent's UUID, never a path.
+pub fn valid_session_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 128 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+/// Writes the recap to `<dir>/<session_id>.json`, creating `dir` if needed.
+pub fn save(dir: &Path, session_id: &str, recap: &Recap) -> std::io::Result<()> {
+    fs::create_dir_all(dir)?;
+    fs::write(dir.join(format!("{session_id}.json")), serde_json::to_string_pretty(recap)?)
+}
+
+/// The stored recap for a session, if there is one.
+pub fn load(dir: &Path, session_id: &str) -> Option<Recap> {
+    serde_json::from_str(&fs::read_to_string(dir.join(format!("{session_id}.json"))).ok()?).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn turns_read_claude_transcripts() {
+        let transcript = [
+            r#"{"type":"user","message":{"content":"fix the bug"}}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"On it."},{"type":"tool_use","name":"Read"},{"type":"tool_use","name":"Read"},{"type":"tool_use","name":"Edit"}]}}"#,
+            r#"{"type":"user","isMeta":true,"message":{"content":"caveat"}}"#,
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"x"}]}}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Fixed."}]}}"#,
+            r#"{"type":"user","message":{"content":"next"}}"#,
+        ]
+        .join("\n");
+        let got = turns(&transcript);
+        assert_eq!(got.len(), 2);
+        assert_eq!(got[0].prompt, "fix the bug");
+        assert_eq!(got[0].answer, "On it.\nFixed.");
+        assert_eq!(got[0].tools, vec!["Read".to_string(), "Edit".to_string()]);
+        assert_eq!(got[1].prompt, "next");
+        assert_eq!(got[1].answer, "");
+    }
+
+    #[test]
+    fn turns_read_qwen_transcripts() {
+        let transcript = [
+            r#"{"type":"user","message":{"role":"user","parts":[{"text":"hello"}]}}"#,
+            r#"{"type":"assistant","message":{"role":"model","parts":[{"text":"thinking hard","thought":true},{"text":"Hi! "},{"functionCall":{"name":"ls","args":{}}}]}}"#,
+            r#"{"type":"assistant","message":{"role":"model","parts":[{"functionResponse":{"name":"ls","response":{}}},{"text":"There."}]}}"#,
+        ]
+        .join("\n");
+        let got = turns(&transcript);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].prompt, "hello");
+        assert_eq!(got[0].answer, "Hi!\nThere.");
+        assert_eq!(got[0].tools, vec!["ls".to_string()]);
+    }
+
+    #[test]
+    fn the_away_summary_is_the_last_one_and_loses_its_suffix() {
+        let transcript = [
+            r#"{"type":"user","message":{"content":"p1"}}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"a1"}]}}"#,
+            r#"{"type":"system","subtype":"away_summary","content":"First (turn off recaps in /config)","timestamp":"2026-01-01T00:00:00Z"}"#,
+            r#"{"type":"user","message":{"content":"p2"}}"#,
+            r#"{"type":"system","subtype":"away_summary","content":"Second (turn off recaps in /config)","timestamp":"2026-01-02T00:00:00Z"}"#,
+        ]
+        .join("\n");
+        let got = away_summary(&transcript).expect("a summary");
+        assert_eq!(got.text, "Second");
+        assert_eq!(got.at, "2026-01-02T00:00:00Z");
+        assert_eq!(got.turn, 2);
+        assert!(away_summary("no records here").is_none());
+    }
+
+    #[test]
+    fn build_prompt_updates_incrementally_and_stays_under_budget() {
+        let previous = Recap { turns: 1, ..Default::default() };
+        let turns = vec![
+            Turn { prompt: "first".into(), answer: "old answer".into(), tools: vec![] },
+            Turn { prompt: "second".into(), answer: "x".repeat(50_000), tools: vec![] },
+        ];
+        let prompt = build_prompt(Some(&previous), &turns, false, "");
+        assert!(prompt.chars().count() < 24_000, "{} chars", prompt.chars().count());
+        assert!(prompt.contains("Turn 2"), "the new turn must be there");
+        assert!(!prompt.contains("Turn 1"), "the old turn must not be re-shown");
+        assert!(prompt.contains("\"turns\":1"), "the previous recap goes in as JSON");
+        assert!(prompt.contains("second"));
+        assert!(!prompt.contains("old answer"));
+    }
+
+    #[test]
+    fn build_prompt_full_ignores_the_previous_recap() {
+        let turns = vec![
+            Turn { prompt: "one".into(), answer: "uno".into(), tools: vec![] },
+            Turn { prompt: "two".into(), answer: "dos".into(), tools: vec![] },
+        ];
+        assert!(build_prompt(None, &turns, false, "").contains("Turn 1"));
+        let forced = build_prompt(Some(&Recap { turns: 1, ..Default::default() }), &turns, true, "");
+        assert!(forced.contains("Turn 1"), "full re-summarises everything");
+        assert!(!forced.contains("The recap so far"));
+    }
+
+    #[test]
+    fn a_long_session_shows_every_turn_briefly_with_its_tools() {
+        let turns: Vec<Turn> = (1..=20)
+            .map(|i| Turn { prompt: format!("question {i} {}", "q".repeat(3_000)), answer: "a".repeat(3_000), tools: vec!["Edit".into(), "Bash".into()] })
+            .collect();
+        let prompt = build_prompt(None, &turns, true, "");
+        assert!(prompt.chars().count() < 24_000, "{} chars", prompt.chars().count());
+        assert!(prompt.contains("Turn 1 (used Edit, Bash)\nUSER: question 1 "), "the oldest turn is still there");
+        assert!(prompt.contains("Turn 20 (used Edit, Bash)"));
+    }
+
+    #[test]
+    fn a_long_now_is_cut_at_a_word() {
+        assert_eq!(shorten("short", 80), "short");
+        let cut = shorten("Implementing Session Recap feature (stage 1-2): backend recap model in Rust + Settings", 80);
+        assert!(cut.ends_with('…') && !cut.contains("Setti") && cut.chars().count() <= 80, "{cut}");
+    }
+
+    #[test]
+    fn a_picked_language_replaces_the_users_own() {
+        let turns = vec![Turn { prompt: "привет".into(), answer: "hi".into(), tools: vec![] }];
+        assert!(build_prompt(None, &turns, false, "").contains("language of the USER lines"));
+        let fixed = build_prompt(None, &turns, false, "English");
+        assert!(fixed.contains("Write every value in English.") && !fixed.contains("USER lines below ("));
+    }
+
+    #[test]
+    fn a_session_id_is_never_a_path() {
+        assert!(valid_session_id("314d1b84-9ddf-486f-9386-868c8b456ae8"));
+        assert!(!valid_session_id("../settings"));
+        assert!(!valid_session_id("a/b"));
+        assert!(!valid_session_id(""));
+    }
+
+    #[test]
+    fn parse_recap_tolerates_fences_and_junk() {
+        let raw = "Here you go:\n```json\n{\"now\":\"working\",\"done\":[\"a\",\"b\",\"c\",\"d\"],\"how\":\"it works\",\"yours\":\"approval\",\"topics\":[{\"title\":\"bug\",\"status\":\"done\",\"fromTurn\":1,\"toTurn\":2},{\"status\":\"weird\"}]}\n```\nenjoy!";
+        let got = parse_recap(raw, 4, "m1", "2026-12-14").expect("parsed");
+        assert_eq!(got.now, "working");
+        assert_eq!(got.done, vec!["a".to_string(), "b".into(), "c".into()]);
+        assert_eq!(got.topics.len(), 1);
+        assert_eq!(got.topics[0].status, TopicStatus::Done);
+        assert_eq!(got.turns, 4);
+        assert_eq!(got.model, "m1");
+        assert_eq!(got.at, "2026-12-14");
+        assert!(parse_recap("no braces at all", 0, "", "").is_none());
+        let long = parse_recap(&format!("{{\"now\":\"{}\"}}", "n".repeat(100)), 0, "", "").unwrap();
+        assert_eq!(long.now.chars().count(), 80);
+    }
+
+    #[test]
+    fn transcript_paths_follow_both_agents() {
+        let cwd = r"D:\Development\prog\tmp";
+        assert_eq!(
+            transcript_path("claude", cwd, "s1", Path::new("/claude"), Path::new("/qwen")),
+            Path::new("/claude").join("D--Development-prog-tmp").join("s1.jsonl")
+        );
+        assert_eq!(
+            transcript_path("qwen", cwd, "s1", Path::new("/claude"), Path::new("/qwen")),
+            Path::new("/qwen").join("d--development-prog-tmp").join("chats").join("s1.jsonl")
+        );
+    }
+
+    #[test]
+    fn a_saved_recap_comes_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let recap = Recap {
+            now: "finishing up".into(),
+            done: vec!["tests pass".into()],
+            how: "It works.".into(),
+            yours: String::new(),
+            topics: vec![Topic { title: "bug".into(), status: TopicStatus::Open, from_turn: 1, to_turn: 2 }],
+            turns: 2,
+            model: "small".into(),
+            at: "2026-12-14T00:00:00Z".into(),
+        };
+        let recaps = dir.path().join("recaps");
+        save(&recaps, "s1", &recap).unwrap();
+        assert_eq!(load(&recaps, "s1").as_ref(), Some(&recap));
+        assert_eq!(load(&recaps, "nope"), None);
+    }
+}

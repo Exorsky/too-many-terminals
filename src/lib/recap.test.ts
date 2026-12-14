@@ -1,0 +1,60 @@
+import { describe, expect, it } from 'vitest';
+import { needsRefresh, nowLine, recapKey, type RecapPrefs } from './recap';
+import type { Recap, SessionRecap, Tab } from '@/types';
+
+const prefs: RecapPrefs = {
+  recapEnabled: true, recapUseAwaySummary: true, recapOwn: 'missing', recapModel: 'haiku', recapLanguage: '', recapTopics: true,
+};
+const recap = (turns: number, now = 'Fixing the hook'): Recap => ({
+  now, done: [], how: '', yours: '', topics: [], turns, model: 'Haiku', at: '',
+});
+const view = (turns: number, own?: number, away?: number): SessionRecap => ({
+  turns,
+  recap: own === undefined ? null : recap(own),
+  away: away === undefined ? null : { text: 'Built the picker. Tests pass.', at: '', turn: away },
+});
+
+describe('needsRefresh', () => {
+  it('asks the model when new turns are past both recaps', () => {
+    expect(needsRefresh(view(3, 2), prefs, false)).toBe(true);
+    expect(needsRefresh(view(3), prefs, false)).toBe(true);
+  });
+
+  it('never mid-turn, never with nothing new, never when off', () => {
+    expect(needsRefresh(view(3, 2), prefs, true)).toBe(false);
+    expect(needsRefresh(view(3, 3), prefs, false)).toBe(false);
+    expect(needsRefresh(view(0), prefs, false)).toBe(false);
+    expect(needsRefresh(view(3, 2), { ...prefs, recapEnabled: false }, false)).toBe(false);
+    expect(needsRefresh(view(3, 2), { ...prefs, recapOwn: 'never' }, false)).toBe(false);
+  });
+
+  it("skips the call while Claude's own summary covers every turn — unless told always", () => {
+    expect(needsRefresh(view(3, 1, 3), prefs, false)).toBe(false);
+    expect(needsRefresh(view(3, 1, 2), prefs, false)).toBe(true);
+    expect(needsRefresh(view(3, 1, 3), { ...prefs, recapUseAwaySummary: false }, false)).toBe(true);
+    expect(needsRefresh(view(3, 1, 3), { ...prefs, recapOwn: 'always' }, false)).toBe(true);
+  });
+});
+
+describe('nowLine', () => {
+  it('the newer of the two recaps speaks', () => {
+    expect(nowLine(view(3, 3, 2), prefs)).toBe('Fixing the hook');
+    expect(nowLine(view(4, 2, 4), prefs)).toBe('Built the picker.');
+    expect(nowLine(view(4, 2, 4), { ...prefs, recapUseAwaySummary: false })).toBe('Fixing the hook');
+  });
+
+  it('nothing to say is null, so the section hides', () => {
+    expect(nowLine(null, prefs)).toBeNull();
+    expect(nowLine(view(2), prefs)).toBeNull();
+  });
+});
+
+describe('recapKey', () => {
+  const tab = { kind: 'claude', resumeSessionId: 's1' } as Tab;
+  it('an agent session with a transcript has one; a shell or a fresh session not', () => {
+    expect(recapKey(tab)).toEqual({ sessionId: 's1', agent: 'claude' });
+    expect(recapKey({ ...tab, agent: 'qwen' })).toEqual({ sessionId: 's1', agent: 'qwen' });
+    expect(recapKey({ ...tab, kind: 'shell' })).toBeNull();
+    expect(recapKey({ ...tab, resumeSessionId: null })).toBeNull();
+  });
+});
