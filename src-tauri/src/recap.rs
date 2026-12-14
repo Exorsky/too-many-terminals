@@ -184,6 +184,7 @@ fn push_tool(tools: &mut Vec<String>, name: &str) {
 
 /// The LAST `away_summary` record Claude Code wrote into the transcript,
 /// without its "turn off recaps" suffix, and how many prompts preceded it.
+#[cfg(test)]
 pub fn away_summary(transcript: &str) -> Option<AwaySummary> {
     scan(transcript).1
 }
