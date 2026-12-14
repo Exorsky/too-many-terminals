@@ -50,6 +50,7 @@ vi.mock('@/lib/ipc', () => {
     onCliStart: ok(noop),
     cliReply: ok(undefined),
     hasTranscript: ok(true),
+    qwenModels: ok({ models: [], defaultId: null }),
     onTabWrite: ok(noop),
     getSessionActivity: ok(null),
     onPtyExit: ok(noop),
@@ -852,7 +853,7 @@ describe('starting a session', () => {
     await ready();
 
     await userEvent.click(screen.getByRole('button', { name: /New session/ }));
-    await userEvent.click(await screen.findByRole('radio', { name: /Claude \+ Shell/ }));
+    await userEvent.click(await screen.findByRole('radio', { name: /Agent \+ Shell/ }));
     await userEvent.click(screen.getByRole('button', { name: 'Start session' }));
 
     await waitFor(() => expect(document.querySelectorAll('[data-pane-tab]')).toHaveLength(2));

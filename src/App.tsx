@@ -47,7 +47,7 @@ import { confirmAction } from '@/lib/confirm';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import NewSessionDialog from '@/components/NewSessionDialog';
 import type { AgentId, AppView, SessionHistoryEntry, SessionWorktree, ShellOption, Tab, TabStatus, Task } from '@/types';
-import { AGENT_LABEL, lastAgent, lastQwenModel, type NewSessionAgent } from '@/lib/agents';
+import { AGENT_LABEL, agentLabel, lastAgent, lastQwenModel, type NewSessionAgent } from '@/lib/agents';
 
 const INITIAL_COLS = 120;
 const INITIAL_ROWS = 40;
@@ -319,9 +319,9 @@ export default function App() {
     if (!notificationsRef.current || prev === undefined) return;
     if (document.hasFocus() && visibleTabIdsRef.current.has(tabId)) return;
     const tab = tabsRef.current.find((t) => t.id === tabId);
-    // A Qwen session says so: the notification is read away from the app,
-    // where the row's agent tag can't be seen.
-    const name = tab?.agent === 'qwen' ? `Qwen · ${tab.name}` : tab?.name ?? 'Claude';
+    // A session on another model says which: the notification is read away
+    // from the app, where the row's agent tag can't be seen.
+    const name = tab?.agent === 'qwen' ? `${agentLabel(tab)} · ${tab.name}` : tab?.name ?? 'Claude';
     if (status === 'requires_response') {
       // Same words the row shows, so you can decide from the notification.
       const asking = askDetail(detail, tab?.status === 'working' ? tab.statusDetail : undefined);

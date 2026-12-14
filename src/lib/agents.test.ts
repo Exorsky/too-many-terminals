@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Tab } from '@/types';
-import { agentCounts, modelShortName, pickModel } from './agents';
+import { agentCounts, agentLabel, modelShortName, pickModel, rememberModels } from './agents';
 import { isUnnamed, nestChildren, restoreTab, rowDetail, toSavedTab } from './sessions';
 
 const basalt = { id: 'Qwen4-35B-A3B', name: 'Qwen4 35B-A3B NVFP4 (Basalt)', baseUrl: 'http://127.0.0.1:8081/v1', up: true };
@@ -79,4 +79,12 @@ it('a Qwen session is unnamed as "Qwen" until auto-named', () => {
   expect(isUnnamed('Qwen')).toBe(true);
   expect(isUnnamed('Claude')).toBe(true);
   expect(isUnnamed('Fix the build')).toBe(false);
+});
+
+it('names a session by the model it runs on, not the CLI underneath', () => {
+  expect(agentLabel({})).toBe('Claude');
+  expect(agentLabel({ agent: 'qwen' })).toBe('Qwen');
+  rememberModels([{ id: 'basalt', name: 'Qwen4 (Basalt)', baseUrl: 'http://x/v1', up: true }]);
+  expect(agentLabel({ agent: 'qwen', model: 'basalt' })).toBe('Basalt');
+  expect(agentLabel({ agent: 'qwen', model: 'openai/gpt-5' })).toBe('openai/gpt-5');
 });

@@ -11,6 +11,21 @@ listed here; see `git log` for the full history.
 
 ## [Unreleased]
 
+### Changed
+
+- **New Session picks a model, not "Claude or Qwen".** One list: Claude, then
+  every model in your Qwen Code settings (`~/.qwen/settings.json`
+  `modelProviders`): a local server, OpenRouter, any OpenAI-compatible API.
+  Pane tabs and notifications name the model instead of saying "Qwen".
+
+### Fixed
+
+- **A turn that ends on an API error no longer looks busy forever.** Claude
+  Code and Qwen Code fire StopFailure instead of Stop when a request fails
+  (a rate limit, a local server out of RAM); the app now listens, and the
+  session turns to waiting on you with the error. `tmt wait` returns
+  `needs_input` with it instead of hanging.
+
 ## [0.33.0] - 2026-12-13
 
 ### Added

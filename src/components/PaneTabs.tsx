@@ -3,8 +3,7 @@ import { File, SquareTerminal, Sparkles, FolderTree, X, GitCompare } from 'lucid
 import { VIEW_MIME } from '@/lib/dnd';
 import { contentKey, type PaneContent } from '@/lib/panes';
 import { sessionState, STATE_DOT } from '@/lib/sessions';
-import { agentOf } from '@/lib/sessions';
-import { AGENT_LABEL } from '@/lib/agents';
+import { AGENT_LABEL, agentLabel } from '@/lib/agents';
 import { cn } from '@/lib/utils';
 import type { Tab } from '@/types';
 
@@ -55,7 +54,7 @@ function describe(content: PaneContent, tabs: Tab[], ownSessionId: string | null
     : content.tool === 'shell'
       ? <SquareTerminal size={12} className="shrink-0 text-muted-foreground" />
       : <FolderTree size={12} className="shrink-0 text-muted-foreground" />;
-  const tool = content.tool === 'claude' ? AGENT_LABEL[session ? agentOf(session) : 'claude']
+  const tool = content.tool === 'claude' ? (session ? agentLabel(session) : AGENT_LABEL.claude)
     : content.tool === 'files' ? 'Files'
     : content.n && content.n > 1 ? `Shell ${content.n}` : 'Shell';
   const own = content.sessionId === ownSessionId;

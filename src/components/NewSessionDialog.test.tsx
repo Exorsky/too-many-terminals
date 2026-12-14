@@ -15,6 +15,7 @@ const tab = (id: string, name: string, over: Partial<Tab> = {}): Tab => ({
 });
 
 beforeEach(() => {
+  vi.mocked(ipc.qwenModels).mockResolvedValue({ models: [], defaultId: null });
   vi.clearAllMocks();
   resetSettingsForTest();
   clearIssueCache();
@@ -100,27 +101,36 @@ describe('New session with Qwen', () => {
     return onStart;
   }
 
-  it('lists the servers, keeps a down one out of reach, and starts on the one that answers', async () => {
+  it('lists Claude and the user’s own models, keeps a down one out of reach, and starts on the one picked', async () => {
     const onStart = renderPlain();
-    fireEvent.click(screen.getByRole('radio', { name: /Qwen$/ }));
     await waitFor(() => expect(screen.getByText('not answering')).toBeInTheDocument());
+    expect(screen.getByRole('radio', { name: /Claude Code$/ })).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByRole('radio', { name: /Strata/ })).toBeDisabled();
-    expect(screen.getByRole('radio', { name: /Basalt/ })).toHaveAttribute('aria-checked', 'true');
 
+    fireEvent.click(screen.getByRole('radio', { name: /Basalt/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Start session' }));
     expect(onStart).toHaveBeenCalledWith('/p', 'claude', '', undefined, { agent: 'qwen', model: 'basalt', worktree: false });
-    // Remembered: the next dialog, and ⌘N, start Qwen.
+    // Remembered: the next dialog, and ⌘N, start on that model.
     expect(localStorage.getItem('tmt.lastAgent')).toBe('qwen');
+    expect(localStorage.getItem('tmt.lastQwenModel')).toBe('basalt');
   });
 
-  it('can’t start when no server answers', async () => {
+  it('preselects the last model if it answers', async () => {
+    localStorage.setItem('tmt.lastAgent', 'qwen');
+    localStorage.setItem('tmt.lastQwenModel', 'basalt');
+    renderPlain();
+    await waitFor(() => expect(screen.getByRole('radio', { name: /Basalt/ })).toHaveAttribute('aria-checked', 'true'));
+  });
+
+  it('falls back to Claude when the last model doesn’t answer', async () => {
+    localStorage.setItem('tmt.lastAgent', 'qwen');
     vi.mocked(ipc.qwenModels).mockResolvedValue({
       defaultId: null, models: [{ id: 'strata', name: 'Strata', baseUrl: 'http://x/v1', up: false }],
     });
-    renderPlain();
-    fireEvent.click(screen.getByRole('radio', { name: /Qwen$/ }));
-    await waitFor(() => expect(screen.getByText(/None of them answers/)).toBeInTheDocument());
-    expect(screen.getByRole('button', { name: 'Start session' })).toBeDisabled();
+    const onStart = renderPlain();
+    await waitFor(() => expect(screen.getByRole('radio', { name: /Claude Code$/ })).toHaveAttribute('aria-checked', 'true'));
+    fireEvent.click(screen.getByRole('button', { name: 'Start session' }));
+    expect(onStart).toHaveBeenCalledWith('/p', 'claude', '', undefined, { agent: 'claude', worktree: false });
   });
 
   it('ticks "Own branch" when another session is already live in that project', () => {

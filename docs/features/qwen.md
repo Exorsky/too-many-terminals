@@ -73,7 +73,10 @@ redraws the screen once the session is shown.
 Qwen Code has the same hook events under the same names as Claude Code, the
 same entry shape (`matcher` / `hooks[]` / `command`) and the same stdin
 fields. The hook client (`hooks::run_hook_client`) and the pipe server are
-therefore shared. Three things differ:
+therefore shared, StopFailure included: a turn that ends on an API error
+(Basalt's "RAM low … request stopped", after Qwen's three retries) fires it
+instead of Stop, and the row turns to waiting on you with the error, rather
+than looking busy or idle with nothing to show why. Three things differ:
 
 - **Where the hooks live.** Qwen runs a project's own hooks only in a trusted
   folder, while the user's settings apply everywhere. So
@@ -101,18 +104,26 @@ SessionStart's `session_id` and the transcript name all agree.
 Auto-naming stays on Claude's Haiku (`namer.rs`) for both agents: it only
 needs the first prompt's text.
 
-## Picking a server
+## Picking a model
 
-The app keeps no list of servers. `qwen.rs` reads `modelProviders.openai[]`
+New Session has one **Model** list: Claude, then every model the user set up
+for Qwen Code. Nothing in it is about Qwen in particular: Qwen Code is the
+harness that drives any OpenAI-compatible model, so a local server, OpenRouter
+or any other provider shows up once it's an entry in `modelProviders.openai[]`
+(`baseUrl`, `envKey` naming the key's variable, `id` as the provider names the
+model). OpenRouter's `/models` answers without a key, so it shows as up.
+
+The app keeps no list of models. `qwen.rs` reads `modelProviders.openai[]`
 from `~/.qwen/settings.json` and asks each server `GET <baseUrl>/models` with a
 2s timeout, all at once. That route exists on every OpenAI-compatible server,
-so no server-specific health check is needed. New Session lists the servers
-once Qwen is picked. One that's down shows "not answering" and can't be
-picked. With none answering, Start is disabled. The app never starts a server
+so no server-specific health check is needed. New Session asks on every
+opening, in the background, and lists Claude at once. One that's down shows
+"not answering" and can't be picked. The app never starts a server
 itself: each one takes the whole GPU.
 
-The preselected server is the last one picked if it answers, else Qwen's own
-`model.name`, else the first that answers (`pickModel`). The last agent and
+When the last pick was one of these models, the preselected one is that model
+if it answers, else Qwen's own `model.name`, else the first that answers
+(`pickModel`); with none answering, Claude. The last agent and
 server are kept in `localStorage`, so ⌘N starts the agent you last picked.
 
 Availability is plain text, not a colour: green, yellow and orange belong to a
@@ -127,10 +138,11 @@ shape rather than colour because Claude's brand orange reads as the
 - **Sidebar rows and the command palette** tag every agent session, but only
   once a Qwen session exists. A Claude-only list looks as it always did.
 - **The session tab strip and Project Home** tag Qwen sessions.
-- **The pane tab** says "Qwen" where it said "Claude".
+- **The pane tab** names the model ("Basalt", "openai/gpt-5"), not the CLI
+  (`agentLabel`).
+- **Notifications** read "<model> · <name>", because they're read away from the app.
 - **The inspector** has Agent (with the server's short name, the part of its
   label in parentheses) and Branch.
-- **Notifications** read "Qwen · <name>", because they're read away from the app.
 - **The palette** matches "qwen" and "claude".
 
 The ledger counts per agent from the original proposal were dropped: the
