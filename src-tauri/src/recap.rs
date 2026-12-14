@@ -225,6 +225,28 @@ pub fn scan(transcript: &str) -> (usize, Option<AwaySummary>) {
     (prompts, found)
 }
 
+/// What the recap is written in: the language picked in Settings, or else the
+/// one the person writes in — shown by a line of theirs, quoted. "The
+/// language of the USER lines" alone was followed one recap and not the next
+/// (Haiku, a Russian session: titles came back in English); a sample isn't
+/// misread.
+fn language_rule(language: &str, turns: &[Turn]) -> String {
+    if !language.trim().is_empty() {
+        return language.trim().to_string();
+    }
+    let sample = turns.iter().rev().map(|t| t.prompt.trim()).find(|p| p.chars().filter(|c| c.is_alphabetic()).count() >= 12);
+    match sample {
+        Some(p) => format!(
+            "the same language as this line the user wrote: \"{}\" — not the assistant's language, even where \
+             the session is full of English terms. Every value and every topic title in that language; only \
+             names stay as they are (OpenRouter, Fork, file and function names). If the recap so far is in \
+             another language, translate it",
+            clip(&p.replace(['\n', '"'], " "), 160).trim()
+        ),
+        None => "the language of the USER lines below, not the assistant's".to_string(),
+    }
+}
+
 /// The instruction for a small model to (re)write the recap. With no
 /// `previous` (or `full`), every turn is shown; otherwise the previous recap
 /// goes in as JSON and only the turns after it, so the model updates instead
@@ -237,11 +259,7 @@ pub fn build_prompt(previous: Option<&Recap>, turns: &[Turn], full: bool, langua
     let previous = if full { None } else { previous };
     let start = previous.map_or(0, |p| p.turns.min(turns.len()));
 
-    let lang = if language.trim().is_empty() {
-        "the language of the USER lines below (if they write Russian, answer in Russian), not the assistant's".to_string()
-    } else {
-        language.trim().to_string()
-    };
+    let lang = language_rule(language, turns);
     let mut out = format!(
         "You keep a short recap of a coding session so it can be picked back up \
          later. Write every value (now, each done item, how, yours and every topic title) in {lang}. Reply with ONLY \
@@ -316,11 +334,7 @@ pub fn build_prompt(previous: Option<&Recap>, turns: &[Turn], full: bool, langua
 /// `build_prompt`: the one picked in Settings, or empty for the language the
 /// user writes in.
 pub fn brief_prompt(recap: &Recap, topic: &Topic, turns: &[Turn], language: &str) -> String {
-    let lang = if language.trim().is_empty() {
-        "the language of the USER lines below (if they write Russian, answer in Russian), not the assistant's".to_string()
-    } else {
-        language.trim().to_string()
-    };
+    let lang = language_rule(language, turns);
     let mut out = format!(
         "A coding session covered several topics; a new session will continue only ONE of them. Write that new \
          session's FIRST MESSAGE in {lang}: a handover from the previous session's assistant to the next agent. \
@@ -647,6 +661,8 @@ mod tests {
         let topic = Topic { title: "t".into(), status: TopicStatus::Open, from_turn: 1, to_turn: 1 };
         let turns = vec![Turn { prompt: "q".into(), answer: "a".into(), tools: vec![] }];
         assert!(brief_prompt(&recap, &topic, &turns, "").contains("language of the USER lines"));
+        let ru = vec![Turn { prompt: "давай вынесем провайдеров".into(), answer: "a".into(), tools: vec![] }];
+        assert!(brief_prompt(&recap, &topic, &ru, "").contains("this line the user wrote: \"давай вынесем провайдеров\""));
         assert!(brief_prompt(&recap, &topic, &turns, "English").contains("in English: a handover"));
     }
 
@@ -672,7 +688,9 @@ mod tests {
     #[test]
     fn a_picked_language_replaces_the_users_own() {
         let turns = vec![Turn { prompt: "привет".into(), answer: "hi".into(), tools: vec![] }];
-        assert!(build_prompt(None, &turns, false, "").contains("language of the USER lines"));
+        assert!(build_prompt(None, &turns, false, "").contains("language of the USER lines"), "no line long enough to show");
+        let ru = vec![Turn { prompt: "почини, пожалуйста, хук остановки".into(), answer: "done".into(), tools: vec![] }];
+        assert!(build_prompt(None, &ru, false, "").contains("the same language as this line the user wrote: \"почини, пожалуйста, хук остановки\""));
         let fixed = build_prompt(None, &turns, false, "English");
         assert!(fixed.contains("every topic title) in English.") && !fixed.contains("USER lines below ("));
     }
