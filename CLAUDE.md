@@ -52,3 +52,4 @@ Feature and architecture docs live in `docs/` — **keep them updated when featu
 - All frontend↔backend calls go through `src/lib/ipc.ts` — never import `@tauri-apps/api` elsewhere. Tests mock this one module.
 - Rust modules keep Tauri types out of core logic (`pty.rs`, `session_history.rs`, `session_usage.rs`, `shell.rs` are plain Rust; `commands.rs` is the thin Tauri adapter) so they stay unit-testable.
 - New features need tests (vitest for frontend logic/components, cargo test for Rust) and a doc page under `docs/features/`.
+- **New features land in Settings too**: a switch to turn the feature off and its options (which model, when it shows…), on the Settings page where it belongs (see [docs/features/settings.md](docs/features/settings.md)). A feature with nothing to configure still gets its on/off switch.
