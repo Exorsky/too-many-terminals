@@ -65,13 +65,15 @@ export function forkPrompt(topic: RecapTopic): string {
 /** The open tab this recap topic was forked to, if any: the fork whose
  *  `fork.topic.title` equals the topic's, else — the recap model may retitle
  *  a topic between recaps, so `fromTurn` is the fallback — the one whose
- *  `fork.topic.fromTurn` equals the topic's. A done topic is never forked,
- *  so it has no link. */
-export function forkOf(topic: RecapTopic, forks: Tab[]): Tab | undefined {
+ *  `fork.topic.fromTurn` equals the topic's, among forks whose title matches
+ *  none of `topics` (so a fork found by title isn't claimed again by another
+ *  topic starting on the same turn). A done topic has no link. */
+export function forkOf(topic: RecapTopic, forks: Tab[], topics: RecapTopic[] = [topic]): Tab | undefined {
   if (topic.status !== 'open') return undefined;
   const withTopic = forks.filter((f) => f.fork?.topic);
+  const titled = new Set(topics.map((t) => t.title));
   return withTopic.find((f) => f.fork!.topic!.title === topic.title)
-    ?? withTopic.find((f) => f.fork!.topic!.fromTurn === topic.fromTurn);
+    ?? withTopic.find((f) => !titled.has(f.fork!.topic!.title) && f.fork!.topic!.fromTurn === topic.fromTurn);
 }
 
 /** A fork made as a copy of its parent that hasn't reported an id of its own

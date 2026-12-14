@@ -110,7 +110,7 @@ export function RecapBody({ view, prefs, busy, error, onReanalyze, onFork, forki
   onOpenFork?: (tabId: string) => void;
 }) {
   const fork = (topic: RecapTopic, i: number, mode: ForkMode) => onFork?.(topic, i, mode);
-  const forked = (t: RecapTopic) => (onOpenFork && forks ? forkOf(t, forks) : undefined);
+  const forked = (t: RecapTopic) => (onOpenFork && forks ? forkOf(t, forks, recap?.topics) : undefined);
   const recap: Recap | null = view?.recap ?? null;
   const away = prefs.recapUseAwaySummary ? view?.away ?? null : null;
   // Claude's own summary is shown when it's newer than ours, or there's no ours.

@@ -101,6 +101,11 @@ describe('forkOf', () => {
     expect(forkOf(topic('open', 'Old thread, revisited', 1), [forkTab('f1', 'x', renamed)])).toBeTruthy();
     // Neither the title nor the turn matches: no link.
     expect(forkOf(topic('open', 'Other', 2), [forkTab('f1', 'x', renamed)])).toBeUndefined();
+    // Another open topic on the same first turn doesn't claim a fork its title still names.
+    const both = [topic('open', 'Old thread', 1), topic('open', 'Providers', 1)];
+    const forks = [forkTab('f1', 'x', topicFork)];
+    expect(forkOf(both[0], forks, both)).toBe(forks[0]);
+    expect(forkOf(both[1], forks, both)).toBeUndefined();
   });
 
   it('a done topic, and forks with no topic field, have no link', () => {
