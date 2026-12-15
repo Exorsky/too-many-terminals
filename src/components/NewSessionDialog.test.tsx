@@ -167,7 +167,7 @@ describe('New session with Qwen', () => {
     expect(screen.queryByRole('checkbox')).toBeNull();
   });
 
-  it('groups models under OpenRouter and Local headers', async () => {
+  it('groups models under headers naming the harness, with no per-row agent tags', async () => {
     vi.mocked(ipc.qwenModels).mockResolvedValue({
       defaultId: null,
       models: [
@@ -177,8 +177,35 @@ describe('New session with Qwen', () => {
     });
     renderPlain();
     await waitFor(() => expect(screen.getByText('Or model')).toBeInTheDocument());
-    expect(screen.getByText('OpenRouter')).toBeInTheDocument();
-    expect(screen.getByText('Local')).toBeInTheDocument();
+    const orHeader = screen.getByText('OpenRouter');
+    expect(orHeader).toHaveTextContent('OpenRouter · runs in Qwen Code');
+    expect(orHeader.querySelector('.text-faint')).not.toBeNull();
+    expect(screen.getByText('Local')).toHaveTextContent('Local · Qwen Code');
+    // The header names the harness; no "Q" tag on the rows, the Claude row keeps its own.
+    expect(screen.queryAllByLabelText('Qwen')).toHaveLength(0);
+    expect(screen.getByLabelText('Claude')).toBeInTheDocument();
+    // An OpenRouter row repeats no host; a local row keeps host:port.
+    expect(screen.queryByText('openrouter.ai/api')).not.toBeInTheDocument();
+    expect(screen.getByText('127.0.0.1:8080')).toBeInTheDocument();
+  });
+
+  it('hides a model that only makes pictures', async () => {
+    vi.mocked(ipc.qwenModels).mockResolvedValue({
+      defaultId: 'loc',
+      models: [
+        { id: 'nb', name: 'Nano Banana', baseUrl: 'https://openrouter.ai/api/v1', up: true },
+        { id: 'loc', name: 'Loc model', baseUrl: 'http://127.0.0.1:8080/v1', up: true },
+      ],
+    });
+    patchSettings({
+      providers: {
+        mode: 'ask', dailyLimitUsd: 2, qwenMayCall: true,
+        models: { nb: { agents: true, provider: '', makesImages: true, tools: true } },
+      },
+    });
+    renderPlain();
+    await waitFor(() => expect(screen.getByText('Loc model')).toBeInTheDocument());
+    expect(screen.queryByText('Nano Banana')).not.toBeInTheDocument();
   });
 
   it('hides a model whose policy says it can’t call tools', async () => {

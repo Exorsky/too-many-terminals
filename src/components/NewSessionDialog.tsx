@@ -419,7 +419,10 @@ function ModelList({ list, value, onChange }: {
     !up ? 'bg-transparent text-faint cursor-default'
       : picked ? 'bg-selected text-foreground cursor-pointer' : 'bg-transparent text-dim hover:bg-hover cursor-pointer',
   );
-  const modelRow = (m: ipc.QwenModel) => (
+  // The group header says which harness runs the group, so the rows need no
+  // agent tag of their own — a "Q" beside every OpenRouter model read as
+  // "a Qwen model", though it only meant "runs in Qwen Code".
+  const modelRow = (m: ipc.QwenModel, isLocal: boolean) => (
     <button
       key={m.id}
       type="button"
@@ -429,18 +432,26 @@ function ModelList({ list, value, onChange }: {
       onClick={() => onChange(m.id)}
       className={row(value === m.id, m.up)}
     >
-      <AgentTag agent="qwen" />
       <span className="flex-1 truncate">{m.name}</span>
-      <span className="font-mono text-[11px] text-muted-foreground">{m.up ? m.baseUrl.replace(/^https?:\/\//, '').replace(/\/v1$/, '') : 'not answering'}</span>
+      {/* Local rows keep host:port — it tells one server's models apart;
+          OpenRouter's host repeats on every row and says nothing. */}
+      <span className="font-mono text-[11px] text-muted-foreground">
+        {!m.up ? 'not answering' : isLocal ? m.baseUrl.replace(/^https?:\/\//, '').replace(/\/v1$/, '') : null}
+      </span>
     </button>
   );
-  // A model marked as unable to call tools (an image model, say) can't run a
+  // A model that can't call tools, or only makes pictures, can't run a
   // session, so it doesn't belong in the picker.
-  const models = (list?.models ?? []).filter((m) => settings.providers.models[m.id]?.tools !== false);
+  const models = (list?.models ?? []).filter((m) => {
+    const policy = settings.providers.models[m.id];
+    return policy?.tools !== false && policy?.makesImages !== true;
+  });
   const openrouter = models.filter((m) => m.baseUrl.includes('openrouter.ai'));
   const local = models.filter((m) => !m.baseUrl.includes('openrouter.ai'));
-  const header = (label: string) => (
-    <div className="flex items-center h-6 px-2.5 text-[11px] text-muted-foreground border-t border-border bg-card">{label}</div>
+  const header = (label: string, harness: string) => (
+    <div className="flex items-center h-6 px-2.5 text-[11px] text-muted-foreground border-t border-border bg-card">
+      {label} <span className="text-faint">· {harness}</span>
+    </div>
   );
   return (
     <div role="radiogroup" aria-label="Model" className="flex flex-col rounded-sm border border-border overflow-hidden">
@@ -449,10 +460,10 @@ function ModelList({ list, value, onChange }: {
         <span className="flex-1 truncate">Claude</span>
         <span className="font-mono text-[11px] text-muted-foreground">Claude Code</span>
       </button>
-      {openrouter.length > 0 && header('OpenRouter')}
-      {openrouter.map(modelRow)}
-      {local.length > 0 && header('Local')}
-      {local.map(modelRow)}
+      {openrouter.length > 0 && header('OpenRouter', 'runs in Qwen Code')}
+      {openrouter.map((m) => modelRow(m, false))}
+      {local.length > 0 && header('Local', 'Qwen Code')}
+      {local.map((m) => modelRow(m, true))}
       <div className="px-2.5 py-1.5 border-t border-border text-[11.5px] text-muted-foreground">
         {!list ? 'Looking for your models…' : 'More models: Settings › Providers.'}
       </div>
