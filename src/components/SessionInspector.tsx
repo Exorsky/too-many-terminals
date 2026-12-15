@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react';
 import { Check, Copy, MoreHorizontal, X } from 'lucide-react';
 import { compactAge, recencyOf, sessionState, STATE_LABEL, agentOf } from '@/lib/sessions';
 import { AGENT_LABEL, modelShortName } from '@/lib/agents';
+import * as ipc from '@/lib/ipc';
 import { cn, folderName, ICON_BUTTON } from '@/lib/utils';
 import type { Task, Tab } from '@/types';
 import SessionActivity from './SessionActivity';
+import { usd } from './ApprovalCard';
 import SessionMenu, { type SessionActions } from './SessionMenu';
 import { StatusDot } from './SessionsSidebar';
 
@@ -67,9 +69,22 @@ export default function SessionInspector({
 }: SessionInspectorProps) {
   const [draft, setDraft] = useState(session.name);
   const [now, setNow] = useState(() => Date.now());
+  /** Null until the first read settles; then this session's `tmt ask` calls, newest first. */
+  const [calls, setCalls] = useState<ipc.ProviderCall[] | null>(null);
 
   // The auto-namer can rename a session while you're looking at it.
   useEffect(() => { setDraft(session.name); }, [session.id, session.name]);
+
+  // Read on selection and on every call this session finishes, so the list
+  // and its total stay current while the panel is open.
+  useEffect(() => {
+    let alive = true;
+    setCalls(null);
+    const load = () => { ipc.providerCalls(session.id).then((res) => { if (alive) setCalls(res.calls); }); };
+    load();
+    const unlisten = ipc.onProviderCall((call) => { if (call.session === session.id) load(); });
+    return () => { alive = false; unlisten.then((fn) => fn()); };
+  }, [session.id]);
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
     return () => clearInterval(timer);
@@ -155,7 +170,32 @@ export default function SessionInspector({
           ))}
         </>
       )}
+      {calls && calls.length > 0 && (
+        <>
+          <SectionLabel>Model calls</SectionLabel>
+          {calls.slice(0, 5).map((call, i) => (
+            <div key={`${call.at}-${i}`} className="flex items-baseline gap-3 px-3 py-[3px] text-[12px]">
+              <div className="flex-1 min-w-0">
+                <div className="truncate text-dim">{call.name}</div>
+                <div className="truncate text-[11px] text-muted-foreground">
+                  {call.error
+                    ? <span className="text-destructive">{call.error}</span>
+                    : <>{call.prompt}{call.files.length > 0 && ` · ${call.files[0]}`}</>}
+                </div>
+              </div>
+              <span className="shrink-0 font-mono text-[11px] text-muted-foreground">{usd(call.cost)}</span>
+            </div>
+          ))}
+          {calls.length > 5 && (
+            <div className="px-3 py-[3px] text-[11px] text-muted-foreground">+{calls.length - 5} more</div>
+          )}
+          <div className="px-3 py-[3px] text-[11px] text-muted-foreground">
+            Session total ${calls.reduce((sum, c) => sum + c.cost, 0).toFixed(3)}
+          </div>
+        </>
+      )}
       <div className="h-3 shrink-0" />
     </aside>
   );
 }
+

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
-  Bell, Bot, FileSearch, FileText, FolderOpen, Link2, ScrollText, Settings as SettingsIcon, Sparkles, SlidersHorizontal, Moon,
+  Bell, Bot, Cpu, FileSearch, FileText, FolderOpen, Link2, ScrollText, Settings as SettingsIcon, Sparkles, SlidersHorizontal, Moon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { patchSettings, useSettings } from '@/lib/settings-store';
@@ -8,9 +8,10 @@ import * as ipc from '@/lib/ipc';
 import { jiraOn } from '@/lib/jira';
 import type { AppSettings, NewTabPosition, RecapDetail, RecapOwn } from '@/types';
 import CustomizeTab from './CustomizeTab';
+import ProvidersSettingsPage from './ProvidersSettings';
 import Switch from './ui/switch';
 
-type SettingsCategory = 'interface' | 'notifications' | 'sessions' | 'recap' | 'appearance' | 'claude' | 'paths' | 'jira';
+type SettingsCategory = 'interface' | 'notifications' | 'sessions' | 'recap' | 'appearance' | 'claude' | 'paths' | 'jira' | 'providers';
 
 /** The rail, in three groups: the app itself, Claude Code's own files, and
  *  one page per integration — each with its own switch, so adding the next
@@ -32,6 +33,7 @@ const GROUPS: { label: string; items: { id: SettingsCategory; label: string; ico
     items: [
       { id: 'paths', label: 'Path links', icon: FileSearch },
       { id: 'jira', label: 'Jira', icon: Link2 },
+      { id: 'providers', label: 'Providers', icon: Cpu },
     ],
   },
 ];
@@ -40,6 +42,7 @@ const GROUPS: { label: string; items: { id: SettingsCategory; label: string; ico
  *  switched on *and* configured, so the dot never says on while nothing is. */
 function integrationOn(id: SettingsCategory, s: AppSettings): boolean | null {
   if (id === 'paths') return s.pathLinksEnabled;
+  if (id === 'providers') return Object.values(s.providers.models).some((m) => m.agents);
   return id === 'jira' ? jiraOn(s) : null;
 }
 
@@ -642,6 +645,7 @@ export default function SettingsView({ onOpenFile }: {
           {category === 'claude' && <ClaudeCategory onOpenFile={onOpenFile} />}
           {category === 'paths' && <PathLinksIntegration />}
           {category === 'jira' && <JiraIntegration />}
+          {category === 'providers' && <ProvidersSettingsPage />}
           {category === 'appearance' && <CustomizeTab />}
         </div>
       </div>

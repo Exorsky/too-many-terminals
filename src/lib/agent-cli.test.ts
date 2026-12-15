@@ -160,3 +160,11 @@ describe('startRefusal', () => {
     expect(startRefusal(me, [me, ...working(MAX_WORKING_CHILDREN)], 0)).toMatch(/still working/);
   });
 });
+
+describe('caller', () => {
+  it('gives `tmt ask` the folder its files must stay in and which agent asks', () => {
+    expect(answerCli({ tabId: 'me', op: 'caller', data: {} }, tabs)).toEqual({ cwd: '/proj', agent: 'claude' });
+    expect(answerCli({ tabId: 'qwen', op: 'caller', data: {} }, tabs)).toMatchObject({ agent: 'qwen' });
+    expect(answerCli({ tabId: 'gone', op: 'caller', data: {} }, tabs)).toHaveProperty('error');
+  });
+});

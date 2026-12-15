@@ -49,6 +49,7 @@ import { projectHue } from '@/types';
 import { confirmAction } from '@/lib/confirm';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import NewSessionDialog from '@/components/NewSessionDialog';
+import { ApprovalCard, usd, type Approval, type Decision } from '@/components/ApprovalCard';
 import type { AgentId, AppView, RecapTopic, SessionHistoryEntry, TabFork, SessionWorktree, ShellOption, Tab, TabStatus, Task } from '@/types';
 import { AGENT_LABEL, agentLabel, lastAgent, lastQwenModel, type NewSessionAgent } from '@/lib/agents';
 
@@ -322,6 +323,10 @@ export default function App() {
   const autoSleepMsRef = useRef(0);
   autoSleepMsRef.current = settings.autoSleepMinutes * 60 * 1000;
   const prevStatusRef = useRef<Map<string, TabStatus>>(new Map());
+  /** `tmt ask` calls waiting for the person, by session; and the models each
+   *  session was allowed for the rest of its life ("Allow … for this session"). */
+  const [approvals, setApprovals] = useState<Map<string, Approval>>(new Map());
+  const allowedRef = useRef<Map<string, Set<string>>>(new Map());
   /** The session on screen right now, as a set of one — read by the
    *  notification guard and the auto-sleep sweep, both of which run off a
    *  timer and so need the live value rather than a render-time closure. */
@@ -610,15 +615,45 @@ export default function App() {
     return () => { unlisten.then((fn) => fn()); };
   }, [newSession]);
 
+  /** The person's answer to a waiting call. The session goes back to working:
+   *  its agent is still inside the `tmt ask` it ran. */
+  const decide = useCallback((a: Approval, d: Decision) => {
+    if (d === 'session') {
+      const set = allowedRef.current.get(a.tabId) ?? new Set<string>();
+      allowedRef.current.set(a.tabId, set.add(a.model));
+    }
+    void ipc.cliReply(a.requestId, d === 'deny' ? { allowed: false } : { allowed: true });
+    setApprovals((m) => { const n = new Map(m); n.delete(a.tabId); return n; });
+    prevStatusRef.current.set(a.tabId, 'working');
+    dispatch({ type: 'status', tabId: a.tabId, status: 'working', detail: `Calling ${a.name}` });
+  }, [dispatch]);
+
   // `tmt list`, `tmt todo`, `tmt recap`…: what an agent may see and change.
   useEffect(() => {
     const unlisten = ipc.onCliRequest(async (req) => {
+      if (req.op === 'approve') {
+        const a = { ...(req.data as Omit<Approval, 'requestId' | 'tabId'>), requestId: req.requestId, tabId: req.tabId };
+        if (allowedRef.current.get(req.tabId)?.has(a.model)) return void ipc.cliReply(req.requestId, { allowed: true });
+        setApprovals((m) => new Map(m).set(req.tabId, a));
+        // The row asks like a permission prompt does, and so does the notification.
+        const detail = `Wants ${a.name} · ≈${usd(a.estimate)}`;
+        const prev = prevStatusRef.current.get(req.tabId);
+        prevStatusRef.current.set(req.tabId, 'requires_response');
+        dispatch({ type: 'status', tabId: req.tabId, status: 'requires_response', detail });
+        maybeNotify(req.tabId, prev ?? 'working', 'requires_response', detail);
+        // The backend gives up after 10 minutes; the card goes with it.
+        setTimeout(() => setApprovals((m) => {
+          if (m.get(req.tabId)?.requestId !== req.requestId) return m;
+          const n = new Map(m); n.delete(req.tabId); return n;
+        }), 10 * 60_000);
+        return;
+      }
       // Before the To-Dos are read, an added one would be lost to the load.
       await loadTasks();
       void ipc.cliReply(req.requestId, answerCli(req, tabsRef.current, lastUsedRef.current));
     });
     return () => { unlisten.then((fn) => fn()); };
-  }, []);
+  }, [dispatch, maybeNotify]);
 
   // Restore the previous workspace once on startup. Restored sessions are
   // added *dormant* — no pty until one is first shown.
@@ -1494,7 +1529,9 @@ export default function App() {
                               (() => {
                                 const session = state.tabs.find((t) => t.id === content.sessionId);
                                 if (!session) return null;
+                                const approval = approvals.get(session.id);
                                 return (
+                                  <>
                                   <SessionWorkspace
                                     session={session}
                                     tool={content.tool}
@@ -1511,6 +1548,8 @@ export default function App() {
                                     onInterrupt={() => dispatch({ type: 'interrupt', tabId: session.id })}
                                     onNeedShell={() => startShell(session, content.n)}
                                   />
+                                  {approval && <ApprovalCard approval={approval} onDecide={(d) => decide(approval, d)} />}
+                                  </>
                                 );
                               })()
                             )}

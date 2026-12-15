@@ -11,6 +11,19 @@ listed here; see `git log` for the full history.
 
 ## [Unreleased]
 
+### Added
+
+- **Providers: other models for agents and sessions.** Settings › Providers
+  takes an OpenRouter key (kept in the system's credential store, never in a
+  file) and models picked from OpenRouter's catalog. An agent calls one with
+  `tmt ask` (a picture, a second opinion) and gets the answer, the files and
+  the cost; `tmt models` lists what it may call. You choose whether the agent
+  asks you in the chat, the app asks you on a card in the session, or neither,
+  and a daily limit for all agents together (default $2). Files sent and
+  written stay inside the session's folder; every call is logged and shown in
+  the session's inspector. Models that can call tools run sessions too, listed
+  under OpenRouter in New session.
+
 ## [0.35.0] - 2026-12-15
 
 ### Added

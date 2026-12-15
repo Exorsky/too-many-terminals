@@ -144,4 +144,43 @@ describe('New session with Qwen', () => {
     renderPlain([], null);
     expect(screen.queryByRole('checkbox')).toBeNull();
   });
+
+  it('groups models under OpenRouter and Local headers', async () => {
+    vi.mocked(ipc.qwenModels).mockResolvedValue({
+      defaultId: null,
+      models: [
+        { id: 'or', name: 'Or model', baseUrl: 'https://openrouter.ai/api/v1', up: true },
+        { id: 'loc', name: 'Loc model', baseUrl: 'http://127.0.0.1:8080/v1', up: true },
+      ],
+    });
+    renderPlain();
+    await waitFor(() => expect(screen.getByText('Or model')).toBeInTheDocument());
+    expect(screen.getByText('OpenRouter')).toBeInTheDocument();
+    expect(screen.getByText('Local')).toBeInTheDocument();
+  });
+
+  it('hides a model whose policy says it can’t call tools', async () => {
+    vi.mocked(ipc.qwenModels).mockResolvedValue({
+      defaultId: 'loc',
+      models: [
+        { id: 'img', name: 'Image model', baseUrl: 'https://openrouter.ai/api/v1', up: true },
+        { id: 'loc', name: 'Loc model', baseUrl: 'http://127.0.0.1:8080/v1', up: true },
+      ],
+    });
+    patchSettings({
+      providers: {
+        mode: 'ask', dailyLimitUsd: 2, qwenMayCall: true,
+        models: { img: { agents: true, provider: '', makesImages: true, tools: false } },
+      },
+    });
+    renderPlain();
+    await waitFor(() => expect(screen.getByText('Loc model')).toBeInTheDocument());
+    expect(screen.queryByText('Image model')).not.toBeInTheDocument();
+  });
+
+  it('points to Settings › Providers for more models', async () => {
+    renderPlain();
+    await waitFor(() => expect(screen.getByText('More models: Settings › Providers.')).toBeInTheDocument());
+    expect(screen.queryByText(/settings\.json/)).not.toBeInTheDocument();
+  });
 });

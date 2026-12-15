@@ -225,6 +225,10 @@ export function answerCli(
       }
       return { ...sessionRef(tab, seen(tab)), ...(data.write ? { note: agentNote(caller) } : {}) };
     }
+    case 'caller':
+      // `tmt ask`: the folder its files must stay in, and which agent asks
+      // (Settings › Providers may leave Qwen out). Never another session's.
+      return { cwd: caller.cwd, agent: agentOf(caller) };
     default:
       return { error: `unknown request ${String(req.op)}` };
   }

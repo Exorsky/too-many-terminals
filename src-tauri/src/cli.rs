@@ -270,6 +270,8 @@ usage: tmt list [--grep TEXT] [--all]
        tmt wait <session> [--timeout SECONDS]
        tmt read <session>
        tmt send <session> <text… | ->
+       tmt models
+       tmt ask --model ID [--provider TAG] [--image FILE]… [--out FILE] [--max-usd N] <prompt… | ->
 (\"$TMT\" is the same program, where `tmt` isn't on the PATH.)
 
 list   the person's sessions, latest first: id, name, state, when last active,
@@ -290,7 +292,15 @@ wait   blocks until that session's turn ends. Prints {\"outcome\": \"done\" |
        3600 seconds.
 read   prints the session's last answer.
 send   types a follow-up into a session you opened and submits it — only while
-       it's at its prompt (not working, not asking). `wait` again for its answer.";
+       it's at its prompt (not working, not asking). `wait` again for its answer.
+models the other models you may call with `ask`, what each takes and makes, its
+       price, and what agents may still spend today.
+ask    one call to one of those models, billed to the person's key. --image
+       sends a picture (repeatable), --out says where its picture or text goes;
+       both only inside this session's folder. --provider pins an OpenRouter
+       provider, --max-usd refuses a call likely to cost more (and caps a text
+       answer's length). Prints {\"answer\", \"files\", \"cost_usd\", \"seconds\", …},
+       or the provider's error. Never retried: it may have been billed.";
 
 /// What an agent is told when its session starts (the SessionStart hook's
 /// `additionalContext`): that the app is there and what it can do with it.
@@ -330,7 +340,7 @@ pub fn without_agent_note(prompt: &str) -> &str {
 pub fn cli_args(args: &[String]) -> Option<&[String]> {
     match args.get(1).map(String::as_str) {
         Some("--tmt") => Some(&args[2..]),
-        Some("start" | "wait" | "read" | "send" | "list" | "recap" | "todo" | "help") => Some(&args[1..]),
+        Some("start" | "wait" | "read" | "send" | "list" | "recap" | "todo" | "models" | "ask" | "help") => Some(&args[1..]),
         _ => None,
     }
 }
@@ -437,6 +447,11 @@ fn request(args: &[String]) -> Result<(&'static str, Value), String> {
             _ => Ok(("cli:recap", which_sessions(rest)?)),
         },
         "todo" => todo_request(rest),
+        "models" => match rest {
+            [] => Ok(("cli:models", json!({}))),
+            _ => Err("models takes nothing".into()),
+        },
+        "ask" => ask_request(rest),
         _ => Err(USAGE.into()),
     }
 }
@@ -499,6 +514,63 @@ fn todo_request(args: &[String]) -> Result<(&'static str, Value), String> {
     Ok(("cli:todo", Value::Object(data)))
 }
 
+/// `tmt ask …`. Paths are made absolute here, against the caller's folder;
+/// whether they may be read or written is the app's call (providers.rs).
+fn ask_request(args: &[String]) -> Result<(&'static str, Value), String> {
+    let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
+    let (mut model, mut provider, mut out, mut max_usd) = (None, None, None, None);
+    let mut images: Vec<String> = Vec::new();
+    let mut words: Vec<String> = Vec::new();
+    let mut it = args.iter();
+    let path = |p: &String| cwd.join(p).to_string_lossy().into_owned();
+    while let Some(a) = it.next() {
+        let mut value = || it.next().cloned().ok_or_else(|| format!("{a} needs a value"));
+        match a.as_str() {
+            "--model" => model = Some(value()?),
+            "--provider" => provider = Some(value()?),
+            "--image" => images.push(path(&value()?)),
+            "--out" => out = Some(path(&value()?)),
+            "--max-usd" => {
+                let n = value()?.parse::<f64>().ok().filter(|n| *n > 0.0).ok_or("--max-usd needs a number of dollars")?;
+                max_usd = Some(n);
+            }
+            flag if flag.starts_with("--") => return Err(format!("ask has no {flag}")),
+            _ => words.push(a.clone()),
+        }
+    }
+    let model = model.ok_or("ask needs --model; `tmt models` lists them")?;
+    let prompt = if words == ["-"] {
+        let mut s = String::new();
+        std::io::stdin().read_to_string(&mut s).map_err(|e| e.to_string())?;
+        s
+    } else {
+        words.join(" ")
+    };
+    if prompt.trim().is_empty() {
+        return Err("ask needs a prompt".into());
+    }
+    Ok(("cli:ask", json!({ "model": model, "provider": provider, "images": images, "out": out, "maxUsd": max_usd, "prompt": prompt })))
+}
+
+/// The guide, and when agents may call other models, how. The last sentence
+/// follows Settings › Providers' mode; nothing is added without a model to
+/// call, so sessions without providers don't pay for the lines.
+pub fn guide(providers: &crate::settings::ProvidersSettings) -> String {
+    if !providers.models.values().any(|m| m.agents) {
+        return GUIDE.to_string();
+    }
+    let before = match providers.mode.as_str() {
+        "app" => "the app asks the person first; a refusal comes back as an error.",
+        "free" => "call it only when they asked or it clearly serves the task.",
+        _ => "before a call, tell them which model, what for and about what it costs, and wait for their yes.",
+    };
+    format!(
+        "{GUIDE}\n- `tmt models`: other models you may call (pictures, a second opinion) and their prices; \
+`tmt ask --model <id> [--image F] [--out F] <prompt>` makes one call and returns its answer, files and cost. \
+It spends the person's money: {before}"
+    )
+}
+
 /// Entry point for `tmt …` (see `cli_args`). Returns the exit code.
 pub fn run(args: &[String]) -> i32 {
     if matches!(args.first().map(String::as_str), Some("help" | "--help" | "-h")) {
@@ -558,6 +630,35 @@ fn exchange(pipe: &str, line: &str) -> std::io::Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ask_takes_its_flags_and_makes_paths_absolute() {
+        let (event, data) = request(&s(&["ask", "--model", "google/nb", "--image", "a.png", "--image", "b.png", "--out", "out/c.png", "--max-usd", "0.2", "draw", "it"])).unwrap();
+        assert_eq!(event, "cli:ask");
+        assert_eq!(data["prompt"], "draw it");
+        assert_eq!(data["maxUsd"], 0.2);
+        let first = data["images"][0].as_str().unwrap();
+        assert!(std::path::Path::new(first).is_absolute() && first.ends_with("a.png"));
+        assert!(std::path::Path::new(data["out"].as_str().unwrap()).is_absolute());
+        assert!(request(&s(&["ask", "draw"])).unwrap_err().contains("--model"));
+        assert!(request(&s(&["ask", "--model", "m"])).unwrap_err().contains("prompt"));
+        assert!(request(&s(&["ask", "--model", "m", "--max-usd", "lots", "x"])).is_err());
+        assert!(request(&s(&["ask", "--model", "m", "--yolo", "x"])).unwrap_err().contains("--yolo"));
+        assert_eq!(request(&s(&["models"])).unwrap().0, "cli:models");
+    }
+
+    #[test]
+    fn the_guide_mentions_models_only_when_there_is_one_to_call() {
+        let mut p = crate::settings::ProvidersSettings::default();
+        assert_eq!(guide(&p), GUIDE);
+        p.models.insert("m".into(), crate::settings::ModelPolicy { agents: false, ..Default::default() });
+        assert_eq!(guide(&p), GUIDE, "listed, but not for agents");
+        p.models.insert("n".into(), crate::settings::ModelPolicy { agents: true, ..Default::default() });
+        assert!(guide(&p).contains("wait for their yes"));
+        p.mode = "app".into();
+        assert!(guide(&p).contains("the app asks the person first"));
+        assert!(guide(&p).len() < 3000);
+    }
 
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()

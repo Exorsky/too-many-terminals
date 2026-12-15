@@ -33,11 +33,76 @@ pub fn read_settings() -> Value {
         .unwrap_or(Value::Null)
 }
 
-/// A model's API key: its `envKey` variable from the environment, else from
-/// the settings file's own `env` block (where Qwen Code reads it too).
+/// A model's API key: the one put in Settings › Providers (the OS's
+/// credential store), else its `envKey` variable from the environment, else
+/// from the settings file's own `env` block (where Qwen Code reads it too).
 pub fn api_key(settings: &Value, env_key: Option<&str>) -> Option<String> {
-    let key = env_key?;
-    std::env::var(key).ok().or_else(|| settings.pointer(&format!("/env/{key}"))?.as_str().map(str::to_string))
+    key_with_source(settings, env_key?).map(|(key, _)| key)
+}
+
+/// The key and where it was found: "keychain", "environment" or "file".
+pub fn key_with_source(settings: &Value, env_key: &str) -> Option<(String, &'static str)> {
+    if let Some(key) = crate::providers::key_get(env_key) {
+        return Some((key, "keychain"));
+    }
+    if let Some(key) = std::env::var(env_key).ok().filter(|k| !k.is_empty()) {
+        return Some((key, "environment"));
+    }
+    let key = settings.pointer(&format!("/env/{env_key}"))?.as_str().filter(|k| !k.is_empty())?;
+    Some((key.to_string(), "file"))
+}
+
+fn settings_path() -> Result<std::path::PathBuf, String> {
+    Ok(dirs::home_dir().ok_or("no home directory")?.join(".qwen").join("settings.json"))
+}
+
+/// Puts a model in the user's list (`modelProviders.openai[]`), or renames
+/// the one with that id. The file is theirs: one that doesn't parse is left
+/// alone, and key order is kept. The key itself is never written here.
+pub fn add_model(path: &std::path::Path, id: &str, name: &str, base_url: &str, env_key: &str) -> Result<(), String> {
+    let mut settings = read_or_empty(path)?;
+    let entry = serde_json::json!({ "id": id, "name": name, "baseUrl": base_url, "envKey": env_key });
+    let list = list_mut(&mut settings)?;
+    match list.iter_mut().find(|m| m.get("id").and_then(Value::as_str) == Some(id)) {
+        Some(existing) => existing["name"] = serde_json::json!(name),
+        None => list.push(entry),
+    }
+    write(path, &settings)
+}
+
+pub fn remove_model(path: &std::path::Path, id: &str) -> Result<(), String> {
+    let mut settings = read_or_empty(path)?;
+    list_mut(&mut settings)?.retain(|m| m.get("id").and_then(Value::as_str) != Some(id));
+    write(path, &settings)
+}
+
+pub fn add_user_model(id: &str, name: &str, base_url: &str, env_key: &str) -> Result<(), String> {
+    add_model(&settings_path()?, id, name, base_url, env_key)
+}
+
+pub fn remove_user_model(id: &str) -> Result<(), String> {
+    remove_model(&settings_path()?, id)
+}
+
+fn read_or_empty(path: &std::path::Path) -> Result<Value, String> {
+    match std::fs::read_to_string(path) {
+        Ok(raw) => serde_json::from_str(&raw).map_err(|e| format!("{} doesn't parse, so it was left alone: {e}", path.display())),
+        Err(_) => Ok(serde_json::json!({})),
+    }
+}
+
+fn list_mut(settings: &mut Value) -> Result<&mut Vec<Value>, String> {
+    let root = settings.as_object_mut().ok_or("the Qwen settings aren't an object")?;
+    let providers = root.entry("modelProviders").or_insert_with(|| serde_json::json!({}));
+    let list = providers.as_object_mut().ok_or("modelProviders isn't an object")?.entry("openai").or_insert_with(|| serde_json::json!([]));
+    list.as_array_mut().ok_or_else(|| "modelProviders.openai isn't a list".to_string())
+}
+
+fn write(path: &std::path::Path, settings: &Value) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(path, serde_json::to_string_pretty(settings).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq, Default)]
@@ -163,6 +228,27 @@ mod tests {
         assert_eq!(api_key(&settings, Some("TMT_TEST_NO_SUCH_KEY")), None);
         let list = parse(&json!({ "modelProviders": { "openai": [{ "id": "m", "baseUrl": "http://x", "envKey": "K" }] } }));
         assert_eq!(list.models[0].env_key.as_deref(), Some("K"));
+    }
+
+    #[test]
+    fn adds_and_removes_a_model_keeping_the_rest_of_the_file() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join(".qwen").join("settings.json");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, r#"{"zeta":1,"model":{"name":"x"},"modelProviders":{"openai":[{"id":"local","baseUrl":"http://127.0.0.1:8081/v1"}]}}"#).unwrap();
+        add_model(&path, "deepseek/v4", "DeepSeek", "https://openrouter.ai/api/v1", "OPENROUTER_API_KEY").unwrap();
+        add_model(&path, "deepseek/v4", "DeepSeek V4", "https://openrouter.ai/api/v1", "OPENROUTER_API_KEY").unwrap();
+        let raw = std::fs::read_to_string(&path).unwrap();
+        assert!(raw.find("zeta").unwrap() < raw.find("modelProviders").unwrap(), "key order kept");
+        assert!(!raw.contains("sk-"), "no key in the file");
+        let list = parse(&serde_json::from_str(&raw).unwrap());
+        assert_eq!(list.models.len(), 2);
+        assert_eq!(list.models[1].name, "DeepSeek V4");
+        remove_model(&path, "deepseek/v4").unwrap();
+        assert_eq!(parse(&serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap()).models.len(), 1);
+        std::fs::write(&path, "not json").unwrap();
+        assert!(add_model(&path, "a", "a", "b", "C").unwrap_err().contains("left alone"));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "not json");
     }
 
     #[test]

@@ -49,6 +49,8 @@ vi.mock('@/lib/ipc', () => {
     onTabNamed: ok(noop),
     onCliStart: ok(noop),
     onCliRequest: ok(noop),
+    providerCalls: ok({ calls: [], spentToday: 0 }),
+    onProviderCall: ok(noop),
     cliReply: ok(undefined),
     hasTranscript: ok(true),
     qwenModels: ok({ models: [], defaultId: null }),
@@ -1173,5 +1175,25 @@ describe('an agent using the app (tmt)', () => {
     const [id, reply] = lastCall(vi.mocked(ipc.cliReply).mock.calls);
     expect(id).toBe('q1');
     expect((reply.sessions as unknown[]).length).toBe(3);
+  });
+
+  it('holds a model call for the person, and lets the rest of the session through once allowed', async () => {
+    render(<App />);
+    await screen.findAllByText('Alpha');
+    const approve = (requestId: string) => listener<ipc.CliRequest>(ipc.onCliRequest)({
+      requestId, tabId: 'tab-alpha', op: 'approve',
+      data: { model: 'google/nb', name: 'Nano Banana', provider: null, prompt: 'a hero image', images: [], imageBytes: [], out: null, estimate: 0.0387, maxUsd: null, spentToday: 0, dailyLimitUsd: 2 },
+    });
+    await act(() => approve('a1'));
+    expect(ipc.cliReply).not.toHaveBeenCalled();
+    expect(sessionRow('Alpha').textContent).toContain('Wants Nano Banana · ≈$0.039');
+    // The card is in the session's pane: opening the session shows it.
+    await userEvent.click(sessionRow('Alpha'));
+    await userEvent.click(await screen.findByText('Allow Nano Banana for this session'));
+    expect(lastCall(vi.mocked(ipc.cliReply).mock.calls)).toEqual(['a1', { allowed: true }]);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    // Allowed for the session: the next call to it doesn't wait.
+    await act(() => approve('a2'));
+    expect(lastCall(vi.mocked(ipc.cliReply).mock.calls)).toEqual(['a2', { allowed: true }]);
   });
 });

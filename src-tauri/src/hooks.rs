@@ -450,7 +450,8 @@ pub fn run_hook_client(event_arg: &str) {
 /// agent's context. It fires again after a compaction and `/clear`, so the
 /// agent still knows about the app then.
 fn session_context() -> Value {
-    json!({ "hookSpecificOutput": { "hookEventName": "SessionStart", "additionalContext": crate::cli::GUIDE } })
+    let providers = crate::workspace::config_dir().map(|d| crate::settings::load_settings(&d).providers).unwrap_or_default();
+    json!({ "hookSpecificOutput": { "hookEventName": "SessionStart", "additionalContext": crate::cli::guide(&providers) } })
 }
 
 /// Whether a Notification is the agent asking for something. Both Claude
