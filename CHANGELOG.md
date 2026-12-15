@@ -11,14 +11,10 @@ listed here; see `git log` for the full history.
 
 ## [Unreleased]
 
+## [0.36.0] - 2026-12-15
+
 ### Added
 
-- **Export and import say what they're doing.** A line at the bottom of the
-  window while the file is copied, then where it went, or why it failed
-  (failed exports used to say nothing).
-- **Model calls in the sidebar.** Under the session that made them: what runs
-  now (or waits for you) and what came of it, in two lines at most; the
-  inspector lists every call.
 - **Providers: other models for agents and sessions.** Settings › Providers
   takes an OpenRouter key (kept in the system's credential store, never in a
   file) and models picked from OpenRouter's catalog. An agent calls one with
@@ -29,10 +25,24 @@ listed here; see `git log` for the full history.
   written stay inside the session's folder; every call is logged and shown in
   the session's inspector. Models that can call tools run sessions too, listed
   under OpenRouter in New session.
+- **Model calls in the sidebar.** Under the session that made them: what runs
+  now (or waits for you) and what came of it, in two lines at most; the
+  inspector lists every call.
 - **The usage meter shows each provider apart.** One chip per provider in the
   title bar (Claude's 5-hour window, OpenRouter's spend today, whether a local
   server is idle or busy), and a panel with where each stands and which
   sessions use it, including how full each session's context is.
+- **Export and import say what they're doing.** A line at the bottom of the
+  window while the file is copied, then where it went, or why it failed
+  (failed exports used to say nothing).
+
+### Changed
+
+- New session groups its models by what runs them ("OpenRouter · runs in Qwen
+  Code", "Local · Qwen Code") instead of a Qwen tag on every model.
+- Waits that showed nothing now show they're loading: your models and their
+  providers in Settings › Providers, saving the key, the Recap model list, and
+  Start in New session (which can no longer start a session twice).
 
 ## [0.35.0] - 2026-12-15
 
@@ -894,7 +904,8 @@ listed here; see `git log` for the full history.
 - The transcript reader now renders pipe tables, nested/checkbox lists,
   italics, autolinks, and horizontal rules.
 
-[Unreleased]: https://github.com/Exorsky/too-many-terminals/compare/v0.35.0...HEAD
+[Unreleased]: https://github.com/Exorsky/too-many-terminals/compare/v0.36.0...HEAD
+[0.36.0]: https://github.com/Exorsky/too-many-terminals/compare/v0.35.0...v0.36.0
 [0.35.0]: https://github.com/Exorsky/too-many-terminals/compare/v0.34.1...v0.35.0
 [0.34.1]: https://github.com/Exorsky/too-many-terminals/compare/v0.34.0...v0.34.1
 [0.34.0]: https://github.com/Exorsky/too-many-terminals/compare/v0.33.0...v0.34.0
