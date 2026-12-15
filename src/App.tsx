@@ -1387,6 +1387,7 @@ export default function App() {
                 projectActions={projectActions}
                 onOpenNewSession={() => setNewOpen(true)}
                 onSelect={handleSelect}
+                onOpenCalls={(id) => { handleSelect(id); setInspectorOpen(true); }}
                 modelCalls={approvals.size ? [...modelCalls, ...[...approvals.values()].map((ap): CallRow => ({
                   id: ap.requestId, tabId: ap.tabId, name: ap.name, state: 'waiting', makesImages: false, startedAt: Date.now(), cost: ap.estimate,
                 }))] : modelCalls}

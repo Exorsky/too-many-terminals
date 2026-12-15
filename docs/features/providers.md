@@ -111,6 +111,15 @@ What a call goes through (`hook_server::ask_model`), in order:
 | `app` **Ask me in the app** | The call waits (up to 10 minutes) on a card in the session: the prompt, the files it sends and writes, the cost, today's spend. The row shows it like a permission prompt, with a notification. **Allow**, **Allow … for this session** (until the app restarts), **Deny** (Esc). |
 | `free` **Don't ask** | Agents call when the task needs it, within the daily limit. |
 
+## In the sidebar
+
+A session's calls show under its row, in at most two lines however many it makes (`src/lib/model-calls.ts`, `forSession`):
+
+1. What's happening now: the call waiting for you (with how many others run meanwhile), or the calls under way, as one line: `Nano Banana · drawing 0:12`, `12 × Nano Banana · drawing`, `4 calls · 3 models`.
+2. What came of it: a call that finished in the last minute keeps its own line (its file and cost, or the provider's words if it failed); otherwise the session's total, `14 model calls · 1 failed · $0.41`.
+
+A click opens the session and its inspector, which lists every call. The lines last for the app's life; the log keeps the rest. The backend announces a call when it leaves for the provider (`provider-call-start`, after any approval) and when it ends (`provider-call`), with the same id.
+
 ## What the agent is told
 
 Only when at least one model is on for agents does the SessionStart guide get

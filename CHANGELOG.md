@@ -13,6 +13,9 @@ listed here; see `git log` for the full history.
 
 ### Added
 
+- **Model calls in the sidebar.** Under the session that made them: what runs
+  now (or waits for you) and what came of it, in two lines at most; the
+  inspector lists every call.
 - **Providers: other models for agents and sessions.** Settings › Providers
   takes an OpenRouter key (kept in the system's credential store, never in a
   file) and models picked from OpenRouter's catalog. An agent calls one with

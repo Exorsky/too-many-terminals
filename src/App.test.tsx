@@ -1191,6 +1191,7 @@ describe('an agent using the app (tmt)', () => {
     const row = () => document.querySelector('[data-model-call]') as HTMLElement;
     expect(row().dataset.modelCall).toBe('running');
     expect(row().textContent).toContain('Nano Banana · drawing');
+    expect(document.querySelectorAll('[data-model-call]')).toHaveLength(1);
     await act(() => listener<ipc.ProviderCall>(ipc.onProviderCall)({
       id: 'c1', at: '', session: 'tab-alpha', model: 'google/nb', name: 'Nano Banana', provider: 'Google', cost: 0.0387,
       seconds: 6, prompt: 'hero', files: ['assets/hero.png'], error: null,
