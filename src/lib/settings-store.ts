@@ -18,6 +18,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   showMarkdownToggle: true,
   notificationsEnabled: true,
   autoSleepMinutes: 15,
+  agentControl: true,
   usageRefreshSeconds: 300,
   compactList: false,
   newTabPosition: 'start',

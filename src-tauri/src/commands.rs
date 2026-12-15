@@ -128,9 +128,15 @@ pub fn pty_spawn(
             let _ = hooks::install_hooks(std::path::Path::new(&cwd), &exe.to_string_lossy());
         }
         cmd.env("TOO_MANY_TERMINALS_TAB_ID", tab_id.clone());
-        // `"$TMT" start|wait|read` — this exe as the orchestration CLI (cli.rs).
-        if let Ok(exe) = std::env::current_exe() {
+        // `tmt list|start|todo…` — this exe as the agent's way to the app
+        // (cli.rs). Without `TMT` the SessionStart hook says nothing of it.
+        if let (true, Ok(exe)) = (agent_control(), std::env::current_exe()) {
             cmd.env("TMT", exe);
+            let path = login_shell_path().map(str::to_string).or_else(|| std::env::var("PATH").ok()).unwrap_or_default();
+            let shim = dirs::home_dir().and_then(|h| crate::cli::install_shim(&h).ok());
+            if let Some(path) = shim.and_then(|dir| crate::cli::prepend_path(&dir, &path)) {
+                cmd.env("PATH", path);
+            }
         }
         cmd.env("TOO_MANY_TERMINALS_PIPE", hook_env.pipe_path.clone());
         // A resumed tab already has a meaningful name — don't let the next
@@ -155,6 +161,16 @@ pub fn pty_spawn(
 
     let exit_tab_id = tab_id.clone();
     let app_for_watch = app.clone();
+    if kind == "claude" {
+        app.state::<crate::cli::Cli>().starting(&tab_id);
+    }
+    // Decided before the spawn: Claude rewrites the file once it's up.
+    let asks_for_trust = kind == "claude"
+        && !qwen
+        && crate::claude::config_file()
+            .and_then(|f| std::fs::read_to_string(f).ok())
+            .is_some_and(|config| crate::claude::asks_for_trust(&config, std::path::Path::new(&cwd)));
+    let app_for_trust = asks_for_trust.then(|| (app.clone(), tab_id.clone()));
     ptys.spawn(
         tab_id.clone(),
         cmd,
@@ -168,6 +184,18 @@ pub fn pty_spawn(
             let _ = app.emit("pty-exit", PtyExitPayload { tab_id: exit_tab_id });
         },
     )?;
+
+    // No hook runs until the folder is trusted, so without this the session
+    // would look idle while it waits for an answer. Only if it's still not up
+    // a moment later: should Claude not ask after all, nothing flickers.
+    if let Some((app, tab)) = app_for_trust {
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            if app.state::<crate::cli::Cli>().is_starting(&tab) {
+                crate::hook_server::needs_person(&app, &tab, "Trust this folder?");
+            }
+        });
+    }
 
     if let Some((root, existing)) = session_watch {
         spawn_session_id_watcher(app_for_watch, root, cwd, tab_id, existing);
@@ -592,7 +620,6 @@ pub fn remove_worktree(repo: String, path: String, branch: String, force: bool) 
     crate::worktree::remove(std::path::Path::new(&repo), &crate::worktree::Worktree { path, branch }, force)
 }
 
-/// The frontend's answer to a `tmt start`: the session it opened, or an
 /// Whether a session has anything to resume — see `Cli::has_transcript`.
 /// Asked before a session is put to sleep.
 #[tauri::command(async)]
@@ -600,7 +627,14 @@ pub fn has_transcript(cli: State<'_, crate::cli::Cli>, tab_id: String) -> bool {
     cli.has_transcript(&tab_id)
 }
 
-/// error. See cli.rs.
+/// Whether agents may use the app through `tmt` — read from disk, so turning
+/// it off in Settings holds for sessions already running.
+pub(crate) fn agent_control() -> bool {
+    workspace::config_dir().is_none_or(|dir| crate::settings::load_settings(&dir).agent_control)
+}
+
+/// The frontend's answer to a `tmt` request: the session it opened, the list
+/// it asked for, or an error. See cli.rs.
 #[tauri::command]
 pub fn cli_reply(cli: State<'_, crate::cli::Cli>, request_id: String, reply: serde_json::Value) {
     cli.finish_start(&request_id, reply);
@@ -608,7 +642,7 @@ pub fn cli_reply(cli: State<'_, crate::cli::Cli>, request_id: String, reply: ser
 
 /// Where a session's transcript is: the path its hooks reported this run,
 /// else where its agent keeps it (a session restored but not yet resumed).
-fn recap_transcript(cli: &crate::cli::Cli, tab_id: &str, agent: &str, cwd: &str, session_id: &str) -> Option<std::path::PathBuf> {
+pub(crate) fn recap_transcript(cli: &crate::cli::Cli, tab_id: &str, agent: &str, cwd: &str, session_id: &str) -> Option<std::path::PathBuf> {
     if !crate::recap::valid_session_id(session_id) {
         return None;
     }
@@ -620,7 +654,7 @@ fn recap_transcript(cli: &crate::cli::Cli, tab_id: &str, agent: &str, cwd: &str,
     Some(crate::recap::transcript_path(agent, cwd, session_id, &claude_root, &home.join(".qwen").join("projects")))
 }
 
-fn recap_dir() -> Option<std::path::PathBuf> {
+pub(crate) fn recap_dir() -> Option<std::path::PathBuf> {
     workspace::config_dir().map(|d| d.join("recaps"))
 }
 

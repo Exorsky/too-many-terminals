@@ -15,10 +15,10 @@ fn main() {
             return;
         }
     }
-    // `tmt start|wait|read …` from an agent inside a session (the `TMT` env
+    // `tmt list|start|todo …` from an agent inside a session (the `TMT` env
     // var is this exe) — see cli.rs.
-    if matches!(args.get(1).map(String::as_str), Some("start" | "wait" | "read" | "send")) {
-        std::process::exit(too_many_terminals_lib::run_cli(&args[1..]));
+    if let Some(cli) = too_many_terminals_lib::cli_args(&args) {
+        std::process::exit(too_many_terminals_lib::run_cli(cli));
     }
     too_many_terminals_lib::run()
 }

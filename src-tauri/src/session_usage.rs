@@ -230,15 +230,17 @@ mod tests {
     fn an_expired_token_falls_back_instead_of_refreshing() {
         let past = now_ms() - 60_000;
         let (_t, path) = write(".credentials.json", &format!(r#"{{"claudeAiOauth":{{"accessToken":"tok","expiresAt":{past}}}}}"#));
-        assert_eq!(access_token(&path), None);
+        assert!(access_token(&path).is_none());
     }
 
     #[test]
     fn missing_or_corrupt_credentials_yield_no_token() {
         let tmp = tempfile::tempdir().unwrap();
-        assert_eq!(access_token(&tmp.path().join("nope.json")), None);
+        // `is_none`, not `assert_eq!`: where the real Keychain answers, a failing
+        // `assert_eq!` would print your own token into the test output.
+        assert!(access_token(&tmp.path().join("nope.json")).is_none());
         let (_t, path) = write(".credentials.json", "{not json");
-        assert_eq!(access_token(&path), None);
+        assert!(access_token(&path).is_none());
     }
 
     // --- cached fallback ---

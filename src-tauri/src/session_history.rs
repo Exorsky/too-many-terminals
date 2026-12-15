@@ -96,7 +96,8 @@ pub(crate) fn looks_synthetic(text: &str) -> bool {
 }
 
 pub(crate) fn clean_preview(text: &str) -> String {
-    text.split_whitespace()
+    crate::cli::without_agent_note(text)
+        .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
         .chars()

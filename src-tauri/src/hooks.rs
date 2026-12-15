@@ -376,6 +376,11 @@ pub fn run_hook_client(event_arg: &str) {
     let _ = std::io::stdin().read_to_string(&mut stdin_json);
     let payload: Value = serde_json::from_str(&stdin_json).unwrap_or(Value::Null);
 
+    // `TMT` is set only while agents may use the app (Settings › Sessions).
+    if event_arg == "session-start" && std::env::var_os("TMT").is_some() {
+        println!("{}", session_context());
+    }
+
     let message = match event_arg {
         "session-start" => Some(json!({
             "tabId": tab_id,
@@ -426,7 +431,7 @@ pub fn run_hook_client(event_arg: &str) {
                 .or_else(|| payload.get("prompt"))
                 .and_then(Value::as_str)
                 .unwrap_or("");
-            let truncated: String = prompt.chars().take(500).collect();
+            let truncated: String = crate::cli::without_agent_note(prompt).chars().take(500).collect();
             if truncated.trim().is_empty() {
                 return;
             }
@@ -439,6 +444,13 @@ pub fn run_hook_client(event_arg: &str) {
     if let Some(message) = message {
         send_line(&pipe, &message.to_string());
     }
+}
+
+/// What the SessionStart hook answers: the guide to `tmt`, added to the
+/// agent's context. It fires again after a compaction and `/clear`, so the
+/// agent still knows about the app then.
+fn session_context() -> Value {
+    json!({ "hookSpecificOutput": { "hookEventName": "SessionStart", "additionalContext": crate::cli::GUIDE } })
 }
 
 /// Whether a Notification is the agent asking for something. Both Claude
@@ -491,6 +503,18 @@ fn write_from_payload(payload: &Value) -> Option<String> {
     }
     let tool_name = payload.get("tool_name").and_then(Value::as_str).unwrap_or("");
     crate::activity::write_label(tool_name, payload.get("tool_input"))
+}
+
+#[cfg(test)]
+mod session_context_tests {
+    #[test]
+    fn the_guide_fits_what_a_hook_may_add() {
+        let out = super::session_context();
+        let text = out["hookSpecificOutput"]["additionalContext"].as_str().unwrap();
+        assert!(text.contains("tmt todo add"));
+        // Claude Code puts anything over 10,000 characters in a file instead.
+        assert!(text.len() < 3000, "{} bytes in every session's context", text.len());
+    }
 }
 
 #[cfg(test)]

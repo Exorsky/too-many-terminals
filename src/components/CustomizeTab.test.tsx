@@ -5,8 +5,8 @@ import * as ipc from '@/lib/ipc';
 import { resetSettingsForTest, DEFAULT_SETTINGS } from '@/lib/settings-store';
 
 /** Fields added after these fixtures were written. */
-const { newTabPosition, pathLinksEnabled, jiraEnabled, jiraBaseUrl, jiraProjectKeys, jiraTokenVar, recapEnabled, recapUseAwaySummary, recapOwn, recapDetail, recapModel, recapLanguage, recapTopics } = DEFAULT_SETTINGS;
-const NEW_DEFAULTS = { newTabPosition, pathLinksEnabled, jiraEnabled, jiraBaseUrl, jiraProjectKeys, jiraTokenVar, recapEnabled, recapUseAwaySummary, recapOwn, recapDetail, recapModel, recapLanguage, recapTopics };
+const { agentControl, newTabPosition, pathLinksEnabled, jiraEnabled, jiraBaseUrl, jiraProjectKeys, jiraTokenVar, recapEnabled, recapUseAwaySummary, recapOwn, recapDetail, recapModel, recapLanguage, recapTopics } = DEFAULT_SETTINGS;
+const NEW_DEFAULTS = { agentControl, newTabPosition, pathLinksEnabled, jiraEnabled, jiraBaseUrl, jiraProjectKeys, jiraTokenVar, recapEnabled, recapUseAwaySummary, recapOwn, recapDetail, recapModel, recapLanguage, recapTopics };
 import CustomizeTab from './CustomizeTab';
 import ConfirmDialog from './ConfirmDialog';
 

@@ -329,6 +329,9 @@ export interface AppSettings {
    *  auto-slept (its process killed, respawned via --resume on next view).
    *  0 disables auto-sleep entirely. */
   autoSleepMinutes: number;
+  /** Agents are told about the app and may use it through `tmt` — see
+   *  lib/agent-cli.ts. Off: not told, and every request is refused. */
+  agentControl: boolean;
   /** How often the sidebar re-reads token usage from disk, in seconds. */
   usageRefreshSeconds: number;
   /** Hide the session list's secondary line (project, activity, elapsed),

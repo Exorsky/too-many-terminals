@@ -47,7 +47,11 @@ button.
 
 ## Sessions
 
-Two dropdowns, both about background behavior while a session is idle:
+One switch and two dropdowns:
+
+- **Let agents use the app** (`agentControl`, default `true`) — agents are told
+  about `tmt` and may list sessions, read recaps, keep To-Dos and open sessions.
+  See [agent-control.md](agent-control.md).
 
 - **Auto-sleep idle sessions** (`autoSleepMinutes`, default `15`) — how long
   an idle, off-screen Claude session may run before its process is freed.

@@ -67,7 +67,10 @@ shells work without either.
 - **An own branch per session.** For a project session, tick **Own branch** and it runs in a
   git worktree of its own on a `tmt/…` branch, so two agents in one project don't edit the
   same files. Closing the session removes the worktree — and asks first if it holds work.
-- **Agents can start each other.** From inside a session, `"$TMT" start --agent qwen` opens
+- **Agents can use the app.** Ask a session "what's waiting for me?" or "put that in my
+  To-Dos": through the `tmt` command it lists your sessions, reads where they stand and
+  keeps your To-Do list. It can't complete a To-Do or write to a session it didn't open.
+- **Agents can start each other.** From inside a session, `tmt start --agent qwen` opens
   a session in the same project and hands it your task; `wait` and `read` bring back its
   answer, `send` hands it a follow-up. The new session is listed under the one that started
   it, so you see who delegated what.

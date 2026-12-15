@@ -180,7 +180,22 @@ export function onCliStart(callback: (req: CliStartRequest) => void): Promise<Un
   return listen<CliStartRequest>('cli-start', (event) => callback(event.payload));
 }
 
-/** The answer to a `tmt start`: the session opened, or `{ error }`. */
+/** Any other `tmt` request that needs the sessions or the To-Dos — answered by
+ *  `lib/agent-cli.ts`. `access` is the backend asking whether the caller may
+ *  read, or write to, a session. */
+export interface CliRequest {
+  requestId: string;
+  /** The session whose agent asks. */
+  tabId: string;
+  op: 'list' | 'todo' | 'recap' | 'access';
+  data: Record<string, unknown> | null;
+}
+
+export function onCliRequest(callback: (req: CliRequest) => void): Promise<UnlistenFn> {
+  return listen<CliRequest>('cli-request', (event) => callback(event.payload));
+}
+
+/** The answer to a `tmt` request: what it asked for, or `{ error }`. */
 export function cliReply(requestId: string, reply: Record<string, unknown>): Promise<void> {
   return invoke('cli_reply', { requestId, reply });
 }

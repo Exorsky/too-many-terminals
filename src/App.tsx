@@ -40,6 +40,7 @@ import {
 } from '@/lib/sessions';
 import { getSettings, patchSettings, useSettings } from '@/lib/settings-store';
 import { forkPrompt, isUnresolvedCopy, recapKey, type ForkMode } from '@/lib/recap';
+import { agentNote, answerCli, startRefusal, staysAwake } from '@/lib/agent-cli';
 import { addTask, linkSession, loadTasks, updateTask, useTasks } from '@/lib/tasks';
 import { activeTabId, askDetail, currentLayout, initialTabsState, sessionModeOf, tabsReducer } from '@/lib/tabs';
 import { useDragValue } from '@/lib/use-drag-value';
@@ -268,6 +269,8 @@ export default function App() {
     return [...dirs];
   }, [projects, state.tabs]);
   const { lastUsed } = useSessionHistory(historyDirs, historyKey);
+  const lastUsedRef = useRef(lastUsed);
+  lastUsedRef.current = lastUsed;
 
   /** Open sessions per project, for the New session dialog's counts. */
   const projectCounts = useMemo(() => {
@@ -332,7 +335,9 @@ export default function App() {
    *  — unless you're already looking right at that session. Skips the first
    *  status of a session so restoring a workspace doesn't fire a burst. */
   const maybeNotify = useCallback((tabId: string, prev: TabStatus | undefined, status: TabStatus, detail?: string) => {
-    if (!notificationsRef.current || prev === undefined) return;
+    // A first status that asks is a folder to trust: it comes from a session
+    // just started, never from a restored one.
+    if (!notificationsRef.current || (prev === undefined && status !== 'requires_response')) return;
     if (document.hasFocus() && visibleTabIdsRef.current.has(tabId)) return;
     const tab = tabsRef.current.find((t) => t.id === tabId);
     // A session on another model says which: the notification is read away
@@ -359,8 +364,10 @@ export default function App() {
         const cwd = tabsRef.current.find((t) => t.id === tabId)?.cwd;
         if (cwd) void refreshGit(cwd, true);
       }
-      // The agent is up and listening: hand over anything queued for it.
-      const pending = pendingPromptRef.current.get(tabId);
+      // The agent is up and listening: hand over anything queued for it. Not
+      // while it asks whether to trust the folder: the prompt's Enter would
+      // answer that, and the answer picked there is "No, exit".
+      const pending = status === 'requires_response' ? undefined : pendingPromptRef.current.get(tabId);
       if (pending !== undefined) {
         pendingPromptRef.current.delete(tabId);
         const submit = submitPromptRef.current.delete(tabId);
@@ -530,7 +537,8 @@ export default function App() {
   const newSession = useCallback(async (
     dir: string | null, kind: NewSessionKind = 'claude', name = '', prompt?: string,
     agentOpts: NewSessionAgent = { agent: lastAgent(), model: lastQwenModel() ?? undefined },
-    extra: { submit?: boolean; background?: boolean; parentId?: string } = {},
+    /** `note` goes before the prompt, but not into a branch named from it. */
+    extra: { submit?: boolean; background?: boolean; parentId?: string; note?: string } = {},
   ): Promise<Tab | undefined> => {
     // "Own branch": the session runs in a worktree of the project on a branch
     // of its own, filed under the project all the same — see docs/features/qwen.md.
@@ -556,7 +564,7 @@ export default function App() {
 
     // A name given up front sticks: the auto-namer only names unnamed sessions.
     const tab = spawnSessionAt(cwd, 'claude', null, name || (agentOpts.agent === 'qwen' ? UNNAMED_QWEN : UNNAMED_SESSION), {
-      projectDir: dir, prompt, agent: agentOpts.agent, model: agentOpts.model, worktree, ...extra,
+      projectDir: dir, prompt: prompt && `${extra.note ?? ''}${prompt}`, agent: agentOpts.agent, model: agentOpts.model, worktree, ...extra,
     });
     // "Claude + Shell" is the layout decided up front: the second pane is put
     // there now rather than being something you go and add afterwards.
@@ -569,6 +577,11 @@ export default function App() {
   // beside its own (same project), in the background, and submit the task.
   // The new session is a row like any other — you watch it, answer it, stop
   // it. See docs/features/qwen.md.
+  // Requests come in bursts, faster than a render: what was opened but isn't in
+  // `tabsRef` yet, and what is still being opened (a worktree takes seconds),
+  // count towards the limit too.
+  const startingRef = useRef(new Map<string, number>());
+  const openedRef = useRef<Tab[]>([]);
   useEffect(() => {
     const unlisten = ipc.onCliStart(async (req) => {
       const reply = (r: Record<string, unknown>) => ipc.cliReply(req.requestId, r);
@@ -576,18 +589,36 @@ export default function App() {
       if (!parent) return reply({ error: 'the calling session isn’t open in the app' });
       const dir = parent.projectDir;
       if (req.branch && !dir) return reply({ error: '--branch needs a project, and this session is in the Inbox' });
+      const starting = startingRef.current;
+      openedRef.current = openedRef.current.filter((o) => !tabsRef.current.some((t) => t.id === o.id));
+      const refused = startRefusal(parent, [...tabsRef.current, ...openedRef.current], starting.get(parent.id) ?? 0);
+      if (refused) return reply({ error: refused });
+      starting.set(parent.id, (starting.get(parent.id) ?? 0) + 1);
       try {
         const tab = await newSession(dir, 'claude', req.name ?? '', req.prompt,
           { agent: req.agent, model: req.model ?? undefined, worktree: req.branch },
-          { submit: true, background: true, parentId: parent.id });
+          { submit: true, background: true, parentId: parent.id, note: agentNote(parent) });
         if (!tab) return reply({ error: 'couldn’t open the session' });
+        openedRef.current.push(tab);
         return reply({ session: tab.id, agent: req.agent, branch: tab.worktree?.branch ?? null, cwd: tab.cwd });
       } catch (e) {
         return reply({ error: String(e) });
+      } finally {
+        starting.set(parent.id, (starting.get(parent.id) ?? 1) - 1);
       }
     });
     return () => { unlisten.then((fn) => fn()); };
   }, [newSession]);
+
+  // `tmt list`, `tmt todo`, `tmt recap`…: what an agent may see and change.
+  useEffect(() => {
+    const unlisten = ipc.onCliRequest(async (req) => {
+      // Before the To-Dos are read, an added one would be lost to the load.
+      await loadTasks();
+      void ipc.cliReply(req.requestId, answerCli(req, tabsRef.current, lastUsedRef.current));
+    });
+    return () => { unlisten.then((fn) => fn()); };
+  }, []);
 
   // Restore the previous workspace once on startup. Restored sessions are
   // added *dormant* — no pty until one is first shown.
@@ -918,7 +949,8 @@ export default function App() {
       for (const tab of tabsRef.current) {
         const eligible =
           tab.kind === 'claude' && !tab.dormant && !tab.exited && !tab.archived &&
-          tab.status === 'idle' && !!tab.resumeSessionId && !onScreen.has(tab.id);
+          tab.status === 'idle' && !!tab.resumeSessionId && !onScreen.has(tab.id) &&
+          !staysAwake(tab, tabsRef.current);
         if (!eligible) {
           idleSinceRef.current.delete(tab.id);
           continue;
