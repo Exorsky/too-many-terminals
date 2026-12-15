@@ -11,7 +11,7 @@ import CustomizeTab from './CustomizeTab';
 import ProvidersSettingsPage from './ProvidersSettings';
 import Switch from './ui/switch';
 
-type SettingsCategory = 'interface' | 'notifications' | 'sessions' | 'recap' | 'appearance' | 'claude' | 'paths' | 'jira' | 'providers';
+export type SettingsCategory = 'interface' | 'notifications' | 'sessions' | 'recap' | 'appearance' | 'claude' | 'paths' | 'jira' | 'providers';
 
 /** The rail, in three groups: the app itself, Claude Code's own files, and
  *  one page per integration — each with its own switch, so adding the next
@@ -586,11 +586,13 @@ function RecapCategory() {
   );
 }
 
-export default function SettingsView({ onOpenFile }: {
+export default function SettingsView({ onOpenFile, initialCategory }: {
   /** Open a file in the workspace's editor (Claude Code's global files). */
   onOpenFile?: (dir: string, path: string) => void;
+  /** The page to open on (the usage panel links to Providers). */
+  initialCategory?: SettingsCategory;
 } = {}) {
-  const [category, setCategory] = useState<SettingsCategory>('interface');
+  const [category, setCategory] = useState<SettingsCategory>(initialCategory ?? 'interface');
   const settings = useSettings();
 
   return (

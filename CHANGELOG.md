@@ -23,6 +23,10 @@ listed here; see `git log` for the full history.
   written stay inside the session's folder; every call is logged and shown in
   the session's inspector. Models that can call tools run sessions too, listed
   under OpenRouter in New session.
+- **The usage meter shows each provider apart.** One chip per provider in the
+  title bar (Claude's 5-hour window, OpenRouter's spend today, whether a local
+  server is idle or busy), and a panel with where each stands and which
+  sessions use it, including how full each session's context is.
 
 ## [0.35.0] - 2026-12-15
 

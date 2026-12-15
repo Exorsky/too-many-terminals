@@ -339,3 +339,44 @@ mod tests {
         assert!(stats[0].commands.is_empty());
     }
 }
+
+/// How full a session's context was after its last answer, in tokens: what
+/// the model was last sent. Claude Code logs it as `usage` (input + cache
+/// read + cache written), Qwen Code as `usageMetadata.promptTokenCount`.
+/// Read from the transcript's end only: a long session's file is megabytes.
+pub fn last_context(path: &Path) -> Option<u64> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    file.seek(SeekFrom::Start(len.saturating_sub(512 * 1024))).ok()?;
+    let mut tail = String::new();
+    file.take(512 * 1024).read_to_string(&mut tail).ok().or_else(|| Some(0))?;
+    tail.lines().rev().find_map(|line| {
+        let v: serde_json::Value = serde_json::from_str(line).ok()?;
+        if let Some(u) = v.pointer("/message/usage") {
+            let n = |k: &str| u.get(k).and_then(serde_json::Value::as_u64).unwrap_or(0);
+            let total = n("input_tokens") + n("cache_read_input_tokens") + n("cache_creation_input_tokens");
+            return (total > 0).then_some(total);
+        }
+        v.pointer("/usageMetadata/promptTokenCount").and_then(serde_json::Value::as_u64)
+    })
+}
+
+#[cfg(test)]
+mod context_tests {
+    #[test]
+    fn reads_the_last_answers_context_from_either_agent() {
+        let tmp = tempfile::tempdir().unwrap();
+        let claude = tmp.path().join("c.jsonl");
+        std::fs::write(&claude, concat!(
+            r#"{"type":"assistant","message":{"usage":{"input_tokens":5,"cache_read_input_tokens":100,"cache_creation_input_tokens":10}}}"#, "\n",
+            r#"{"type":"assistant","message":{"usage":{"input_tokens":2,"cache_read_input_tokens":254614,"cache_creation_input_tokens":995}}}"#, "\n",
+            r#"{"type":"user","message":{"content":"hi"}}"#, "\n",
+        )).unwrap();
+        assert_eq!(super::last_context(&claude), Some(255611));
+        let qwen = tmp.path().join("q.jsonl");
+        std::fs::write(&qwen, r#"{"usageMetadata":{"promptTokenCount":68390,"candidatesTokenCount":80}}"#).unwrap();
+        assert_eq!(super::last_context(&qwen), Some(68390));
+        assert_eq!(super::last_context(&tmp.path().join("none.jsonl")), None);
+    }
+}

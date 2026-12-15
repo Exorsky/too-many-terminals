@@ -39,9 +39,19 @@ describe('Settings › Providers', () => {
   it('adds a model from the catalog for agents, knowing it makes images and can’t run a session', async () => {
     render(<ProvidersSettingsPage />);
     await userEvent.click(screen.getByText('+ Add from the OpenRouter catalog'));
-    await userEvent.click(await screen.findByText('Nano Banana'));
+    await userEvent.click(await screen.findByRole('button', { name: 'Add Nano Banana' }));
     expect(ipc.providerAddModel).toHaveBeenCalledWith({ id: nb.id, name: 'Nano Banana', baseUrl: OPENROUTER, envKey: OPENROUTER_KEY });
     await waitFor(() => expect(getSettings().providers.models[nb.id]).toEqual({ agents: true, provider: '', makesImages: true, tools: false }));
+  });
+
+  it('shows an already-added model as Added, with no Add button', async () => {
+    vi.mocked(ipc.qwenModels).mockResolvedValue({
+      models: [{ id: nb.id, name: 'Nano Banana', baseUrl: OPENROUTER, up: true }], defaultId: null,
+    });
+    render(<ProvidersSettingsPage />);
+    await userEvent.click(screen.getByText('+ Add from the OpenRouter catalog'));
+    await screen.findByText('Added');
+    expect(screen.queryByRole('button', { name: 'Add Nano Banana' })).toBeNull();
   });
 
   it('switches the mode and shows today’s spend', async () => {

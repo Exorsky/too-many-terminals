@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Image as ImageIcon, Loader2, X } from 'lucide-react';
+import { Check, Image as ImageIcon, Loader2, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { patchSettings, useSettings } from '@/lib/settings-store';
 import * as ipc from '@/lib/ipc';
@@ -161,24 +161,35 @@ function CatalogDialog({ have, onAdd, onClose }: { have: Set<string>; onAdd: (m:
             const added = have.has(m.id);
             const busy = adding.has(m.id);
             return (
-              <button
-                key={m.id}
-                type="button"
-                disabled={added || busy}
-                aria-busy={busy}
-                onClick={() => add(m)}
-                className="flex items-center gap-3 w-full h-[42px] px-3 border-none border-b border-border bg-transparent text-left font-inherit cursor-pointer hover:bg-hover disabled:cursor-default disabled:opacity-50"
-              >
+              <div key={m.id} className="flex items-center gap-3 h-[42px] px-3 border-b border-border hover:bg-hover">
                 <span className="flex-1 min-w-0">
-                  <span className="block truncate text-[12.5px] text-foreground">{m.name}</span>
+                  <span className="flex items-center gap-1.5 text-[12.5px] text-foreground">
+                    {/* The dot marks what's already in the list; the row itself
+                        stays at full opacity either way. */}
+                    {added && <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full shrink-0 bg-primary" />}
+                    <span className="truncate">{m.name}</span>
+                  </span>
                   <span className="block truncate font-mono text-[11px] text-muted-foreground">{m.id}</span>
                 </span>
                 {m.makes.includes('image') && <ImageIcon size={12} className="text-muted-foreground shrink-0" aria-label="Makes images" />}
                 <span className="font-mono text-[11px] text-muted-foreground shrink-0">{priceLine(m)}</span>
-                <span className="flex items-center justify-end gap-1 text-[11.5px] text-dim w-16 shrink-0">
-                  {busy ? <><Loader2 size={11} className="animate-spin" />Adding</> : added ? 'Added' : 'Add'}
-                </span>
-              </button>
+                {added ? (
+                  <span className="inline-flex items-center justify-center gap-1 w-[76px] h-6 rounded-full bg-raised text-[11.5px] text-muted-foreground shrink-0">
+                    <Check size={12} />Added
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    aria-busy={busy}
+                    aria-label={`Add ${m.name}`}
+                    onClick={() => add(m)}
+                    className="inline-flex items-center justify-center w-[76px] h-6 rounded-full border border-border bg-transparent text-[11.5px] text-dim cursor-pointer hover:border-border-hover hover:text-foreground disabled:opacity-40 disabled:cursor-default shrink-0"
+                  >
+                    {busy ? <span className="flex items-center gap-1"><Loader2 size={11} className="animate-spin" />Adding</span> : 'Add'}
+                  </button>
+                )}
+              </div>
             );
           })}
         </div>

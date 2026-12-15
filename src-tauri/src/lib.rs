@@ -86,6 +86,8 @@ pub fn run() {
             commands::provider_add_model,
             commands::provider_remove_model,
             commands::provider_calls,
+            commands::local_servers,
+            commands::session_contexts,
             commands::session_recap,
             commands::refresh_recap,
             commands::topic_brief,

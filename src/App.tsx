@@ -12,7 +12,7 @@ import JiraView from '@/components/JiraView';
 import DiffView from '@/components/DiffView';
 import { refreshGit } from '@/lib/git';
 import { jiraOn } from '@/lib/jira';
-import SidebarFooter from '@/components/SidebarFooter';
+import UsageMeter from '@/components/UsageMeter';
 import PaneDropZones from '@/components/PaneDropZones';
 import SessionHistoryPanel from '@/components/SessionHistoryPanel';
 import SessionInspector from '@/components/SessionInspector';
@@ -23,7 +23,7 @@ import SessionsSidebar, { ALL, INBOX, inScope, type NewSessionKind, type RecentE
 import ProjectRail, { type ProjectActions } from '@/components/ProjectRail';
 import type { SessionActions } from '@/components/SessionMenu';
 import ProjectHome from '@/components/ProjectHome';
-import SettingsView from '@/components/SettingsView';
+import SettingsView, { type SettingsCategory } from '@/components/SettingsView';
 import TaskInspector from '@/components/TaskInspector';
 import TodoView from '@/components/TodoView';
 import RecapSection from '@/components/RecapSection';
@@ -186,6 +186,8 @@ export default function App() {
   // --- navigation ---------------------------------------------------------
   const [view, setView] = useState<AppView>('sessions');
   const [showSettings, setShowSettings] = useState(false);
+  /** Which Settings page opens next: the usage panel's link goes straight to Providers. */
+  const [settingsCategory, setSettingsCategory] = useState<SettingsCategory | undefined>(undefined);
   const [showArchive, setShowArchive] = useState(false);
   const [readerTarget, setReaderTarget] = useState<{ projectDir: string; entry: SessionHistoryEntry } | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -1242,7 +1244,7 @@ export default function App() {
     todo: () => { setView('todo'); setShowSettings(false); setShowArchive(false); setReaderTarget(null); },
     jira: () => { setView('jira'); setShowSettings(false); setShowArchive(false); setReaderTarget(null); },
     library: () => { setShowArchive((v) => !v); setShowSettings(false); setView('sessions'); },
-    settings: () => { setShowSettings((v) => !v); setShowArchive(false); setView('sessions'); },
+    settings: () => { setSettingsCategory(undefined); setShowSettings((v) => !v); setShowArchive(false); setView('sessions'); },
   };
   const inspectorShown = inspectorOpen && !focusMode && activeTab !== null && onSessions;
   const pinnedProjects = settings.pinnedProjects ?? [];
@@ -1315,9 +1317,10 @@ export default function App() {
             <kbd className="px-1 rounded-[3px] border border-border-hover font-mono text-[10.5px] leading-4 text-muted-foreground">⌘K</kbd>
           </button>
           <div className="ml-auto flex items-center gap-1.5">
-            <SidebarFooter
-              inline
-              onOpen={() => { nav.sessions(); setProjectHome(false); setLogbookOpen(true); setOnLogbook(true); }}
+            <UsageMeter
+              tabs={state.tabs}
+              onOpenLogbook={() => { nav.sessions(); setProjectHome(false); setLogbookOpen(true); setOnLogbook(true); }}
+              onOpenProviders={() => { setSettingsCategory('providers'); setShowSettings(true); setShowArchive(false); setView('sessions'); }}
             />
             {/* The window's right edge toggles the window's right panel, as
                 the left corner toggles the left one. */}
@@ -1685,7 +1688,7 @@ export default function App() {
           )}
           {showSettings && (
             <div className="absolute inset-0 bg-background">
-              <SettingsView onOpenFile={(dir, path) => addToWorkspace({ kind: 'file', dir, path })} />
+              <SettingsView key={settingsCategory} initialCategory={settingsCategory} onOpenFile={(dir, path) => addToWorkspace({ kind: 'file', dir, path })} />
             </div>
           )}
         </main>

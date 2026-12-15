@@ -622,6 +622,26 @@ pub async fn qwen_models() -> crate::qwen::QwenModels {
     crate::qwen::check(crate::qwen::parse(&crate::qwen::read_settings())).await
 }
 
+/// The local servers in the Qwen list and what each is doing. See
+/// docs/features/usage-meter.md.
+#[tauri::command]
+pub async fn local_servers() -> Vec<crate::qwen::LocalServer> {
+    crate::qwen::local_servers().await
+}
+
+/// How full each session's context is, in tokens, from its transcript's last
+/// answer. Sessions without a transcript yet are left out.
+#[tauri::command(async)]
+pub fn session_contexts(cli: State<'_, crate::cli::Cli>, tab_ids: Vec<String>) -> std::collections::HashMap<String, u64> {
+    tab_ids
+        .into_iter()
+        .filter_map(|id| {
+            let used = crate::session_stats::last_context(std::path::Path::new(&cli.transcript(&id)?))?;
+            Some((id, used))
+        })
+        .collect()
+}
+
 /// A provider's catalog (OpenRouter's `/models`), kept for an hour. See
 /// providers.rs.
 #[tauri::command]

@@ -166,6 +166,28 @@ export function providerCalls(tabId: string | null): Promise<{ calls: ProviderCa
   return invoke('provider_calls', { tabId });
 }
 
+/** A local server from the Qwen list and what it's doing (`/health`, `/slots`). */
+export interface LocalServer {
+  name: string;
+  baseUrl: string;
+  up: boolean;
+  model: string | null;
+  maxContext: number | null;
+  busy: boolean;
+  ctxUsed: number | null;
+  tokS: number | null;
+  images: boolean;
+}
+
+export function localServers(): Promise<LocalServer[]> {
+  return invoke<LocalServer[]>('local_servers');
+}
+
+/** Tokens in each session's context after its last answer, by tab id. */
+export function sessionContexts(tabIds: string[]): Promise<Record<string, number>> {
+  return invoke<Record<string, number>>('session_contexts', { tabIds });
+}
+
 /** A call just finished: refresh what shows it. */
 export function onProviderCall(callback: (call: ProviderCall) => void): Promise<UnlistenFn> {
   return listen<ProviderCall>('provider-call', (event) => callback(event.payload));

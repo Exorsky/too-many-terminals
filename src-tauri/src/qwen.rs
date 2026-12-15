@@ -256,3 +256,94 @@ mod tests {
         assert_eq!(parse(&json!({})), QwenModels::default());
     }
 }
+
+/// What a local server is doing, for the usage panel: llama.cpp-style
+/// `/health` and `/slots` (Basalt and Strata both answer them). Anything a
+/// server doesn't say stays empty rather than guessed.
+#[derive(serde::Serialize, Debug, Default, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalServer {
+    /// What it calls itself (`service`), else its address.
+    pub name: String,
+    pub base_url: String,
+    pub up: bool,
+    pub model: Option<String>,
+    pub max_context: Option<u64>,
+    pub busy: bool,
+    /// The busiest slot's context and speed.
+    pub ctx_used: Option<u64>,
+    pub tok_s: Option<f64>,
+    pub images: bool,
+}
+
+/// The root a server's `/health` lives at: its base URL without `/v1`.
+pub fn server_root(base_url: &str) -> String {
+    base_url.trim_end_matches('/').trim_end_matches("/v1").to_string()
+}
+
+pub fn read_server(base_url: &str, health: Option<&Value>, slots: Option<&Value>) -> LocalServer {
+    let root = server_root(base_url);
+    let host = root.trim_start_matches("http://").trim_start_matches("https://").to_string();
+    let mut s = LocalServer { name: host, base_url: base_url.to_string(), ..Default::default() };
+    let Some(h) = health else { return s };
+    s.up = h.get("status").and_then(Value::as_str) == Some("ok") || h.get("loaded").and_then(Value::as_bool) == Some(true);
+    if let Some(name) = h.get("service").and_then(Value::as_str) {
+        let mut c = name.chars();
+        s.name = c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default();
+    }
+    s.model = h.get("model").and_then(Value::as_str).map(str::to_string);
+    s.max_context = h.get("max_context").and_then(Value::as_u64);
+    s.images = h.get("images").and_then(Value::as_bool).unwrap_or(false);
+    let slots = slots.and_then(Value::as_array).cloned().unwrap_or_default();
+    let busiest = slots.iter().max_by_key(|sl| (sl.get("is_processing").and_then(Value::as_bool).unwrap_or(false), sl.get("ctx_used").and_then(Value::as_u64).unwrap_or(0)));
+    if let Some(sl) = busiest {
+        s.busy = sl.get("is_processing").and_then(Value::as_bool).unwrap_or(false);
+        s.ctx_used = sl.get("ctx_used").and_then(Value::as_u64);
+        s.tok_s = sl.get("tok_s").and_then(Value::as_f64).filter(|t| *t > 0.0);
+        s.max_context = s.max_context.or_else(|| sl.get("n_ctx").and_then(Value::as_u64));
+    }
+    s
+}
+
+/// Every local server in the user's list (OpenRouter and other remote APIs
+/// left out), each asked once.
+pub async fn local_servers() -> Vec<LocalServer> {
+    let models = parse(&read_settings()).models;
+    let mut roots: Vec<String> = models.iter().map(|m| m.base_url.clone()).filter(|u| is_local(u)).collect();
+    roots.sort();
+    roots.dedup_by(|a, b| server_root(a) == server_root(b));
+    let Ok(client) = reqwest::Client::builder().timeout(std::time::Duration::from_secs(2)).build() else { return Vec::new() };
+    let get = |url: String| {
+        let client = client.clone();
+        async move { serde_json::from_str::<Value>(&client.get(url).send().await.ok()?.text().await.ok()?).ok() }
+    };
+    let mut out = Vec::new();
+    for base in roots {
+        let root = server_root(&base);
+        let (health, slots) = tokio::join!(get(format!("{root}/health")), get(format!("{root}/slots")));
+        out.push(read_server(&base, health.as_ref(), slots.as_ref()));
+    }
+    out
+}
+
+pub fn is_local(base_url: &str) -> bool {
+    let host = base_url.split("://").nth(1).unwrap_or(base_url);
+    ["127.", "localhost", "0.0.0.0", "[::1]", "192.168.", "10."].iter().any(|p| host.starts_with(p))
+}
+
+#[cfg(test)]
+mod server_tests {
+    use super::*;
+
+    #[test]
+    fn reads_what_a_server_says_and_nothing_more() {
+        let h = serde_json::json!({"status":"ok","max_context":131072,"model":"Qwen4-35B-A3B","images":true,"loaded":true,"service":"basalt"});
+        let sl = serde_json::json!([{"id":0,"n_ctx":131072,"is_processing":true,"ctx_used":48000,"tok_s":96.2},{"id":1,"is_processing":false,"ctx_used":90000}]);
+        let s = read_server("http://127.0.0.1:8081/v1", Some(&h), Some(&sl));
+        assert_eq!((s.name.as_str(), s.up, s.busy, s.ctx_used, s.max_context), ("Basalt", true, true, Some(48000), Some(131072)));
+        assert_eq!(s.tok_s, Some(96.2));
+        let down = read_server("http://127.0.0.1:8080/v1", None, None);
+        assert_eq!((down.name.as_str(), down.up), ("127.0.0.1:8080", false));
+        assert!(is_local("http://127.0.0.1:8081/v1") && !is_local("https://openrouter.ai/api/v1"));
+    }
+}

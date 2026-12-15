@@ -51,6 +51,8 @@ vi.mock('@/lib/ipc', () => {
     onCliRequest: ok(noop),
     providerCalls: ok({ calls: [], spentToday: 0 }),
     providerKeyStatus: ok({ source: null, mask: null, limits: null }),
+    localServers: ok([]),
+    sessionContexts: ok({}),
     onProviderCall: ok(noop),
     cliReply: ok(undefined),
     hasTranscript: ok(true),
@@ -823,7 +825,8 @@ describe('the logbook', () => {
     fireEvent.click(sessionRow('Alpha'));
     await waitFor(() => expect(painted()).toEqual(['tab-alpha']));
 
-    await userEvent.click(await screen.findByLabelText('Open the logbook'));
+    await userEvent.click(await screen.findByTestId('usage-meter'));
+    await userEvent.click(screen.getByRole('button', { name: 'Open the logbook' }));
     const logbook = () => document.querySelector('[data-extra-tab]') as HTMLElement | null;
     await waitFor(() => expect(logbook()).toHaveAttribute('aria-selected', 'true'));
     // Nothing of Alpha's is painted while the logbook is up, but its tab stays.
