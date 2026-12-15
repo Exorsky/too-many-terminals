@@ -11,6 +11,8 @@ listed here; see `git log` for the full history.
 
 ## [Unreleased]
 
+## [0.35.0] - 2026-12-15
+
 ### Added
 
 - **Agents can use the app.** An agent is told it runs inside Too Many Terminals
@@ -869,7 +871,8 @@ listed here; see `git log` for the full history.
 - The transcript reader now renders pipe tables, nested/checkbox lists,
   italics, autolinks, and horizontal rules.
 
-[Unreleased]: https://github.com/Exorsky/too-many-terminals/compare/v0.34.1...HEAD
+[Unreleased]: https://github.com/Exorsky/too-many-terminals/compare/v0.35.0...HEAD
+[0.35.0]: https://github.com/Exorsky/too-many-terminals/compare/v0.34.1...v0.35.0
 [0.34.1]: https://github.com/Exorsky/too-many-terminals/compare/v0.34.0...v0.34.1
 [0.34.0]: https://github.com/Exorsky/too-many-terminals/compare/v0.33.0...v0.34.0
 [0.33.0]: https://github.com/Exorsky/too-many-terminals/compare/v0.32.0...v0.33.0
