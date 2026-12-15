@@ -65,6 +65,17 @@ be stable, short and legible.
   removed by the app. `workspace::create_scratch_dir` is idempotent, so reopening a
   session that already has one is not an error.
 
+### Being asked to trust every one
+
+Claude Code asks about each new folder, so about each scratch session. Trust
+covers the folders inside, so answer it once for the parent and it won't ask again:
+
+```sh
+cd ~/.tmt/scratch && claude   # "Yes, I trust this folder", then /exit
+```
+
+(Checked with Claude Code 2.1.347.)
+
 ## Filing a session later
 
 **Move to project…** appears in the session row's ⋯ menu, the session header's ⋯

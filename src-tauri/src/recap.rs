@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::cli::is_prompt;
 use crate::session_history::encode_project_dir;
@@ -137,7 +137,7 @@ pub fn turns(transcript: &str) -> Vec<Turn> {
         };
         if is_turn(&record) {
             out.push(Turn {
-                prompt: prompt_text(&record),
+                prompt: crate::cli::without_agent_note(&prompt_text(&record)).to_string(),
                 answer: String::new(),
                 tools: Vec::new(),
             });
@@ -626,6 +626,31 @@ pub fn parse_recap(raw: &str, turns: usize, model: &str, at: &str, explain: bool
     })
 }
 
+/// Where a session stands, for `tmt recap`: our stored recap, Claude Code's
+/// own summary when that is newer, else the end of the last answer. Calls no
+/// model, so `behind` says how many turns the text lacks. `full` gives the
+/// whole recap instead of its two lines.
+pub fn standing(recap: Option<Recap>, transcript: &str, full: bool) -> Value {
+    let (turns, away) = scan(transcript);
+    let own = recap.filter(|r| away.as_ref().is_none_or(|a| a.turn <= r.turns));
+    if let Some(r) = own {
+        let behind = turns.saturating_sub(r.turns);
+        return if full {
+            json!({ "from": "recap", "behind": behind, "recap": r })
+        } else {
+            json!({ "from": "recap", "behind": behind, "now": r.now, "waitsFor": r.yours })
+        };
+    }
+    if let Some(a) = away {
+        return json!({ "from": "claude", "behind": turns.saturating_sub(a.turn), "now": a.text });
+    }
+    match crate::cli::last_reply(transcript) {
+        // The end: that's where an answer puts its outcome and its question.
+        Some(text) => json!({ "from": "lastAnswer", "now": clip_end(&text, if full { 3000 } else { 400 }) }),
+        None => json!({ "from": "none" }),
+    }
+}
+
 /// Where an agent keeps this session's transcript. Claude Code writes
 /// `claude_root/<encoded cwd>/<id>.jsonl`; Qwen Code writes
 /// `qwen_root/<encoded cwd, lowercased>/chats/<id>.jsonl`.
@@ -656,6 +681,26 @@ pub fn load(dir: &Path, session_id: &str) -> Option<Recap> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn standing_takes_the_newest_account_there_is() {
+        let prompt = r#"{"type":"user","message":{"content":"go"}}"#;
+        let answer = r#"{"type":"assistant","message":{"content":[{"type":"text","text":"Done. Merge it?"}]}}"#;
+        let away = r#"{"type":"system","subtype":"away_summary","content":"Claude's own","timestamp":"t"}"#;
+        let recap = |turns| Some(Recap { now: "Ours".into(), yours: "a yes".into(), turns, ..Recap::default() });
+
+        let two_turns = [prompt, answer, prompt, answer].join("\n");
+        let ours = standing(recap(1), &two_turns, false);
+        assert_eq!((ours["now"].as_str(), ours["waitsFor"].as_str(), ours["behind"].as_u64()), (Some("Ours"), Some("a yes"), Some(1)));
+        assert_eq!(standing(recap(1), &two_turns, true)["recap"]["now"], "Ours");
+
+        let with_away = format!("{two_turns}\n{away}");
+        assert_eq!(standing(recap(1), &with_away, false)["now"], "Claude's own", "written after our recap");
+        assert_eq!(standing(recap(2), &with_away, false)["now"], "Ours");
+
+        assert_eq!(standing(None, &two_turns, false)["now"], "Done. Merge it?");
+        assert_eq!(standing(None, "", false)["from"], "none");
+    }
 
     #[test]
     fn turns_read_claude_transcripts() {

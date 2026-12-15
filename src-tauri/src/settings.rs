@@ -23,6 +23,10 @@ pub struct AppSettings {
     /// Minutes an idle, off-screen Claude session may stay running before it's
     /// auto-slept. 0 disables auto-sleep. Defaults to 15.
     pub auto_sleep_minutes: u32,
+    /// Agents are told about the app and may use it through `tmt`: list
+    /// sessions, read recaps, open sessions, keep To-Dos (cli.rs). Off: they
+    /// aren't told, and every `tmt` request is refused. Defaults to true.
+    pub agent_control: bool,
     /// How often the sidebar re-reads token usage from disk. Defaults to 60.
     pub usage_refresh_seconds: u32,
     /// Hide the sidebar's search field and status chips, leaving the session
@@ -81,6 +85,7 @@ impl Default for AppSettings {
             show_markdown_toggle: true,
             notifications_enabled: true,
             auto_sleep_minutes: 15,
+            agent_control: true,
             usage_refresh_seconds: 300,
             compact_list: false,
             new_tab_position: "start".to_string(),
@@ -183,6 +188,7 @@ mod tests {
         assert!(settings.show_markdown_toggle);
         assert!(settings.notifications_enabled);
         assert_eq!(settings.auto_sleep_minutes, 15);
+        assert!(settings.agent_control);
         assert_eq!(settings.usage_refresh_seconds, 300);
         // An old file predates the recap keys — they load with their defaults.
         assert!(settings.recap_enabled);

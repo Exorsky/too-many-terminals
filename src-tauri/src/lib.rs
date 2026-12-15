@@ -29,7 +29,7 @@ use pty::PtyManager;
 use tauri::Manager;
 
 pub use hooks::run_hook_client;
-pub use cli::run as run_cli;
+pub use cli::{cli_args, run as run_cli};
 
 /// The hook pipe path is fixed for this process's lifetime (keyed by PID) —
 /// computed once at startup and shared between the server (which binds it)

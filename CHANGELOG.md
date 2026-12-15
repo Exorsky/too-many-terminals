@@ -11,6 +11,31 @@ listed here; see `git log` for the full history.
 
 ## [Unreleased]
 
+### Added
+
+- **Agents can use the app.** An agent is told it runs inside Too Many Terminals
+  and gets a `tmt` command: `tmt list` (your latest sessions and what each is
+  asking, older ones with `--grep`),
+  `tmt recap` (where they stand, without calling a model) and `tmt todo`
+  (list, add, edit). Ask "what's waiting for me?" or "put that in my To-Dos".
+  It can't complete a To-Do. A Qwen session sees only its own sessions.
+  Settings › Sessions › Let agents use the app turns it off.
+
+### Changed
+
+- `tmt send` reaches only sessions the agent opened itself, an agent can have
+  five of them at work at once, and a session opened by an agent can't open
+  more.
+- What an agent types into another session (`tmt start`, `tmt send`) is marked as
+  an agent's, so it doesn't pass for your approval.
+
+### Fixed
+
+- Auto-sleep ended a session that was waiting in the background for one it had
+  opened. It now stays awake until that one is done.
+- A session waiting for you to trust its folder looked idle, and `tmt wait` hung
+  on it. It now says "Trust this folder?" and needs you, with a notification.
+
 ## [0.34.1] - 2026-12-15
 
 ### Added

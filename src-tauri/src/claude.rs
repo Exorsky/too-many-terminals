@@ -46,6 +46,30 @@ pub fn resume_flags(session_id: &str, fork: bool) -> Vec<String> {
     flags
 }
 
+/// Whether Claude Code will ask about trusting `cwd` before it starts: it does
+/// unless the folder, or one it's in, was trusted before. `config` is its
+/// `.claude.json`. Only read, never written: trusting a folder is the person's
+/// call. A file that can't be read says nothing, so then neither do we.
+pub fn asks_for_trust(config: &str, cwd: &std::path::Path) -> bool {
+    let Ok(config) = serde_json::from_str::<serde_json::Value>(config) else { return false };
+    let Some(projects) = config.get("projects").and_then(serde_json::Value::as_object) else { return false };
+    let key = |p: &std::path::Path| p.to_string_lossy().trim_start_matches(r"\\?\").replace('\\', "/");
+    let trusted: std::collections::HashSet<String> = projects
+        .iter()
+        .filter(|(_, p)| p.get("hasTrustDialogAccepted").and_then(serde_json::Value::as_bool) == Some(true))
+        .map(|(path, _)| path.replace('\\', "/"))
+        .collect();
+    // The path as given and as resolved: Claude keys by the resolved one
+    // (/private/tmp for /tmp).
+    let real = cwd.canonicalize().unwrap_or_else(|_| cwd.to_path_buf());
+    !cwd.ancestors().chain(real.ancestors()).any(|dir| trusted.contains(&key(dir)))
+}
+
+/// Where Claude Code keeps what it remembers per folder.
+pub fn config_file() -> Option<std::path::PathBuf> {
+    std::env::var_os("CLAUDE_CONFIG_DIR").map(std::path::PathBuf::from).or_else(dirs::home_dir).map(|d| d.join(".claude.json"))
+}
+
 /// GUI apps launched from Finder/dock (macOS) or a desktop launcher (Linux)
 /// inherit a minimal PATH that usually misses `claude`. Resolve the login
 /// shell's PATH once and reuse it for every pty we spawn.
@@ -76,6 +100,18 @@ fn compute_login_shell_path() -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn trust_covers_the_folders_inside() {
+        let config = r#"{"projects":{"/nope/scratch":{"hasTrustDialogAccepted":true},"/nope/seen":{"hasTrustDialogAccepted":false}}}"#;
+        let asks = |p: &str| asks_for_trust(config, std::path::Path::new(p));
+        assert!(!asks("/nope/scratch"));
+        assert!(!asks("/nope/scratch/cc4b97fb"));
+        assert!(asks("/nope/scratch-other"));
+        assert!(asks("/nope/seen"), "known, but never trusted");
+        assert!(!asks_for_trust("not json", std::path::Path::new("/x")), "unknown: say nothing");
+    }
+
 
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()

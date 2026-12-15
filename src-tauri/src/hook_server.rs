@@ -175,6 +175,16 @@ struct SessionResolvedPayload {
     session_id: String,
 }
 
+/// Marks a session as waiting on the person for something no hook reports —
+/// for the row, the notification and `tmt wait` alike.
+pub(crate) fn needs_person(app: &AppHandle, tab_id: &str, asking: &str) {
+    app.state::<Cli>().observe(tab_id, Turn::Asking(Some(asking.to_string())));
+    let _ = app.emit(
+        "claude-tab-status",
+        TabStatusPayload { tab_id: tab_id.to_string(), status: "requires_response".into(), detail: Some(asking.to_string()) },
+    );
+}
+
 fn apply_action(action: RoutedAction, app: &AppHandle, naming_queue: &NamingQueue) {
     match action {
         RoutedAction::Status { tab_id, status, detail } => {
@@ -204,7 +214,7 @@ async fn handle_connection<S: AsyncRead + AsyncWrite + Unpin>(stream: S, app: Ap
         }
         let Ok(value) = serde_json::from_str::<Value>(&line) else { continue };
         let Ok(msg) = serde_json::from_value::<HookMessage>(value) else { continue };
-        // `tmt start/wait/read`: the one kind of message that gets an answer.
+        // `tmt …`: the one kind of message that gets an answer.
         if msg.event.starts_with("cli:") {
             let reply = answer_cli(&msg, &app).await;
             let _ = write.write_all(format!("{reply}\n").as_bytes()).await;
@@ -230,39 +240,124 @@ async fn handle_connection<S: AsyncRead + AsyncWrite + Unpin>(stream: S, app: Ap
     }
 }
 
-/// How long `tmt start` waits for the app to open the session — making a
-/// worktree is the slow part, a few seconds at most.
-const START_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+/// How long a `tmt` request waits for the app's answer — making a worktree
+/// for `start` is the slow part, a few seconds at most.
+const APP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// Between a `tmt send` paste and its Enter (see App.tsx QWEN_ENTER_DELAY_MS).
 const SEND_ENTER_DELAY: std::time::Duration = std::time::Duration::from_millis(1000);
 
+/// Puts a request to the frontend, which owns the sessions and the To-Dos,
+/// and waits for its `cli_reply`.
+async fn ask_app(app: &AppHandle, event: &str, mut request: Value) -> Value {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed).to_string();
+    let cli = app.state::<Cli>();
+    let rx = cli.pending_start(id.clone());
+    request["requestId"] = json!(id);
+    let _ = app.emit(event, request);
+    match tokio::time::timeout(APP_TIMEOUT, rx).await {
+        Ok(Ok(reply)) => reply,
+        _ => {
+            // Forget the request, or its entry would stay forever.
+            cli.finish_start(&id, Value::Null);
+            json!({ "error": "the app didn't answer" })
+        }
+    }
+}
+
+/// The sessions a request is about, as the frontend names them: where each
+/// one's transcript is found.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SessionRef {
+    session: String,
+    name: String,
+    state: String,
+    agent: String,
+    cwd: String,
+    session_id: Option<String>,
+    last_active: Option<String>,
+    /// For `send`: what goes before the text, saying an agent wrote it.
+    #[serde(default)]
+    note: String,
+}
+
+fn transcript_of(app: &AppHandle, s: &SessionRef) -> Option<std::path::PathBuf> {
+    let id = s.session_id.as_deref().unwrap_or_default();
+    crate::commands::recap_transcript(&app.state::<Cli>(), &s.session, &s.agent, &s.cwd, id)
+}
+
+/// `tmt recap`: each session and where it stands. Reads whole transcripts, so
+/// it runs off the async threads.
+fn recaps(app: &AppHandle, sessions: Vec<SessionRef>, full: bool) -> Value {
+    let list: Vec<Value> = sessions
+        .iter()
+        .map(|s| {
+            let transcript = transcript_of(app, s).and_then(|p| std::fs::read_to_string(p).ok()).unwrap_or_default();
+            let stored = s
+                .session_id
+                .as_deref()
+                .filter(|id| crate::recap::valid_session_id(id))
+                .and_then(|id| crate::recap::load(&crate::commands::recap_dir()?, id));
+            let mut entry = crate::recap::standing(stored, &transcript, full);
+            entry["session"] = json!(s.session);
+            entry["name"] = json!(s.name);
+            entry["state"] = json!(s.state);
+            if let Some(at) = &s.last_active {
+                entry["lastActive"] = json!(at);
+            }
+            entry
+        })
+        .collect();
+    json!({ "recaps": list })
+}
+
 async fn answer_cli(msg: &HookMessage, app: &AppHandle) -> Value {
+    if !crate::commands::agent_control() {
+        return json!({ "error": "the person turned this off (Settings › Sessions › Let agents use the app)" });
+    }
     let data: Value = msg.data.as_deref().and_then(|d| serde_json::from_str(d).ok()).unwrap_or(Value::Null);
     let cli = app.state::<Cli>();
     let session = data.get("session").and_then(Value::as_str).unwrap_or_default();
+    let ask = |op: &str, data: Value| ask_app(app, "cli-request", json!({ "tabId": msg.tab_id, "op": op, "data": data }));
+    // Which sessions a caller may read or write is the frontend's call: it
+    // knows who opened whom (src/lib/agent-cli.ts).
+    let mut target = None;
+    if matches!(msg.event.as_str(), "cli:wait" | "cli:send" | "cli:read") {
+        let reply = ask("access", json!({ "session": session, "write": msg.event == "cli:send" })).await;
+        if reply.get("error").is_some() {
+            return reply;
+        }
+        target = serde_json::from_value::<SessionRef>(reply).ok();
+    }
     match msg.event.as_str() {
         "cli:start" => {
-            static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-            let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed).to_string();
-            let rx = cli.pending_start(id.clone());
             let mut request = data.clone();
-            request["requestId"] = json!(id);
             request["parentTabId"] = json!(msg.tab_id);
-            let _ = app.emit("cli-start", request);
-            match tokio::time::timeout(START_TIMEOUT, rx).await {
-                Ok(Ok(reply)) => {
-                    if let Some(tab) = reply.get("session").and_then(Value::as_str) {
-                        cli.register(tab);
-                    }
-                    reply
-                }
-                _ => {
-                    // Forget the request, or its entry would stay forever.
-                    cli.finish_start(&id, Value::Null);
-                    json!({ "error": "the app didn't open the session" })
-                }
+            let reply = ask_app(app, "cli-start", request).await;
+            if let Some(tab) = reply.get("session").and_then(Value::as_str) {
+                cli.register(tab);
             }
+            reply
+        }
+        "cli:list" => ask("list", data).await,
+        "cli:todo" => ask("todo", data).await,
+        "cli:recap" => {
+            let full = data.get("session").is_some();
+            let reply = ask("recap", data).await;
+            if reply.get("error").is_some() {
+                return reply;
+            }
+            let sessions: Vec<SessionRef> = serde_json::from_value(reply["sessions"].clone()).unwrap_or_default();
+            let app = app.clone();
+            let mut answer = tauri::async_runtime::spawn_blocking(move || recaps(&app, sessions, full))
+                .await
+                .unwrap_or_else(|e| json!({ "error": e.to_string() }));
+            if let Some(more) = reply.get("more") {
+                answer["more"] = more.clone();
+            }
+            answer
         }
         "cli:wait" => match cli.wait(session) {
             Err(e) => json!({ "error": e }),
@@ -277,7 +372,11 @@ async fn answer_cli(msg: &HookMessage, app: &AppHandle) -> Value {
             }
         },
         "cli:send" => {
-            let text = data.get("text").and_then(Value::as_str).unwrap_or_default();
+            // No answer naming the sender, no text: it would pass for the person's.
+            let Some(from) = target.filter(|t| !t.note.is_empty()) else {
+                return json!({ "error": "the app didn't say who is sending" });
+            };
+            let text = format!("{}{}", from.note, data.get("text").and_then(Value::as_str).unwrap_or_default());
             if let Err(e) = cli.prepare_send(session) {
                 return json!({ "error": e });
             }
@@ -293,7 +392,7 @@ async fn answer_cli(msg: &HookMessage, app: &AppHandle) -> Value {
                 Err(e) => json!({ "error": format!("it stopped before the text was submitted ({e})") }),
             }
         }
-        "cli:read" => match cli.transcript(session) {
+        "cli:read" => match target.and_then(|t| transcript_of(app, &t)) {
             None => json!({ "error": format!("no transcript for session {session} yet") }),
             Some(path) => {
                 // Right after `wait`, the answer may still be on its way to the file.

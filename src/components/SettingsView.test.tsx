@@ -5,8 +5,8 @@ import * as ipc from '@/lib/ipc';
 import { resetSettingsForTest, DEFAULT_SETTINGS } from '@/lib/settings-store';
 
 /** Fields added after these fixtures were written. */
-const { newTabPosition, pathLinksEnabled, jiraEnabled, jiraBaseUrl, jiraProjectKeys, jiraTokenVar, recapEnabled, recapUseAwaySummary, recapOwn, recapDetail, recapModel, recapLanguage, recapTopics } = DEFAULT_SETTINGS;
-const NEW_DEFAULTS = { newTabPosition, pathLinksEnabled, jiraEnabled, jiraBaseUrl, jiraProjectKeys, jiraTokenVar, recapEnabled, recapUseAwaySummary, recapOwn, recapDetail, recapModel, recapLanguage, recapTopics };
+const { agentControl, newTabPosition, pathLinksEnabled, jiraEnabled, jiraBaseUrl, jiraProjectKeys, jiraTokenVar, recapEnabled, recapUseAwaySummary, recapOwn, recapDetail, recapModel, recapLanguage, recapTopics } = DEFAULT_SETTINGS;
+const NEW_DEFAULTS = { agentControl, newTabPosition, pathLinksEnabled, jiraEnabled, jiraBaseUrl, jiraProjectKeys, jiraTokenVar, recapEnabled, recapUseAwaySummary, recapOwn, recapDetail, recapModel, recapLanguage, recapTopics };
 import SettingsView from './SettingsView';
 
 vi.mock('@/lib/ipc');
@@ -57,6 +57,13 @@ describe('SettingsView', () => {
     render(<SettingsView />);
     await userEvent.click(screen.getByText('Notifications'));
     expect(screen.queryByRole('button', { name: 'system notification settings' })).not.toBeInTheDocument();
+  });
+
+  it('turns agents’ use of the app off from the Sessions category', async () => {
+    render(<SettingsView />);
+    await userEvent.click(screen.getByText('Sessions'));
+    await userEvent.click(screen.getByRole('switch', { name: 'Let agents use the app' }));
+    expect(ipc.saveSettings).toHaveBeenCalledWith(expect.objectContaining({ agentControl: false }));
   });
 
   it('changing the auto-sleep threshold persists it from the Sessions category', async () => {

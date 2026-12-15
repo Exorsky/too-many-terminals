@@ -89,6 +89,20 @@ and a target highlighted in `warning` (the status vocabulary's own `working`
 color, not a new accent) — rather than squeezing it into the row itself,
 so a long summary never crowds out the tab name.
 
+## A folder to trust
+
+Claude Code asks "Is this a project you trust?" the first time it starts in a
+folder, and runs no hook until you answer. The session used to look idle
+meanwhile, and `tmt wait` hung on it. So at spawn the app reads (never writes)
+Claude's `~/.claude.json`: unless the folder or one above it is trusted
+(`claude::asks_for_trust`), and the agent hasn't reported in after 3 seconds, the
+session needs you, with "Trust this folder?", and `wait` returns `needs_input`.
+SessionStart clears it.
+
+A prompt queued for the session is held back until then. The answer picked in
+that dialog is "No, exit", so its Enter would have closed the session. The app
+doesn't answer for you: trusting a folder lets its settings run commands.
+
 ## Detecting an interrupt
 
 Claude Code's own docs are explicit that the **Stop hook does not fire when

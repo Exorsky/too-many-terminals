@@ -92,6 +92,11 @@ owned by `src/lib/tasks.ts`, which validates every row on load (`sanitizeTask`):
 a half-written or hand-edited row loads with defaults rather than taking the view
 down, and a row missing an id or title is dropped.
 
+## From an agent
+
+An agent can list, add and edit To-Dos with `tmt todo`; one it adds is linked to
+its session. It can't complete or delete one. See [agent-control.md](agent-control.md).
+
 ## The session bridge
 
 This exists, and it stays out of the way.

@@ -478,8 +478,14 @@ function SessionsCategory() {
   return (
     <div className="flex flex-col px-5 py-4 max-w-xl">
       <div className="text-[12px] text-muted-foreground leading-relaxed pb-2">
-        Background behavior while a session sits idle.
+        What agents may do with the app, and background behavior while a session sits idle.
       </div>
+      <SettingRow
+        title="Let agents use the app"
+        description="Agents are told about the tmt command: they can list your sessions and read their recaps, add and edit To-Dos, and open sessions of their own. They can't complete a To-Do or write to a session they didn't open. Sessions already open learn of it when they restart."
+        checked={settings.agentControl}
+        onChange={(v) => patchSettings({ agentControl: v })}
+      />
       <ChoiceRow
         title="Auto-sleep idle sessions"
         description="Free the process of an idle Claude session left off-screen this long. It stays in the sidebar and resumes right where it left off when you open it again."

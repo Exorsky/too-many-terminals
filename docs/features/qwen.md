@@ -188,7 +188,8 @@ Known limits:
 An agent in a session can open another session, wait for it and read its
 answer, so Claude can hand a task to Qwen (or another Claude) and you still
 see the whole thing in the app. The app's own exe is the command; every agent
-session gets its path in `$TMT`:
+session gets its path in `$TMT`, and a `tmt` command on its PATH. The rest of
+what `tmt` does, and its limits, are in [agent-control.md](agent-control.md):
 
 ```bash
 "$TMT" start --agent qwen [--model <id>] [--branch] [--name <name>] <prompt… | ->
@@ -223,7 +224,7 @@ session gets its path in `$TMT`:
   forever. If the app goes away mid-wait, the command fails (exit 1). Permission prompts are answered
   by you, in the app; the calling agent only learns that one is waiting.
   Claude runs `wait` as a background command, so its end wakes Claude.
-- **send** types a follow-up into the session and submits it, so the
+- **send** types a follow-up into a session the caller opened and submits it, so the
   caller can answer what it read: "now fix the second one". Only while the
   agent is at its prompt — not while it works, not while it asks for a
   permission (the text would answer the prompt), not before it reported

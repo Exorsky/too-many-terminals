@@ -48,6 +48,7 @@ vi.mock('@/lib/ipc', () => {
     onTabStatus: ok(noop),
     onTabNamed: ok(noop),
     onCliStart: ok(noop),
+    onCliRequest: ok(noop),
     cliReply: ok(undefined),
     hasTranscript: ok(true),
     qwenModels: ok({ models: [], defaultId: null }),
@@ -1012,7 +1013,7 @@ describe('tmt start', () => {
     // it ignores an Enter right after a paste.
     act(() => status()(reply.session, 'idle'));
     expect(ipc.writeToPty).not.toHaveBeenCalled();
-    await waitFor(() => expect(ipc.writeToPty).toHaveBeenCalledWith(reply.session, '\x1b[200~Summarize the logs\x1b[201~'), { timeout: 2000 });
+    await waitFor(() => expect(ipc.writeToPty).toHaveBeenCalledWith(reply.session, expect.stringMatching(/^\x1b\[200~\[From the agent in session "Alpha"[^\]]*\]\n\nSummarize the logs\x1b\[201~$/)), { timeout: 2000 });
     const pastedAt = Date.now();
     expect(ipc.writeToPty).not.toHaveBeenCalledWith(reply.session, '\r');
     await waitFor(() => expect(ipc.writeToPty).toHaveBeenCalledWith(reply.session, '\r'), { timeout: 1500 });
@@ -1128,5 +1129,49 @@ describe('fork a recap topic', () => {
         parentId: 'tab-alpha',
       });
     });
+  });
+});
+
+describe('an agent using the app (tmt)', () => {
+  /** The callback App handed to a mocked ipc listener. */
+  const listener = <T,>(mock: unknown) => lastCall((mock as ReturnType<typeof vi.fn>).mock.calls)[0] as (req: T) => Promise<void>;
+
+  it('opens five sessions of a burst and refuses the sixth', async () => {
+    render(<App />);
+    await screen.findAllByText('Alpha');
+    const start = listener<ipc.CliStartRequest>(ipc.onCliStart);
+    await act(async () => {
+      await Promise.all([1, 2, 3, 4, 5, 6].map((n) => start({
+        requestId: `r${n}`, parentTabId: 'tab-alpha', agent: 'claude', model: null, name: `job ${n}`, branch: false, prompt: 'go',
+      })));
+    });
+    const replies = vi.mocked(ipc.cliReply).mock.calls.map(([, reply]) => reply);
+    expect(replies.filter((r) => r.session)).toHaveLength(5);
+    expect(replies.filter((r) => r.error)).toEqual([{ error: expect.stringContaining('still working') }]);
+  });
+
+  it('keeps the prompt back while the folder waits to be trusted', async () => {
+    render(<App />);
+    await screen.findAllByText('Alpha');
+    await act(() => listener<ipc.CliStartRequest>(ipc.onCliStart)({
+      requestId: 'r', parentTabId: 'tab-alpha', agent: 'claude', model: null, name: 'job', branch: false, prompt: 'go',
+    }));
+    const id = lastCall(vi.mocked(ipc.cliReply).mock.calls)[1].session as string;
+    const status = lastCall(vi.mocked(ipc.onTabStatus).mock.calls)[0];
+    act(() => status(id, 'requires_response', 'Trust this folder?'));
+    expect(ipc.writeToPty).not.toHaveBeenCalled();
+    expect(sessionRow('job').textContent).toContain('Trust this folder?');
+    act(() => status(id, 'idle', undefined));
+    // And then says whose it is.
+    expect(ipc.writeToPty).toHaveBeenCalledWith(id, expect.stringMatching(/\[From the agent in session "Alpha".*never their approval.*\]\n\ngo/s));
+  });
+
+  it('answers a list request with the open sessions', async () => {
+    render(<App />);
+    await screen.findAllByText('Alpha');
+    await act(() => listener<ipc.CliRequest>(ipc.onCliRequest)({ requestId: 'q1', tabId: 'tab-alpha', op: 'list', data: {} }));
+    const [id, reply] = lastCall(vi.mocked(ipc.cliReply).mock.calls);
+    expect(id).toBe('q1');
+    expect((reply.sessions as unknown[]).length).toBe(3);
   });
 });
