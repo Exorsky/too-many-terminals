@@ -99,9 +99,9 @@ export function topicBrief(
  *  recap, from the last one plus new turns, or from the whole session when
  *  `full`; stores and returns it. */
 export function refreshRecap(
-  tabId: string, agent: string, cwd: string, sessionId: string, model: string, full: boolean, language: string,
+  tabId: string, agent: string, cwd: string, sessionId: string, model: string, full: boolean, language: string, explain: boolean,
 ): Promise<Recap> {
-  return invoke<Recap>('refresh_recap', { tabId, agent, cwd, sessionId, model, full, language });
+  return invoke<Recap>('refresh_recap', { tabId, agent, cwd, sessionId, model, full, language, explain });
 }
 
 /** A worktree on a branch of its own, for a new session in `repo`. */

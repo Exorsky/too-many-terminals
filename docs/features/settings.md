@@ -63,16 +63,20 @@ Two dropdowns, both about background behavior while a session is idle:
 
 One switch — **Show recaps** (`recapEnabled`, default `true`) — for the
 recap section in the tab strip, left of Split. Off: no section, no model
-calls, and the four controls below it are disabled.
+calls, and the controls below it are disabled.
 
 - **Use Claude Code's own recap** (`recapUseAwaySummary`, default `true`) —
   the summary Claude Code writes into the transcript when you come back.
   Free: nothing is called.
+- **Detail** (`recapDetail`, default `explain`) — *Explain*: what your choices
+  do, how the thing works, what was verified and what wasn't, with Ask for the
+  rest. *Short*: where the session stands.
 - **Write our own recap** (`recapOwn`, default `missing`) — *When Claude's
   is missing or old* (at a turn's end) / *When you open the session or the
   recap* (`onOpen`, the cheapest) / *After every turn* / *Never*.
-  Qwen sessions have no recap of their own, so they need this.
-- **Recap model** (`recapModel`, default `haiku`) — Claude Haiku, or any of
+  Qwen sessions have no recap of their own, so they need this. With *Explain*
+  the choice is only *When you open the recap* or *Never*.
+- **Recap model** (`recapModel`, default `sonnet`) — Claude Sonnet 5.5, Haiku 5.5, or any of
   the user's own models from `~/.qwen/settings.json`; one that's down shows
   "(not answering)" but stays selectable.
 - **Recap language** (`recapLanguage`, default `''`) — what our recaps are

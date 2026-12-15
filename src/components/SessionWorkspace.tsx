@@ -37,6 +37,9 @@ export interface SessionWorkspaceProps {
   mdView: MarkdownView;
   onSetMdView: (view: MarkdownView) => void;
   showMarkdownToggle: boolean;
+  /** The turn the transcript should show, when a recap's topic asked for one. */
+  goTo?: { turn: number };
+  onWent?: () => void;
   onInterrupt: () => void;
   /** Spawns this session's shell pty on first use of the Shell tool. */
   onNeedShell: () => void;
@@ -62,7 +65,7 @@ function toolsFor(session: Tab): SessionTool[] {
  *  See docs/features/session-workspace.md. */
 export default function SessionWorkspace({
   session, tool, shellN, active, paneFocused = true, mode, splitDirection,
-  mdView, onSetMdView, showMarkdownToggle, onInterrupt, onNeedShell,
+  mdView, onSetMdView, showMarkdownToggle, goTo, onWent, onInterrupt, onNeedShell,
 }: SessionWorkspaceProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
@@ -226,6 +229,8 @@ export default function SessionWorkspace({
               label={splitActive ? 'Transcript' : undefined}
               fill={splitActive}
               cwd={session.cwd}
+              goTo={goTo}
+              onWent={onWent}
               className={splitActive ? 'flex-1 bg-card' : 'flex-1'}
             />
           )}

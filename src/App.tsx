@@ -28,7 +28,7 @@ import TaskInspector from '@/components/TaskInspector';
 import TodoView from '@/components/TodoView';
 import RecapSection from '@/components/RecapSection';
 import SessionControls, { type MarkdownView, type SessionMode, type SplitDirection } from '@/components/SessionControls';
-import { disposeTerminal, terminalCache, trimScrollback, writeToTerminal } from '@/components/terminalCache';
+import { disposeTerminal, focusTerminal, terminalCache, trimScrollback, writeToTerminal } from '@/components/terminalCache';
 import * as ipc from '@/lib/ipc';
 import { isPaneDrag, FILE_MIME, TAB_MIME, VIEW_MIME, type FileDragPayload, type ViewDragPayload } from '@/lib/dnd';
 import {
@@ -223,6 +223,16 @@ export default function App() {
   // that is what lets one pane show Claude while another shows the same
   // session's shell. It lives in `state.layout`.
   const [mdTabs, setMdTabs] = useState<Map<string, SessionMode>>(new Map());
+  const setSessionMode = (tabId: string, mode: SessionMode) => setMdTabs((prev) => {
+    const next = new Map(prev);
+    if (mode === 'terminal') next.delete(tabId);
+    else next.set(tabId, mode);
+    return next;
+  });
+  /** The turn a recap's topic asked the transcript to show. */
+  const [goTo, setGoTo] = useState<{ tabId: string; turn: number } | null>(null);
+  /** The column right of the session, where its Recap panel goes. */
+  const [recapSlot, setRecapSlot] = useState<HTMLElement | null>(null);
   const [mdView, setMdView] = useState<MarkdownView>('rendered');
   const [splitDirection, setSplitDirection] = useState<SplitDirection>('right');
 
@@ -238,7 +248,7 @@ export default function App() {
   newTabPositionRef.current = settings.newTabPosition;
   const activeTab = state.tabs.find((t) => t.id === currentTabId) ?? null;
   // Forks of the active session's recap: a topic already taken to a session
-  // links to it in the Recap popover instead of offering Fork again.
+  // links to it in the Recap panel instead of offering Fork again.
   const activeRecapId = activeTab ? recapKey(activeTab)?.sessionId : null;
   const recapForks = activeRecapId ? state.tabs.filter((t) => t.fork?.from === activeRecapId) : [];
   const overlaysUp = showSettings || showArchive || readerTarget !== null;
@@ -1123,6 +1133,7 @@ export default function App() {
     return out;
   }, [state.open, state.layouts]);
   const activeCanRead = settings.showMarkdownToggle && activeTab?.kind === 'claude' && !!activeTab.resumeSessionId;
+  const activeMode = sessionModeOf(activeTab, mdTabs, settings.showMarkdownToggle);
 
   /** Close one view. A split's shell is *gone* when its pane closes — like
    *  closing a split in any terminal — while Claude, Files or another
@@ -1328,20 +1339,29 @@ export default function App() {
               trailing={focusMode || !activeTab ? undefined : (
                 <>
                   <RecapSection
-                    key={activeTab.id} tab={activeTab} prefs={settings}
+                    key={activeTab.id} tab={activeTab} prefs={settings} slot={recapSlot}
                     onFork={(topic, mode) => handleForkTopic(activeTab, topic, mode)}
                     forks={recapForks} onOpenFork={handleSelect}
+                    onAsk={(text) => {
+                      // The question goes to the terminal: bring it back if
+                      // another view or the transcript stands in its place.
+                      dispatch({ type: 'addToWorkspace', content: sessionContent(activeTab.id) });
+                      if (activeMode === 'markdown') setSessionMode(activeTab.id, 'terminal');
+                      deliverPrompt(activeTab, text);
+                      focusTerminal(activeTab.id);
+                    }}
+                    onOpenTurn={activeCanRead && activeTab.agent !== 'qwen' ? (turn) => {
+                      if (activeMode === 'terminal') setSessionMode(activeTab.id, 'markdown');
+                      dispatch({ type: 'addToWorkspace', content: sessionContent(activeTab.id) });
+                      setMdView('rendered');
+                      setGoTo({ tabId: activeTab.id, turn });
+                    } : undefined}
                   />
                   <SessionControls
                     canRead={!!activeCanRead}
-                    mode={sessionModeOf(activeTab, mdTabs, settings.showMarkdownToggle)}
+                    mode={activeMode}
                     splitDirection={splitDirection}
-                    onSetMode={(mode) => setMdTabs((prev) => {
-                      const next = new Map(prev);
-                      if (mode === 'terminal') next.delete(activeTab.id);
-                      else next.set(activeTab.id, mode);
-                      return next;
-                    })}
+                    onSetMode={(mode) => setSessionMode(activeTab.id, mode)}
                     onSetSplitDirection={setSplitDirection}
                     onSplitShell={(edge) => dispatch({ type: 'splitShell', edge })}
                   />
@@ -1349,7 +1369,8 @@ export default function App() {
               )}
             />
           )}
-          <div className="relative flex-1 min-h-0">
+          <div className="flex flex-1 min-h-0">
+          <div className="relative flex-1 min-w-0">
           {/* The current tab's panes. A tab is a session; its splits live here,
               and switching tabs swaps the whole layout. Drag a pane's header
               onto another pane's edge to re-split, or a sidebar row onto an
@@ -1453,6 +1474,8 @@ export default function App() {
                                     mdView={mdView}
                                     onSetMdView={setMdView}
                                     showMarkdownToggle={settings.showMarkdownToggle}
+                                    goTo={goTo?.tabId === session.id ? goTo : undefined}
+                                    onWent={() => setGoTo(null)}
                                     onInterrupt={() => dispatch({ type: 'interrupt', tabId: session.id })}
                                     onNeedShell={() => startShell(session, content.n)}
                                   />
@@ -1507,6 +1530,8 @@ export default function App() {
               <div className={cn('fixed inset-0 z-50', draggingCol ? 'cursor-col-resize' : 'cursor-row-resize')} />
             )}
           </div>
+          </div>
+          <div ref={setRecapSlot} className={cn('flex shrink-0 min-h-0', !onGrid && 'hidden')} />
           </div>
 
           {view === 'jira' && jiraActive && !overlaysUp && (

@@ -28,6 +28,10 @@ export type NewTabPosition = 'start' | 'afterCurrent';
  *  old, after every turn, or never. */
 export type RecapOwn = 'missing' | 'onOpen' | 'always' | 'never';
 
+/** 'short' says where the session stands; 'explain' how it works, what is
+ *  proven and what each choice does — written when the recap is opened. */
+export type RecapDetail = 'short' | 'explain';
+
 /** How a tab is being shown: the terminal alone, its transcript alone, or both
  *  side by side. Lives here rather than on SessionControls because App and
  *  PaneView both have to agree on it — see `sessionModeOf` in lib/tabs.ts. */
@@ -99,6 +103,9 @@ export interface Tab {
    *  PreToolUse hook (e.g. "editing Sidebar.tsx"). While `requires_response`,
    *  what it is asking (`askDetail`). Cleared on any other status. */
   statusDetail?: string;
+  /** You stopped the turn (Esc): `requires_response`, but with its input
+   *  free — no permission prompt is up. Cleared by the next status. */
+  interrupted?: boolean;
   /** Tool calls that changed something outside the machine — a Jira comment,
    *  a push, an MCP send — counted by the PostToolUse hook. Persisted; the
    *  inspector's Activity list reads the full detail from the transcript. */
@@ -224,6 +231,8 @@ export interface TranscriptTurn {
   role: 'user' | 'assistant';
   timestamp: string | null;
   blocks: TranscriptBlock[];
+  /** Which turn this prompt begins, as a recap counts them. */
+  turn?: number | null;
 }
 
 // --- Workspace persistence (restores open tabs across app launches) ---
@@ -357,7 +366,9 @@ export interface AppSettings {
   recapUseAwaySummary: boolean;
   /** When to write our own recap, when a turn ends. */
   recapOwn: RecapOwn;
-  /** Model that writes our recap: 'haiku' or the id of one of the user's own
+  /** How much our recap says. */
+  recapDetail: RecapDetail;
+  /** Model that writes our recap: 'sonnet', 'haiku' or the id of one of the user's own
    *  Qwen models. */
   recapModel: string;
   /** The language recaps are written in, e.g. 'Russian'; '' for the one you
@@ -376,13 +387,27 @@ export interface RecapTopic {
   toTurn: number;
 }
 
-/** Our own recap of a session, written by the model picked in Settings › Recap. */
+/** Our own recap of a session, written by the model picked in Settings › Recap.
+ *  A short one has `done` and `how`; an explained one `idea` to `options`. */
 export interface Recap {
   now: string;
   done: string[];
   how: string;
   /** What the session waits for from you; empty when nothing. */
   yours: string;
+  /** What this is about and the bottom line, for someone who is lost. */
+  idea: string;
+  /** How it works, in order. */
+  steps: string[];
+  why: string;
+  /** What was really run or read, and where to see it ('' when not shown). */
+  checked: { fact: string; proof: string }[];
+  /** What is inferred or was never tested. */
+  unchecked: string[];
+  /** Your choices, and what each does and doesn't do. */
+  options: { option: string; effect: string }[];
+  /** Written as an explained recap. */
+  explained: boolean;
   topics: RecapTopic[];
   /** How many turns it covers. */
   turns: number;

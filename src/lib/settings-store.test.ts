@@ -3,8 +3,8 @@ import * as ipc from '@/lib/ipc';
 import { getSettings, loadSettings, patchSettings, resetSettingsForTest, DEFAULT_SETTINGS } from './settings-store';
 
 /** Fields added after these fixtures were written. */
-const { newTabPosition, pathLinksEnabled, jiraEnabled, jiraBaseUrl, jiraProjectKeys, jiraTokenVar, recapEnabled, recapUseAwaySummary, recapOwn, recapModel, recapLanguage, recapTopics } = DEFAULT_SETTINGS;
-const NEW_DEFAULTS = { newTabPosition, pathLinksEnabled, jiraEnabled, jiraBaseUrl, jiraProjectKeys, jiraTokenVar, recapEnabled, recapUseAwaySummary, recapOwn, recapModel, recapLanguage, recapTopics };
+const { newTabPosition, pathLinksEnabled, jiraEnabled, jiraBaseUrl, jiraProjectKeys, jiraTokenVar, recapEnabled, recapUseAwaySummary, recapOwn, recapDetail, recapModel, recapLanguage, recapTopics } = DEFAULT_SETTINGS;
+const NEW_DEFAULTS = { newTabPosition, pathLinksEnabled, jiraEnabled, jiraBaseUrl, jiraProjectKeys, jiraTokenVar, recapEnabled, recapUseAwaySummary, recapOwn, recapDetail, recapModel, recapLanguage, recapTopics };
 
 vi.mock('@/lib/ipc');
 

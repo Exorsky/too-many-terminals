@@ -49,6 +49,9 @@ pub struct TranscriptTurn {
     pub role: String,
     pub timestamp: Option<String>,
     pub blocks: Vec<TranscriptBlock>,
+    /// Which turn this prompt begins, as a recap counts them; none on replies
+    /// and on user records nobody typed.
+    pub turn: Option<usize>,
 }
 
 /// Mirrors the folder-naming scheme Claude Code itself uses under
@@ -341,6 +344,7 @@ pub fn read_transcript(
     let reader = BufReader::new(file);
 
     let mut turns = Vec::new();
+    let mut prompts = 0;
     for line in reader.lines() {
         if turns.len() >= TRANSCRIPT_MAX_TURNS {
             break;
@@ -357,6 +361,10 @@ pub fn read_transcript(
             Some("assistant") => "assistant",
             _ => continue,
         };
+        let turn = crate::recap::is_turn(&entry).then(|| {
+            prompts += 1;
+            prompts
+        });
         let Some(content) = entry.get("message").and_then(|m| m.get("content")) else {
             continue;
         };
@@ -371,6 +379,7 @@ pub fn read_transcript(
                 .and_then(Value::as_str)
                 .map(str::to_string),
             blocks,
+            turn,
         });
     }
     Ok(turns)
@@ -848,6 +857,27 @@ mod tests {
         let turns = read_transcript(tmp.path(), "/p", "noise").unwrap();
         assert_eq!(turns.len(), 1);
         assert_eq!(turns[0].blocks, vec![TranscriptBlock::Text { text: "real question".into() }]);
+    }
+
+    #[test]
+    fn read_transcript_numbers_prompts_as_a_recap_does() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join(encode_project_dir("/p"));
+        std::fs::create_dir_all(&dir).unwrap();
+        let text = [
+            r#"{"type":"user","message":{"content":"first"}}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"ok"}]}}"#,
+            r#"{"type":"user","isCompactSummary":true,"message":{"content":"This session is being continued"}}"#,
+            r#"{"type":"user","message":{"content":[{"type":"tool_result","content":"out"}]}}"#,
+            r#"{"type":"user","message":{"content":"second"}}"#,
+        ]
+        .join("\n");
+        std::fs::write(dir.join("s1.jsonl"), &text).unwrap();
+        let read = read_transcript(root.path(), "/p", "s1").unwrap();
+        let numbers: Vec<usize> = read.iter().filter_map(|t| t.turn).collect();
+        assert_eq!(numbers, [1, 2]);
+        assert_eq!(numbers.len(), crate::recap::turns(&text).len());
+        assert_eq!(read.last().unwrap().turn, Some(2));
     }
 
     #[test]

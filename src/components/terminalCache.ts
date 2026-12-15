@@ -26,6 +26,11 @@ const pendingWrites = new Map<string, { chunks: Uint8Array[]; bytes: number }>()
 export const PENDING_CAP = 1024 * 1024;
 
 /** Route pty output to the tab's terminal, buffering if it isn't mounted yet. */
+/** Puts the keyboard in a session's terminal. */
+export function focusTerminal(tabId: string): void {
+  terminalCache.get(tabId)?.term.focus();
+}
+
 export function writeToTerminal(tabId: string, data: Uint8Array): void {
   const cached = terminalCache.get(tabId);
   if (cached) {

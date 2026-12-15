@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { forkable, forkOf, forkPrompt, isUnresolvedCopy, needsRefresh, nowLine, recapKey, type RecapPrefs } from './recap';
+import { askPrompt, forkable, forkOf, forkPrompt, isUnresolvedCopy, lineBehind, needsRefresh, nowLine, recapKey, type RecapPrefs } from './recap';
 import type { Recap, RecapTopic, SessionRecap, Tab } from '@/types';
 
 const prefs: RecapPrefs = {
-  recapEnabled: true, recapUseAwaySummary: true, recapOwn: 'missing', recapModel: 'haiku', recapLanguage: '', recapTopics: true,
+  recapEnabled: true, recapUseAwaySummary: true, recapOwn: 'missing', recapDetail: 'short', recapModel: 'haiku', recapLanguage: '', recapTopics: true,
 };
 const recap = (turns: number, now = 'Fixing the hook'): Recap => ({
-  now, done: [], how: '', yours: '', topics: [], turns, model: 'Haiku', at: '',
+  now, done: [], how: '', yours: '', idea: '', steps: [], why: '', checked: [], unchecked: [], options: [], explained: false, topics: [], turns, model: 'Haiku', at: '',
 });
 const view = (turns: number, own?: number, away?: number): SessionRecap => ({
   turns,
@@ -41,9 +41,42 @@ describe('the cheapest mode', () => {
   it('calls when the session or its popover opens, never at a turn end', () => {
     expect(needsRefresh(view(3, 2), lazy, false, 'turn')).toBe(false);
     expect(needsRefresh(view(3, 2), lazy, false, 'open')).toBe(true);
-    expect(needsRefresh(view(3, 2), lazy, false, 'popover')).toBe(true);
-    expect(needsRefresh(view(3, 3), lazy, false, 'popover')).toBe(false);
+    expect(needsRefresh(view(3, 2), lazy, false, 'asked')).toBe(true);
+    expect(needsRefresh(view(3, 3), lazy, false, 'asked')).toBe(false);
     expect(needsRefresh(view(3, 1, 3), lazy, false, 'open')).toBe(false);
+  });
+});
+
+describe('an explained recap', () => {
+  const explain = { ...prefs, recapDetail: 'explain' as const };
+  const done = (turns: number, own: number): SessionRecap => ({ ...view(turns), recap: { ...recap(own), explained: true } });
+  it('is written only when opened, even where Claude\'s own covers it all', () => {
+    expect(needsRefresh(view(3), explain, false, 'turn')).toBe(false);
+    expect(needsRefresh(view(3), explain, false, 'open')).toBe(false);
+    expect(needsRefresh(view(3, undefined, 3), explain, false, 'asked')).toBe(true);
+    expect(needsRefresh(view(3), explain, true, 'asked')).toBe(false);
+    expect(needsRefresh(view(3), { ...explain, recapOwn: 'never' }, false, 'asked')).toBe(false);
+  });
+  it('replaces a short one, and is not rewritten while current', () => {
+    expect(needsRefresh(view(3, 3), explain, false, 'asked')).toBe(true);
+    expect(needsRefresh(done(3, 3), explain, false, 'asked')).toBe(false);
+    expect(needsRefresh(done(4, 3), explain, false, 'asked')).toBe(true);
+  });
+  it('the strip says how far behind its line is', () => {
+    expect(lineBehind(done(5, 3), explain)).toBe(2);
+    expect(lineBehind(view(5, 3, 5), explain)).toBe(0); // Claude's newer summary speaks
+    expect(lineBehind(null, explain)).toBe(0);
+  });
+});
+
+describe('askPrompt', () => {
+  it('is one short /btw line in the picked language', () => {
+    const p = askPrompt('why', `Because\n of ${'x'.repeat(600)}`, 'Russian');
+    expect(p).toMatch(/^\/btw Why this way/);
+    expect(p).toContain('Answer in Russian.');
+    expect(p).not.toContain('\n');
+    expect(p.length).toBeLessThan(500);
+    expect(askPrompt('steps', 'a', '')).toContain('the language I write in');
   });
 });
 

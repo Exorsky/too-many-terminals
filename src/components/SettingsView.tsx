@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils';
 import { patchSettings, useSettings } from '@/lib/settings-store';
 import * as ipc from '@/lib/ipc';
 import { jiraOn } from '@/lib/jira';
-import type { AppSettings, NewTabPosition, RecapOwn } from '@/types';
+import type { AppSettings, NewTabPosition, RecapDetail, RecapOwn } from '@/types';
 import CustomizeTab from './CustomizeTab';
 import Switch from './ui/switch';
 
@@ -79,6 +79,17 @@ const RECAP_OWN_OPTIONS: { label: string; value: RecapOwn }[] = [
   { label: 'When you open the session or the recap', value: 'onOpen' },
   { label: 'After every turn', value: 'always' },
   { label: 'Never', value: 'never' },
+];
+
+// An explained recap is only ever written when you open it.
+const RECAP_EXPLAIN_OPTIONS: { label: string; value: RecapOwn }[] = [
+  { label: 'When you open the recap', value: 'onOpen' },
+  { label: 'Never', value: 'never' },
+];
+
+const RECAP_DETAIL_OPTIONS: { label: string; value: RecapDetail }[] = [
+  { label: 'Explain', value: 'explain' },
+  { label: 'Short', value: 'short' },
 ];
 
 function SettingRow({ title, description, checked, disabled, onChange }: {
@@ -495,10 +506,12 @@ function RecapCategory() {
     ipc.qwenModels().then((list) => { if (alive) setModels(list.models); }).catch(() => {});
     return () => { alive = false; };
   }, []);
-  // Haiku first, then the user's own models; a down one is still pickable —
+  const explain = settings.recapDetail === 'explain';
+  // Claude's first, then the user's own models; a down one is still pickable —
   // it may be up by the next recap.
   const modelOptions = [
-    { label: 'Claude Haiku', value: 'haiku' },
+    { label: 'Claude Sonnet 5.5', value: 'sonnet' },
+    { label: 'Claude Haiku 5.5', value: 'haiku' },
     ...models.map((m) => ({ label: m.up ? m.name : `${m.name} (not answering)`, value: m.id })),
   ];
   return (
@@ -520,16 +533,26 @@ function RecapCategory() {
         onChange={(v) => patchSettings({ recapUseAwaySummary: v })}
       />
       <StringChoiceRow
+        title="Detail"
+        description="Explain: what your choices do, how the thing works, what was verified and what wasn't, with Ask for the rest. Short: where the session stands."
+        value={settings.recapDetail}
+        options={RECAP_DETAIL_OPTIONS}
+        disabled={!settings.recapEnabled}
+        onChange={(v) => patchSettings({ recapDetail: v as RecapDetail })}
+      />
+      <StringChoiceRow
         title="Write our own recap"
-        description="Qwen sessions have no recap of their own, so they need this. The cheapest: only when you open the session or its recap — the line of the session you're watching then waits for that."
-        value={settings.recapOwn}
-        options={RECAP_OWN_OPTIONS}
+        description={explain
+          ? 'An explained recap is written when you open it, so that takes a few seconds. Never: only Claude Code\'s own recap shows.'
+          : "Qwen sessions have no recap of their own, so they need this. The cheapest: only when you open the session or its recap — the line of the session you're watching then waits for that."}
+        value={explain && settings.recapOwn !== 'never' ? 'onOpen' : settings.recapOwn}
+        options={explain ? RECAP_EXPLAIN_OPTIONS : RECAP_OWN_OPTIONS}
         disabled={!settings.recapEnabled}
         onChange={(v) => patchSettings({ recapOwn: v as RecapOwn })}
       />
       <StringChoiceRow
         title="Recap model"
-        description="Haiku costs up to about a cent per recap. Your own models come from ~/.qwen/settings.json."
+        description="Sonnet costs one to two cents per recap and answers in about ten seconds. Haiku costs less than a cent and takes about twice as long. Your own models come from ~/.qwen/settings.json."
         value={settings.recapModel}
         options={modelOptions}
         disabled={!settings.recapEnabled}

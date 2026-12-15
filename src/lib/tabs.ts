@@ -280,7 +280,7 @@ export function tabsReducer(state: TabsState, action: TabsAction): TabsState {
           : action.status === 'requires_response'
             ? askDetail(action.detail, t.status === 'working' ? t.statusDetail : undefined)
             : undefined;
-        return { ...t, status: action.status, statusChangedAt: now, justFinished, statusDetail };
+        return { ...t, status: action.status, statusChangedAt: now, justFinished, statusDetail, interrupted: undefined };
       });
     }
 
@@ -293,7 +293,7 @@ export function tabsReducer(state: TabsState, action: TabsAction): TabsState {
       return patch(action.tabId, (t) =>
         t.kind !== 'claude' || t.status !== 'working'
           ? t
-          : { ...t, status: 'requires_response', statusChangedAt: now, justFinished: false, statusDetail: undefined });
+          : { ...t, status: 'requires_response', statusChangedAt: now, justFinished: false, statusDetail: undefined, interrupted: true });
     }
 
     case 'wake':
