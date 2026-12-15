@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { useUsageStats } from '@/lib/usage-store';
+import { useSettings } from '@/lib/settings-store';
+import * as ipc from '@/lib/ipc';
+import { usd } from './ApprovalCard';
+import { OPENROUTER, OPENROUTER_KEY } from './ProvidersSettings';
 import type { UsageWindow } from '@/types';
 
 export function formatDuration(totalSeconds: number): string {
@@ -48,9 +52,13 @@ export function paceFraction(resetsAtIso: string, windowSeconds: number, now: nu
  *  The mark deliberately doesn't recolor anything. Color stays on the 70/90
  *  thresholds `barColor` already owns: a threshold warns, the mark informs,
  *  and folding two signals into one color makes neither readable. */
-function UsageRow({ label, window: w, windowSeconds, now, inline }: {
+function UsageRow({ label, window: w, windowSeconds, now, inline, amount, detail }: {
   label: string;
   window: UsageWindow;
+  /** Shown instead of the percentage: money, for a budget. */
+  amount?: string;
+  /** The row's tooltip, instead of the countdown alone. */
+  detail?: string;
   windowSeconds: number;
   now: number;
   /** Title-bar form: one line, tighter, the countdown right after the
@@ -64,7 +72,7 @@ function UsageRow({ label, window: w, windowSeconds, now, inline }: {
   return (
     <div
       className={cn('flex items-center gap-1.5', inline ? 'text-[11px]' : 'h-[15px] text-[9.5px]')}
-      title={inline ? `${label}: resets in ${formatDuration(secondsLeft)}` : undefined}
+      title={detail ?? (inline ? `${label}: resets in ${formatDuration(secondsLeft)}` : undefined)}
     >
       <span className={cn('shrink-0 text-muted-foreground', !inline && 'w-9')}>{label}</span>
       <div
@@ -82,7 +90,7 @@ function UsageRow({ label, window: w, windowSeconds, now, inline }: {
           title={ahead ? 'Burning faster than the clock' : 'Behind the clock — the window outlasts the limit'}
         />
       </div>
-      <span className={cn('shrink-0 text-right font-mono tabular-nums text-foreground', inline ? 'w-8' : 'w-6')}>{w.percent}%</span>
+      <span className={cn('shrink-0 text-right font-mono tabular-nums text-foreground', amount ? '' : inline ? 'w-8' : 'w-6')}>{amount ?? `${w.percent}%`}</span>
       <span
         className={cn('shrink-0 font-mono tabular-nums text-muted-foreground', inline ? '' : 'w-11 text-right')}
         title="Resets in"
@@ -91,6 +99,57 @@ function UsageRow({ label, window: w, windowSeconds, now, inline }: {
       </span>
     </div>
   );
+}
+
+const DAY = 86400;
+
+/** Next midnight: UTC for an OpenRouter key's daily limit (theirs resets
+ *  then), local for the app's own limit for agents. */
+function nextMidnight(utc: boolean, now: number): string {
+  const d = new Date(now);
+  if (utc) d.setUTCHours(24, 0, 0, 0);
+  else d.setHours(24, 0, 0, 0);
+  return d.toISOString();
+}
+
+/** The OpenRouter budget, once a key is set: the key's own daily limit when it
+ *  has one (it counts everything on the key, sessions running on OpenRouter
+ *  models too), else what agents spent of the app's daily limit. Read again
+ *  after every `tmt ask` and every 5 minutes. */
+function useOpenRouterBudget(): { window: UsageWindow; amount: string; detail: string; utc: boolean } | null {
+  const providers = useSettings().providers;
+  const [key, setKey] = useState<ipc.ProviderKeyStatus | null>(null);
+  const [spent, setSpent] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    const load = () => {
+      ipc.providerKeyStatus(OPENROUTER_KEY, OPENROUTER).then((k) => { if (alive) setKey(k); }).catch(() => {});
+      ipc.providerCalls(null).then((r) => { if (alive) setSpent(r.spentToday); }).catch(() => {});
+    };
+    load();
+    const timer = setInterval(load, 5 * 60_000);
+    const unlisten = ipc.onProviderCall(load);
+    return () => { alive = false; clearInterval(timer); unlisten.then((fn) => fn()); };
+  }, []);
+  if (!key?.source) return null;
+  const agents = `Agents today: ${usd(spent)} of ${usd(providers.dailyLimitUsd)}`;
+  const l = key.limits;
+  if (l?.limit && l.reset === 'daily' && l.usageToday != null) {
+    const percent = Math.min(100, Math.round((l.usageToday / l.limit) * 100));
+    return {
+      window: { percent, resetsAtIso: nextMidnight(true, Date.now()) },
+      amount: `${usd(l.usageToday)}/${usd(l.limit)}`,
+      detail: `OpenRouter key today: ${usd(l.usageToday)} of ${usd(l.limit)} · ${agents}`,
+      utc: true,
+    };
+  }
+  const limit = providers.dailyLimitUsd;
+  return {
+    window: { percent: limit > 0 ? Math.min(100, Math.round((spent / limit) * 100)) : 100, resetsAtIso: nextMidnight(false, Date.now()) },
+    amount: `${usd(spent)}/${usd(limit)}`,
+    detail: l?.remaining != null ? `${agents} · ${usd(l.remaining)} left on the key` : agents,
+    utc: false,
+  };
 }
 
 /** The sidebar's bottom band, and the only thing left in it: how much of each
@@ -106,6 +165,7 @@ export default function SidebarFooter({ inline = false, onOpen }: {
   onOpen?: () => void;
 } = {}) {
   const stats = useUsageStats();
+  const budget = useOpenRouterBudget();
   const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
@@ -113,12 +173,12 @@ export default function SidebarFooter({ inline = false, onOpen }: {
     return () => clearInterval(timer);
   }, []);
 
-  if (!stats?.session && !stats?.week) return null;
+  if (!stats?.session && !stats?.week && !budget) return null;
 
   // A live fetch is current by definition. A cached fallback is only as fresh
   // as the last time Claude Code rendered usage itself — which can be hours —
   // so age it rather than passing a stale percentage off as live.
-  const staleMinutes = stats.fromCache && stats.fetchedAtMs ? Math.floor((now - stats.fetchedAtMs) / 60_000) : 0;
+  const staleMinutes = stats?.fromCache && stats.fetchedAtMs ? Math.floor((now - stats.fetchedAtMs) / 60_000) : 0;
 
   const stale = staleMinutes >= 5 ? `cached — as of ${formatDuration(staleMinutes * 60)} ago` : undefined;
   // A button only when it leads somewhere; otherwise it stays a plain readout.
@@ -137,11 +197,14 @@ export default function SidebarFooter({ inline = false, onOpen }: {
       )}
       title={stale ?? (onOpen ? 'Open the logbook' : undefined)}
     >
-      {stats.session && (
+      {stats?.session && (
         <UsageRow label="Session" window={stats.session} windowSeconds={WINDOW_SECONDS.session} now={now} inline={inline} />
       )}
-      {stats.week && (
+      {stats?.week && (
         <UsageRow label="Week" window={stats.week} windowSeconds={WINDOW_SECONDS.week} now={now} inline={inline} />
+      )}
+      {budget && (
+        <UsageRow label="OpenRouter" window={budget.window} windowSeconds={DAY} now={now} inline={inline} amount={budget.amount} detail={budget.detail} />
       )}
     </Root>
   );

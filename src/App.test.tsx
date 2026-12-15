@@ -50,6 +50,7 @@ vi.mock('@/lib/ipc', () => {
     onCliStart: ok(noop),
     onCliRequest: ok(noop),
     providerCalls: ok({ calls: [], spentToday: 0 }),
+    providerKeyStatus: ok({ source: null, mask: null, limits: null }),
     onProviderCall: ok(noop),
     cliReply: ok(undefined),
     hasTranscript: ok(true),

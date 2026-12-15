@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Image as ImageIcon, X } from 'lucide-react';
+import { Image as ImageIcon, Loader2, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { patchSettings, useSettings } from '@/lib/settings-store';
 import * as ipc from '@/lib/ipc';
@@ -100,7 +100,12 @@ function KeyRow() {
   );
 }
 
-function CatalogDialog({ have, onAdd, onClose }: { have: Set<string>; onAdd: (m: ipc.CatalogModel) => void; onClose: () => void }) {
+function CatalogDialog({ have, onAdd, onClose }: { have: Set<string>; onAdd: (m: ipc.CatalogModel) => Promise<void>; onClose: () => void }) {
+  const [adding, setAdding] = useState<Set<string>>(new Set());
+  const add = (m: ipc.CatalogModel) => {
+    setAdding((s) => new Set(s).add(m.id));
+    void onAdd(m).finally(() => setAdding((s) => { const n = new Set(s); n.delete(m.id); return n; }));
+  };
   const [list, setList] = useState<ipc.CatalogModel[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
@@ -131,29 +136,37 @@ function CatalogDialog({ have, onAdd, onClose }: { have: Set<string>; onAdd: (m:
             onChange={(e) => setQuery(e.target.value)}
             className="flex-1 h-[30px] px-2.5 rounded-sm border border-border bg-card text-foreground text-[13px] outline-none"
           />
-          {(['all', 'images', 'tools'] as const).map((f) => (
-            <button
-              key={f}
-              type="button"
-              aria-pressed={only === f}
-              onClick={() => setOnly(f)}
-              className={cn(button, only === f && 'border-primary text-foreground')}
-            >
-              {f === 'all' ? 'All' : f === 'images' ? 'Makes images' : 'Can run a session'}
-            </button>
-          ))}
+          <div role="radiogroup" aria-label="Show" className="flex shrink-0 rounded-sm border border-border overflow-hidden">
+            {(['all', 'images', 'tools'] as const).map((f) => (
+              <button
+                key={f}
+                type="button"
+                role="radio"
+                aria-checked={only === f}
+                onClick={() => setOnly(f)}
+                className={cn(
+                  'h-[30px] px-3 border-none bg-transparent text-[12.5px] cursor-pointer font-inherit',
+                  only === f ? 'bg-selected text-foreground' : 'text-dim hover:bg-hover',
+                )}
+              >
+                {f === 'all' ? 'All' : f === 'images' ? 'Makes images' : 'Can run a session'}
+              </button>
+            ))}
+          </div>
         </div>
         <div className="flex-1 overflow-y-auto scrollbar-thin">
           {error && <div className="p-3 text-[12px] text-destructive">{error}</div>}
           {!list && !error && <div className="p-3 text-[12px] text-muted-foreground">Loading the catalog…</div>}
           {shown.map((m) => {
             const added = have.has(m.id);
+            const busy = adding.has(m.id);
             return (
               <button
                 key={m.id}
                 type="button"
-                disabled={added}
-                onClick={() => onAdd(m)}
+                disabled={added || busy}
+                aria-busy={busy}
+                onClick={() => add(m)}
                 className="flex items-center gap-3 w-full h-[42px] px-3 border-none border-b border-border bg-transparent text-left font-inherit cursor-pointer hover:bg-hover disabled:cursor-default disabled:opacity-50"
               >
                 <span className="flex-1 min-w-0">
@@ -162,7 +175,9 @@ function CatalogDialog({ have, onAdd, onClose }: { have: Set<string>; onAdd: (m:
                 </span>
                 {m.makes.includes('image') && <ImageIcon size={12} className="text-muted-foreground shrink-0" aria-label="Makes images" />}
                 <span className="font-mono text-[11px] text-muted-foreground shrink-0">{priceLine(m)}</span>
-                <span className="text-[11.5px] text-dim w-12 text-right shrink-0">{added ? 'Added' : 'Add'}</span>
+                <span className="flex items-center justify-end gap-1 text-[11.5px] text-dim w-16 shrink-0">
+                  {busy ? <><Loader2 size={11} className="animate-spin" />Adding</> : added ? 'Added' : 'Add'}
+                </span>
               </button>
             );
           })}
@@ -246,6 +261,8 @@ export default function ProvidersSettingsPage() {
     try {
       await ipc.providerAddModel({ id: m.id, name: m.name, baseUrl: OPENROUTER, envKey: OPENROUTER_KEY });
       setProviders({ models: { ...p.models, [m.id]: { agents: true, provider: '', makesImages: m.makes.includes('image'), tools: m.tools } } });
+      // Shown as added at once: the list itself waits on every server answering.
+      setModels((list) => [...(list ?? []), { id: m.id, name: m.name, baseUrl: OPENROUTER, up: true }]);
       loadModels();
     } catch (e) { setError(String(e)); }
   };
@@ -337,7 +354,7 @@ export default function ProvidersSettingsPage() {
         </div>
         <Switch checked={p.qwenMayCall} onChange={(v) => setProviders({ qwenMayCall: v })} label="Qwen sessions may call models" />
       </div>
-      {picking && <CatalogDialog have={new Set(models?.map((m) => m.id))} onAdd={(m) => void add(m)} onClose={() => setPicking(false)} />}
+      {picking && <CatalogDialog have={new Set(models?.map((m) => m.id))} onAdd={add} onClose={() => setPicking(false)} />}
     </div>
   );
 }

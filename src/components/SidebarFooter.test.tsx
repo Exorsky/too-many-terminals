@@ -1,5 +1,5 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionUsageStats } from '@/types';
 
 vi.mock('@/lib/ipc');
@@ -25,7 +25,38 @@ function mockStats(stats: SessionUsageStats) {
   vi.mocked(ipc.getSessionUsageStats).mockResolvedValue(stats);
 }
 
+beforeEach(() => {
+  vi.mocked(ipc.providerKeyStatus).mockResolvedValue({ source: null, mask: null, limits: null });
+  vi.mocked(ipc.providerCalls).mockResolvedValue({ calls: [], spentToday: 0 });
+  vi.mocked(ipc.onProviderCall).mockResolvedValue(() => {});
+});
+
 afterEach(() => { cleanup(); resetUsageForTest(); });
+
+describe('the OpenRouter budget', () => {
+  it('shows the key’s own daily limit when it has one', async () => {
+    mockStats(STATS);
+    vi.mocked(ipc.providerKeyStatus).mockResolvedValue({
+      source: 'keychain', mask: 'sk-or-…abc',
+      limits: { limit: 10, remaining: 9.5, reset: 'daily', usageToday: 0.5, expiresAt: null },
+    });
+    render(<SidebarFooter inline />);
+    expect(await screen.findByText('$0.500/$10.00')).toBeInTheDocument();
+    expect(screen.getByRole('progressbar', { name: 'OpenRouter usage' })).toHaveAttribute('aria-valuenow', '5');
+  });
+
+  it('else what agents spent of the app’s limit, and nothing without a key', async () => {
+    vi.mocked(ipc.providerKeyStatus).mockResolvedValue({ source: 'environment', mask: 'sk-or-…abc', limits: null });
+    vi.mocked(ipc.providerCalls).mockResolvedValue({ calls: [], spentToday: 0.25 });
+    render(<SidebarFooter inline />);
+    expect(await screen.findByText('$0.250/$2.00')).toBeInTheDocument();
+    cleanup();
+    vi.mocked(ipc.providerKeyStatus).mockResolvedValue({ source: null, mask: null, limits: null });
+    render(<SidebarFooter inline />);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.queryByText(/OpenRouter/)).toBeNull();
+  });
+});
 
 describe('formatDuration', () => {
   it('shows hours and minutes under a day, days and hours beyond it', () => {
