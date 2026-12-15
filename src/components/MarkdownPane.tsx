@@ -23,6 +23,10 @@ interface MarkdownPaneProps {
   fill?: boolean;
   /** The session's directory, so paths in replies resolve and link. */
   cwd?: string;
+  /** Show this turn instead of the end; `onWent` says it's been done, so the
+   *  next time the pane opens at the end again. */
+  goTo?: { turn: number };
+  onWent?: () => void;
   className?: string;
 }
 
@@ -34,7 +38,7 @@ interface MarkdownPaneProps {
  *  turns of a (live, ever-growing) session are what you land on; re-anchors
  *  to the bottom whenever the transcript reloads. */
 export default function MarkdownPane({
-  turns, error, view, onSetView, onRefresh, turnsCount, markdownText, label, fill = false, cwd, className,
+  turns, error, view, onSetView, onRefresh, turnsCount, markdownText, label, fill = false, cwd, goTo, onWent, className,
 }: MarkdownPaneProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   // Whether to keep the view pinned to the bottom. Starts true (open at bottom);
@@ -59,6 +63,19 @@ export default function MarkdownPane({
     const el = scrollRef.current;
     if (el && turns && turns.length > 0 && stickToBottom.current) el.scrollTop = el.scrollHeight;
   }, [turns]);
+
+  // After the pin to the end above, so it wins.
+  useLayoutEffect(() => {
+    if (!goTo || !turns?.length) return;
+    const el = scrollRef.current?.querySelector(`[data-turn="${goTo.turn}"]`);
+    if (el) {
+      stickToBottom.current = false;
+      el.scrollIntoView({ block: 'start' });
+    }
+    onWent?.();
+    // Not on `onWent`: a new closure is no new ask.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [goTo, turns]);
 
   return (
     <div className={cn('relative flex flex-col min-w-0 min-h-0', className)}>

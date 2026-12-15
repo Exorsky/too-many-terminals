@@ -31,7 +31,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   recapEnabled: true,
   recapUseAwaySummary: true,
   recapOwn: 'missing',
-  recapModel: 'haiku',
+  recapDetail: 'explain',
+  recapModel: 'sonnet',
   recapLanguage: '',
   recapTopics: true,
 };

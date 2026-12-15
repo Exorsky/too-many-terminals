@@ -58,7 +58,11 @@ pub struct AppSettings {
     /// where Claude Code's is missing or old), "onOpen" (only when the session
     /// or its recap is opened — the cheapest), "always" or "never".
     pub recap_own: String,
-    /// Model that writes our recap: "haiku", or the id of one of the user's
+    /// "explain" (how it works, what is proven, what each choice does; written
+    /// when the recap is opened) or "short" (where the session stands, written
+    /// when `recap_own` says).
+    pub recap_detail: String,
+    /// Model that writes our recap: "sonnet", "haiku", or the id of one of the user's
     /// own Qwen models.
     pub recap_model: String,
     /// The language recaps are written in ("Russian"); empty for the one
@@ -90,7 +94,8 @@ impl Default for AppSettings {
             recap_enabled: true,
             recap_use_away_summary: true,
             recap_own: "missing".to_string(),
-            recap_model: "haiku".to_string(),
+            recap_detail: "explain".to_string(),
+            recap_model: "sonnet".to_string(),
             recap_language: String::new(),
             recap_topics: true,
         }
@@ -183,7 +188,8 @@ mod tests {
         assert!(settings.recap_enabled);
         assert!(settings.recap_use_away_summary);
         assert_eq!(settings.recap_own, "missing");
-        assert_eq!(settings.recap_model, "haiku");
+        assert_eq!(settings.recap_detail, "explain");
+        assert_eq!(settings.recap_model, "sonnet");
         assert!(settings.recap_topics);
         assert_eq!(settings.recap_language, "");
     }

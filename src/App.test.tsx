@@ -79,6 +79,7 @@ vi.mock('@/components/Terminal', () => ({
     <div data-testid={`term-${tabId}`} data-visible={String(isVisible)} />,
 }));
 vi.mock('@/components/terminalCache', () => ({
+  focusTerminal: vi.fn(),
   disposeTerminal: vi.fn(), writeToTerminal: vi.fn(), terminalCache: new Map(), flushPendingWrites: vi.fn(), trimScrollback: vi.fn(),
 }));
 
@@ -1051,12 +1052,53 @@ describe('tmt start', () => {
   });
 });
 
+describe('the recap panel', () => {
+  it('a topic opens the transcript at its turn; Ask brings the terminal back and sends nothing', async () => {
+    vi.mocked(ipc.sessionRecap).mockResolvedValue({
+      turns: 2, away: null,
+      recap: {
+        now: 'Waits', done: [], how: '', yours: '', idea: '', steps: [], why: 'Same scope.', checked: [], unchecked: [], options: [], explained: true, turns: 2, model: 'Sonnet 5.5', at: '',
+        topics: [{ title: 'Only thread', status: 'open', fromTurn: 2, toTurn: 2 }],
+      },
+    });
+    vi.mocked(ipc.readTranscript).mockResolvedValue([
+      { role: 'user', timestamp: null, turn: 1, blocks: [{ kind: 'text', text: 'first' }] },
+      { role: 'user', timestamp: null, turn: 2, blocks: [{ kind: 'text', text: 'second' }] },
+    ]);
+    const shown: (string | undefined)[] = [];
+    Element.prototype.scrollIntoView = function () { shown.push((this as HTMLElement).dataset.turn); };
+    render(<App />);
+    await ready();
+    fireEvent.click(sessionRow('Alpha'));
+    await userEvent.click(await screen.findByRole('button', { name: /^Recap/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'turn 2' }));
+    await waitFor(() => expect(shown.filter(Boolean)).toEqual(['2']));
+    const transcript = screen.getByRole('button', { name: 'Transcript' });
+    expect(transcript.getAttribute('aria-pressed')).toBe('true');
+
+    // Opened again, it starts at the end, not at that turn.
+    await userEvent.click(transcript);
+    await userEvent.click(transcript);
+    await screen.findByText('second');
+    expect(shown.filter(Boolean)).toEqual(['2']);
+
+    vi.mocked(ipc.writeToPty).mockClear();
+    await userEvent.click(screen.getByRole('button', { name: 'Ask about Why this way' }));
+    expect(transcript.getAttribute('aria-pressed')).toBe('false');
+    const typed = vi.mocked(ipc.writeToPty).mock.calls.map((c) => c[1]).join('');
+    expect(typed).toContain('/btw Why this way');
+    expect(typed).not.toMatch(/\r|\n/);
+    // Left open it would still be, for the next test's Alpha.
+    await userEvent.click(screen.getByRole('button', { name: 'Close recap' }));
+  });
+});
+
 describe('fork a recap topic', () => {
   it('a copy of the whole session forks the parent, sits under it, and is no worker', async () => {
     vi.mocked(ipc.sessionRecap).mockResolvedValue({
       turns: 4, away: null,
       recap: {
-        now: 'On the new thread', done: [], how: '', yours: '', turns: 4, model: 'Haiku', at: '',
+        now: 'On the new thread', done: [], how: '', yours: '', idea: '', steps: [], why: '', checked: [], unchecked: [], options: [], explained: true, turns: 4, model: 'Haiku', at: '',
         topics: [
           { title: 'Old thread', status: 'open', fromTurn: 1, toTurn: 2 },
           { title: 'New thread', status: 'open', fromTurn: 3, toTurn: 4 },

@@ -4,20 +4,25 @@
 // user picked in Settings › Recap. See docs/features/recap.md.
 import { useEffect, useRef, useState } from 'react';
 import * as ipc from '@/lib/ipc';
-import type { AppSettings, RecapTopic, SessionRecap, Tab } from '@/types';
+import type { AppSettings, Recap, RecapTopic, SessionRecap, Tab } from '@/types';
 
-export type RecapPrefs = Pick<AppSettings, 'recapEnabled' | 'recapUseAwaySummary' | 'recapOwn' | 'recapModel' | 'recapLanguage' | 'recapTopics'>;
+export type RecapPrefs = Pick<AppSettings, 'recapEnabled' | 'recapUseAwaySummary' | 'recapOwn' | 'recapDetail' | 'recapModel' | 'recapLanguage' | 'recapTopics'>;
 
 /** What brought the recap up to date: opening the session, its turn ending,
- *  or opening the popover. */
-export type RecapTrigger = 'open' | 'turn' | 'popover';
+ *  or the person asking (opening the panel, pressing Update). */
+export type RecapTrigger = 'open' | 'turn' | 'asked';
 
 /** Whether to ask the model for a fresh recap now. Never mid-turn (the turn
  *  isn't over), never when nothing happened since the last one, in 'onOpen'
  *  mode not at a turn's end, and except in 'always' mode not when Claude's
- *  own summary already covers every turn. */
+ *  own summary already covers every turn. An explained recap is written only
+ *  when you open it, whatever Claude's summary covers: that one explains
+ *  nothing. */
 export function needsRefresh(view: SessionRecap, prefs: RecapPrefs, working: boolean, trigger: RecapTrigger = 'turn'): boolean {
   if (!prefs.recapEnabled || prefs.recapOwn === 'never' || working || view.turns === 0) return false;
+  if (prefs.recapDetail === 'explain') {
+    return trigger === 'asked' && (!view.recap?.explained || view.recap.turns < view.turns);
+  }
   if (prefs.recapOwn === 'onOpen' && trigger === 'turn') return false;
   if ((view.recap?.turns ?? 0) >= view.turns) return false;
   if (prefs.recapOwn === 'always') return true;
@@ -35,6 +40,34 @@ export function nowLine(view: SessionRecap | null, prefs: RecapPrefs): string | 
   if (own && !(away && view.away!.turn > (view.recap?.turns ?? 0))) return own;
   if (away) return away.split(/(?<=[.!?])\s/)[0];
   return own || null;
+}
+
+/** How many turns the line in the strip is behind, when it's our recap's: an
+ *  explained one waits for you to open it. */
+export function lineBehind(view: SessionRecap | null, prefs: RecapPrefs): number {
+  if (!view?.recap || nowLine(view, prefs) !== view.recap.now.trim()) return 0;
+  return Math.max(0, view.turns - view.recap.turns);
+}
+
+/** The sections of an explained recap you can ask about, and the question
+ *  each puts in the terminal. */
+const QUESTIONS = {
+  idea: 'Explain this again as simply as you can, with an everyday example.',
+  choice: 'What exactly happens if I take each choice, what stays as it is, and can it be undone?',
+  steps: 'Walk me through how this works, one step at a time.',
+  why: 'Why this way and not another?',
+  checked: 'How did you check this, and where can I see it with my own eyes?',
+  unchecked: 'What could go wrong here, and how can I check it?',
+};
+export type AskAbout = keyof typeof QUESTIONS;
+
+/** A side question about a section of the recap, for the terminal's input:
+ *  `/btw` sees the whole conversation and leaves it as it was. One line, and
+ *  short enough that Claude Code shows it instead of "[Pasted text]". */
+export function askPrompt(about: AskAbout, text: string, language: string): string {
+  const quote = text.replace(/\s+/g, ' ').trim();
+  const cut = quote.length > 240 ? `${quote.slice(0, 239).trimEnd()}…` : quote;
+  return `/btw ${QUESTIONS[about]} Answer in ${language || 'the language I write in'}. It's about: ${cut}`;
 }
 
 /** How a topic is forked: a copy of the whole session (`--resume
@@ -92,31 +125,39 @@ export function recapKey(tab: Tab): { sessionId: string; agent: 'claude' | 'qwen
   return { sessionId: tab.resumeSessionId, agent: tab.agent === 'qwen' ? 'qwen' : 'claude' };
 }
 
-// One refresh at a time per session, across remounts.
-const inflight = new Set<string>();
+// One refresh at a time per session, across remounts: coming back to a session
+// whose recap is being written waits for that one.
+const inflight = new Map<string, Promise<Recap>>();
 
 /** The recap of `tab`, reloaded when its turn ends, refreshed by the model
- *  when `needsRefresh` says so. `reanalyze` re-reads the whole session. */
-export function useRecap(tab: Tab | undefined, prefs: RecapPrefs) {
+ *  when `needsRefresh` says so. `open`: its panel is. An explained recap is
+ *  then written if there is none yet, but never rewritten under the reader:
+ *  that's `update`. `reanalyze` re-reads the whole session. */
+export function useRecap(tab: Tab | undefined, prefs: RecapPrefs, open = false) {
   const [view, setView] = useState<SessionRecap | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const key = tab ? recapKey(tab) : null;
-  // A permission prompt is mid-turn too: the turn ends at idle.
-  const working = tab?.status === 'working' || tab?.status === 'requires_response';
+  // A permission prompt is mid-turn too: the turn ends at idle, or when you
+  // stop it.
+  const working = tab?.status === 'working' || (tab?.status === 'requires_response' && !tab.interrupted);
 
   const refresh = async (full: boolean, base: SessionRecap | null) => {
-    if (!tab || !key || inflight.has(key.sessionId)) return;
-    inflight.add(key.sessionId);
+    if (!tab || !key) return;
     setBusy(true);
     setError(null);
     try {
-      const recap = await ipc.refreshRecap(tab.id, key.agent, tab.cwd, key.sessionId, prefs.recapModel, full, prefs.recapLanguage);
+      let running = inflight.get(key.sessionId);
+      if (!running) {
+        running = ipc.refreshRecap(tab.id, key.agent, tab.cwd, key.sessionId, prefs.recapModel, full, prefs.recapLanguage, prefs.recapDetail === 'explain')
+          .finally(() => inflight.delete(key.sessionId));
+        inflight.set(key.sessionId, running);
+      }
+      const recap = await running;
       setView((v) => ({ ...(v ?? base ?? { away: null, turns: recap.turns }), recap }));
     } catch (e) {
       setError(String(e));
     } finally {
-      inflight.delete(key.sessionId);
       setBusy(false);
     }
   };
@@ -134,17 +175,20 @@ export function useRecap(tab: Tab | undefined, prefs: RecapPrefs) {
     ipc.sessionRecap(tab.id, key.agent, tab.cwd, key.sessionId).then((v) => {
       if (!alive) return;
       setView(v);
-      if (needsRefresh(v, prefs, working, trigger)) void refresh(false, v);
+      const missing = open && prefs.recapDetail === 'explain' && !v.recap?.explained;
+      if (inflight.has(key.sessionId) || needsRefresh(v, prefs, working, missing ? 'asked' : trigger)) void refresh(false, v);
     }).catch(() => {});
     return () => { alive = false; };
     // Reloaded when the session changes and each time a turn ends.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab?.id, key?.sessionId, working, prefs.recapEnabled, prefs.recapOwn, prefs.recapModel]);
+  }, [tab?.id, key?.sessionId, working, prefs.recapEnabled, prefs.recapOwn, prefs.recapDetail, prefs.recapModel]);
 
   return {
-    view, busy, error,
-    reanalyze: () => refresh(true, view),
-    /** The popover opened: catch up if the recap is behind. */
-    popoverOpened: () => { if (view && needsRefresh(view, prefs, working, 'popover')) void refresh(false, view); },
+    view, busy, error, working,
+    reanalyze: () => { if (!working) void refresh(true, view); },
+    /** There are turns to add, and the agent isn't in the middle of one. */
+    canUpdate: !busy && !!view && needsRefresh(view, prefs, working, 'asked'),
+    /** Catch up if the recap is behind. */
+    update: () => { if (view && needsRefresh(view, prefs, working, 'asked')) void refresh(false, view); },
   };
 }

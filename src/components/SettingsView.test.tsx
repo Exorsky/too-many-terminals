@@ -5,8 +5,8 @@ import * as ipc from '@/lib/ipc';
 import { resetSettingsForTest, DEFAULT_SETTINGS } from '@/lib/settings-store';
 
 /** Fields added after these fixtures were written. */
-const { newTabPosition, pathLinksEnabled, jiraEnabled, jiraBaseUrl, jiraProjectKeys, jiraTokenVar, recapEnabled, recapUseAwaySummary, recapOwn, recapModel, recapLanguage, recapTopics } = DEFAULT_SETTINGS;
-const NEW_DEFAULTS = { newTabPosition, pathLinksEnabled, jiraEnabled, jiraBaseUrl, jiraProjectKeys, jiraTokenVar, recapEnabled, recapUseAwaySummary, recapOwn, recapModel, recapLanguage, recapTopics };
+const { newTabPosition, pathLinksEnabled, jiraEnabled, jiraBaseUrl, jiraProjectKeys, jiraTokenVar, recapEnabled, recapUseAwaySummary, recapOwn, recapDetail, recapModel, recapLanguage, recapTopics } = DEFAULT_SETTINGS;
+const NEW_DEFAULTS = { newTabPosition, pathLinksEnabled, jiraEnabled, jiraBaseUrl, jiraProjectKeys, jiraTokenVar, recapEnabled, recapUseAwaySummary, recapOwn, recapDetail, recapModel, recapLanguage, recapTopics };
 import SettingsView from './SettingsView';
 
 vi.mock('@/lib/ipc');
@@ -102,7 +102,7 @@ describe('Settings › Recap', () => {
     expect(ipc.saveSettings).toHaveBeenCalledWith(expect.objectContaining({ recapEnabled: false }));
   });
 
-  it('lists Haiku plus the user\'s own models, a down one marked', async () => {
+  it('lists Claude\'s models plus the user\'s own models, a down one marked', async () => {
     vi.mocked(ipc.qwenModels).mockResolvedValue({
       models: [
         { id: 'mine-up', name: 'My Up Model', baseUrl: 'https://up.example.com', up: true },
@@ -115,10 +115,24 @@ describe('Settings › Recap', () => {
     await userEvent.click(within(rail).getByRole('button', { name: /Recap/ }));
     const select = await screen.findByRole('combobox', { name: 'Recap model' });
     expect(within(select).getAllByRole('option').map((o) => o.textContent)).toEqual([
-      'Claude Haiku',
+      'Claude Sonnet 5.5',
+      'Claude Haiku 5.5',
       'My Up Model',
       'My Down Model (not answering)',
     ]);
+  });
+});
+
+describe('Settings › Recap › Detail', () => {
+  it('Explain by default, written only on opening; Short brings back every timing', async () => {
+    render(<SettingsView />);
+    const rail = screen.getByRole('navigation', { name: 'Settings' });
+    await userEvent.click(within(rail).getByRole('button', { name: /Recap/ }));
+    const when = () => within(screen.getByRole('combobox', { name: 'Write our own recap' })).getAllByRole('option').length;
+    expect(when()).toBe(2);
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Detail' }), 'short');
+    expect(ipc.saveSettings).toHaveBeenCalledWith(expect.objectContaining({ recapDetail: 'short' }));
+    expect(when()).toBe(4);
   });
 });
 

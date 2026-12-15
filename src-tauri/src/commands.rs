@@ -641,21 +641,22 @@ pub fn session_recap(
 }
 
 /// A fresh recap from `model` — the stored one plus the turns after it, or
-/// the whole session when `full` — saved and returned.
+/// the whole session when `full` — saved and returned. `explain` asks for an
+/// explained one.
 #[tauri::command]
 pub async fn refresh_recap(
     cli: State<'_, crate::cli::Cli>, tab_id: String, agent: String, cwd: String, session_id: String, model: String, full: bool,
-    language: String,
+    language: String, explain: bool,
 ) -> Result<crate::recap::Recap, String> {
     let path = recap_transcript(&cli, &tab_id, &agent, &cwd, &session_id).ok_or("no transcript for this session")?;
     let text = tokio::fs::read_to_string(&path).await.map_err(|e| format!("{}: {e}", path.display()))?;
     let turns = crate::recap::turns(&text);
     let dir = recap_dir().ok_or("could not resolve config directory")?;
     let previous = crate::recap::load(&dir, &session_id);
-    let prompt = crate::recap::build_prompt(previous.as_ref(), &turns, full, &language);
+    let prompt = crate::recap::build_prompt(previous.as_ref(), &turns, full, &language, explain);
     let (raw, label) = crate::recap_model::complete(&model, prompt).await?;
     let at = unix_now();
-    let recap = crate::recap::parse_recap(&raw, turns.len(), &label, &at).ok_or_else(|| format!("{label} didn't answer with a recap"))?;
+    let recap = crate::recap::parse_recap(&raw, turns.len(), &label, &at, explain).ok_or_else(|| format!("{label} didn't answer with a recap"))?;
     crate::recap::save(&dir, &session_id, &recap).map_err(|e| e.to_string())?;
     Ok(recap)
 }

@@ -11,6 +11,32 @@ listed here; see `git log` for the full history.
 
 ## [Unreleased]
 
+### Added
+
+- **Recap explains.** Opening Recap now tells you what the agent is waiting
+  for and what each choice does and doesn't do, how the thing works, why it's
+  done this way, what was verified (with the link, file or command to see it
+  yourself) and what wasn't. It's written when you open it or press Update, not
+  after every turn. Settings › Recap › Detail switches back to the short one.
+- **Ask in Recap.** Each part of an explained recap has Ask: it puts a side
+  question (`/btw`) about it in the terminal, for you to edit and send.
+
+### Changed
+
+- **Recap opens in a panel right of the session**, not a popup, and stays until
+  you press Recap again, so you can read it and answer in the terminal. A
+  topic's turn numbers open the transcript at that turn.
+- **Recap models: Claude Sonnet 5.5 (the new default) and Haiku 5.5**, beside
+  your own. Haiku 4.5 is gone: it was slower and cost more than either. If your
+  settings say Haiku (it was the default), you get Haiku 5.5: pick Sonnet in
+  Settings › Recap.
+
+### Fixed
+
+- Recap described the start of a long answer and missed its outcome and the
+  question at its end: it saw only the first 600 characters. It now reads the
+  latest answer nearly whole, and the end of older ones.
+
 ## [0.34.0] - 2026-12-14
 
 ### Added

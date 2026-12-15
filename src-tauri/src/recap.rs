@@ -27,6 +27,13 @@ const MARGIN: usize = 1;
 /// the old turns too.
 const PROMPT_CAP: usize = 400;
 const ANSWER_CAP: usize = 600;
+/// The latest turn is what the recap is about, so it's shown nearly whole:
+/// cut to its first 600 chars, an answer was all plan and no outcome.
+const LATEST_PROMPT_CAP: usize = 2000;
+const LATEST_ANSWER_CAP: usize = 8000;
+const LATEST_STEPS_CAP: usize = 2500;
+/// What an older turn's steps may take, at most.
+const STEPS_CAP: usize = 120;
 /// Hard cap on `brief_prompt`'s output, in chars.
 const BRIEF_BUDGET: usize = 40_000;
 /// A topic's turns are shown more fully in a brief than in a recap prompt:
@@ -39,8 +46,9 @@ const BRIEF_LATEST: usize = 3;
 const BRIEF_AFTER: usize = 3;
 
 /// One user prompt with everything the agent did before the next one: the
-/// answer text (not thoughts) and the tools it called, each at most once,
-/// in order.
+/// answer text (not thoughts) and its steps, each at most once, in order —
+/// the description a call carries ("Read the Jira ticket"), else the tool's
+/// name.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Turn {
@@ -76,15 +84,42 @@ pub struct Topic {
     pub to_turn: usize,
 }
 
-/// The recap itself. `turns`, `model` and `at` are filled in by
-/// `parse_recap` from the caller's knowledge, never from the model.
+/// Something the agent really ran or read, and where the person can see it
+/// for themselves (a link, a file, a command); empty when the session doesn't
+/// show one.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-#[serde(rename_all = "camelCase")]
+#[serde(default)]
+pub struct Fact {
+    pub fact: String,
+    pub proof: String,
+}
+
+/// A choice open to the person, and what it does and doesn't do.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Choice {
+    pub option: String,
+    pub effect: String,
+}
+
+/// The recap itself. `explained`, `turns`, `model` and `at` are filled in from
+/// the caller's knowledge, never from the model. A short recap has `done` and
+/// `how`; an explained one the fields from `idea` to `options` instead.
+/// Defaults, so a recap saved before a field existed still opens.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
 pub struct Recap {
     pub now: String,
     pub done: Vec<String>,
     pub how: String,
     pub yours: String,
+    pub idea: String,
+    pub steps: Vec<String>,
+    pub why: String,
+    pub checked: Vec<Fact>,
+    pub unchecked: Vec<String>,
+    pub options: Vec<Choice>,
+    pub explained: bool,
     pub topics: Vec<Topic>,
     pub turns: usize,
     pub model: String,
@@ -121,7 +156,7 @@ pub fn turns(transcript: &str) -> Vec<Turn> {
                     for item in items {
                         match item.get("type").and_then(Value::as_str) {
                             Some("text") => push_answer(&mut turn.answer, item.get("text").and_then(Value::as_str).unwrap_or_default()),
-                            Some("tool_use") => push_tool(&mut turn.tools, item.get("name").and_then(Value::as_str).unwrap_or_default()),
+                            Some("tool_use") => push_tool(&mut turn.tools, step(item.get("name"), item.get("input"))),
                             _ => {}
                         }
                     }
@@ -132,8 +167,8 @@ pub fn turns(transcript: &str) -> Vec<Turn> {
             // Qwen Code: parts of thought-marked text, function calls, and
             // function results (the last contribute nothing here).
             for part in parts {
-                if let Some(name) = part.get("functionCall").and_then(|c| c.get("name")).and_then(Value::as_str) {
-                    push_tool(&mut turn.tools, name);
+                if let Some(call) = part.get("functionCall") {
+                    push_tool(&mut turn.tools, step(call.get("name"), call.get("args")));
                 } else if !part.get("thought").and_then(Value::as_bool).unwrap_or(false) {
                     push_answer(&mut turn.answer, part.get("text").and_then(Value::as_str).unwrap_or_default());
                 }
@@ -148,7 +183,7 @@ pub fn turns(transcript: &str) -> Vec<Turn> {
 /// a background task's notice, an interrupt marker, a slash command and its
 /// output. Counted as turns they'd make a recap look stale for nothing, and a
 /// compaction summary would eat the prompt's budget.
-fn is_turn(record: &Value) -> bool {
+pub(crate) fn is_turn(record: &Value) -> bool {
     if !is_prompt(record) || record.get("isCompactSummary").and_then(Value::as_bool) == Some(true) {
         return false;
     }
@@ -186,6 +221,18 @@ fn push_answer(answer: &mut String, text: &str) {
         answer.push('\n');
     }
     answer.push_str(text);
+}
+
+/// A tool call in a few words: its own description, else the tool's name.
+fn step<'a>(name: Option<&'a Value>, input: Option<&'a Value>) -> &'a str {
+    let text = |v: Option<&'a Value>| v.and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty());
+    text(input.and_then(|i| i.get("description"))).or(text(name)).unwrap_or_default()
+}
+
+/// ` (used Read the ticket, Edit)`, its list cut to `max` chars; nothing for
+/// a turn with no steps.
+fn used(tools: &[String], max: usize) -> String {
+    if tools.is_empty() || max == 0 { String::new() } else { format!(" (used {})", clip(&tools.join(", "), max)) }
 }
 
 fn push_tool(tools: &mut Vec<String>, name: &str) {
@@ -247,34 +294,76 @@ fn language_rule(language: &str, turns: &[Turn]) -> String {
     }
 }
 
-/// The instruction for a small model to (re)write the recap. With no
-/// `previous` (or `full`), every turn is shown; otherwise the previous recap
-/// goes in as JSON and only the turns after it, so the model updates instead
-/// of redoing. The whole prompt stays under [`PROMPT_BUDGET`] chars: newest
-/// turns are kept whole first, and the turn that no longer fits whole is
-/// clipped.
-/// `language` is the one picked in Settings (`"Russian"`), or empty for the
-/// language the user writes in.
-pub fn build_prompt(previous: Option<&Recap>, turns: &[Turn], full: bool, language: &str) -> String {
-    let previous = if full { None } else { previous };
-    let start = previous.map_or(0, |p| p.turns.min(turns.len()));
-
-    let lang = language_rule(language, turns);
-    let mut out = format!(
+/// What a short recap is asked for: where the session stands.
+fn short_ask(lang: &str) -> String {
+    format!(
         "You keep a short recap of a coding session so it can be picked back up \
          later. Write every value (now, each done item, how, yours and every topic title) in {lang}. Reply with ONLY \
          a JSON object — no markdown fences, no text around it — with exactly these \
          keys:\n\
-         \"now\": one line, at most 80 chars, what the session is doing right now.\n\
+         \"now\": one line, at most 80 chars, where the session stands after the last thing the assistant said.\n\
          \"done\": at most 3 short items, what was achieved.\n\
          \"how\": at most 2 sentences, how the result works now.\n\
          \"yours\": a question or decision the assistant last asked the user for and \
          didn't get yet; \"\" if it isn't waiting on the user. Never the assistant's \
-         own next step.\n\
-         \"topics\": the separate questions or threads the user raised, at most 8 \
+         own next step.\n",
+    )
+}
+
+/// What an explained recap is asked for: enough to answer the agent knowingly
+/// instead of just pressing Enter. Short on purpose — judged on real sessions,
+/// a longer list of fields fully answered fewer of the questions people went
+/// on to ask. The rule against added consequences is there because Haiku twice said
+/// that opening a merge request would build the image (the merge does).
+fn explain_ask(lang: &str) -> String {
+    format!(
+        "You explain a coding session to the person running it, so they can answer the agent knowingly instead of \
+         just pressing Enter. They did not write this code and may be lost. Write every value (and every topic \
+         title) in {lang}, in plain everyday words and short sentences. Explain the subject of the LATEST turn: the \
+         thing being built, changed or investigated. Never narrate the session (\"research is under way\" is \
+         useless). Use only what the turns say: never add a consequence, a cause or a guarantee they don't state. \
+         Opening a change for review, merging it and releasing it are separate steps with separate effects: never \
+         run them together. Reply with ONLY a JSON object — no markdown fences, no text around it — with exactly \
+         these keys:\n\
+         \"now\": one line, at most 80 chars: the outcome or state after the LAST thing the assistant said.\n\
+         \"idea\": 1-2 sentences for someone who understood nothing: what this is about, whether anything is broken, \
+         the bottom line.\n\
+         \"yours\": the question or decision the assistant is waiting on the user for; \"\" if none.\n\
+         \"options\": at most 3 of {{\"option\", \"effect\"}}: a yes to \"yours\" first, then only choices the \
+         assistant itself offered — never one of your own. The effect: what happens if they take it and what it does \
+         NOT do, or that the turns don't say. [] if there is nothing to choose.\n\
+         \"steps\": 3-5 short steps, in order, of how the thing works: who calls what, with whose access, what comes \
+         back. If the assistant has just done something (a rollback, a deploy, a deletion), how it was done.\n\
+         \"why\": 1-2 sentences: why this way, and what that belief rests on.\n\
+         \"checked\": at most 3 of {{\"fact\", \"proof\"}}: what was really run or read; proof is the link, file or \
+         command where the user can see it, copied from the turns, or \"\".\n\
+         \"unchecked\": at most 3 short items: what is inferred or was not tested. If something similar was tested \
+         instead of the thing itself, say so first.\n",
+    )
+}
+
+/// The instruction for a small model to (re)write the recap. With no
+/// `previous` (or `full`), every turn is shown; otherwise the previous recap
+/// goes in as JSON and only the turns after it, so the model updates instead
+/// of redoing. The whole prompt stays under [`PROMPT_BUDGET`] chars (or
+/// [`FULL_BUDGET`]): the latest turn is shown nearly whole, the ones before it
+/// share what is left. An answer too long for its share keeps its END: agents
+/// put the plan first and the outcome, and the question, last.
+/// `language` is the one picked in Settings (`"Russian"`), or empty for the
+/// language the user writes in; `explain` asks for an explained recap.
+pub fn build_prompt(previous: Option<&Recap>, turns: &[Turn], full: bool, language: &str, explain: bool) -> String {
+    // A recap of the other kind has nothing to build on: carried over, an
+    // explained one would explain turns it was never shown.
+    let previous = if full { None } else { previous.filter(|p| p.explained == explain) };
+    let start = previous.map_or(0, |p| p.turns.min(turns.len()));
+
+    let lang = language_rule(language, turns);
+    let mut out = if explain { explain_ask(&lang) } else { short_ask(&lang) };
+    out.push_str(
+        "\"topics\": the separate questions or threads the user raised, at most 8 \
          (fold small side questions into the thread they belong to) — an array of \
-         {{\"title\": at most 40 chars, \"status\": \"open\"/\"done\", \"fromTurn\": \
-         first turn it spans, \"toTurn\": last turn it spans}}.\n",
+         {\"title\": at most 40 chars, \"status\": \"open\"/\"done\", \"fromTurn\": \
+         first turn it spans, \"toTurn\": last turn it spans}.\n",
     );
 
     match previous {
@@ -286,43 +375,42 @@ pub fn build_prompt(previous: Option<&Recap>, turns: &[Turn], full: bool, langua
         None => out.push_str("\nSummarise the whole session.\n"),
     }
 
-    out.push_str("\nTurns, numbered from 1:\n");
+    out.push_str("\nTurns, numbered from 1 (a long answer is cut to its end):\n");
+
+    let Some((latest, older)) = turns[start..].split_last() else { return out };
+    let section = |number: usize, turn: &Turn, steps: usize, prompt: usize, answer: usize| {
+        format!(
+            "Turn {number}{}\nUSER: {}\nASSISTANT: {}\n",
+            used(&turn.tools, steps), clip(&turn.prompt, prompt), clip_end(&turn.answer, answer),
+        )
+    };
+    let last = section(turns.len(), latest, LATEST_STEPS_CAP, LATEST_PROMPT_CAP, LATEST_ANSWER_CAP);
 
     let whole_session = previous.is_none();
-    let mut budget = (if whole_session { FULL_BUDGET } else { PROMPT_BUDGET }).saturating_sub(out.chars().count() + MARGIN);
-    // Every turn gets an even share, so a long session shows all its turns,
-    // shorter, rather than its newest ones only: the old ones hold the topics
-    // it drifted away from. The question gets 2/5 of a share — it names the
-    // topic — the answer the rest.
-    let shown = turns.len() - start;
-    let share = if shown == 0 { 0 } else { (budget / shown).saturating_sub(40) };
+    let mut budget = (if whole_session { FULL_BUDGET } else { PROMPT_BUDGET })
+        .saturating_sub(out.chars().count() + last.chars().count() + MARGIN);
+    // Every older turn gets an even share, so a long session shows all its
+    // turns, shorter, rather than its newest ones only: the old ones hold the
+    // topics it drifted away from. The question gets 2/5 of a share — it names
+    // the topic — its steps up to 1/5, the answer the rest.
+    let share = if older.is_empty() { 0 } else { (budget / older.len()).saturating_sub(40) };
     let prompt_cap = PROMPT_CAP.min((share * 2 / 5).max(60));
-    let answer_cap = ANSWER_CAP.min(share.saturating_sub(prompt_cap));
+    let steps_cap = STEPS_CAP.min(share / 5);
+    let answer_cap = ANSWER_CAP.min(share.saturating_sub(prompt_cap + steps_cap));
     let mut sections: Vec<String> = Vec::new();
-    for (idx, turn) in turns[start..].iter().enumerate().rev() {
-        let tools = if turn.tools.is_empty() { String::new() } else { format!(" (used {})", turn.tools.join(", ")) };
-        let head = format!("Turn {}{tools}\nUSER: ", start + idx + 1);
-        let (prompt, answer) = (clip(&turn.prompt, prompt_cap), clip(&turn.answer, answer_cap));
-        let whole = head.chars().count() + prompt.chars().count() + 13 + answer.chars().count() + 1;
-        if whole <= budget {
-            budget -= whole;
-            sections.push(format!("{head}{prompt}\nASSISTANT: {answer}\n"));
-        } else {
-            // Only room for a clipped version of this turn; older turns are
-            // dropped whole.
-            if budget > 14 + head.chars().count() {
-                let room = budget - head.chars().count() - 14;
-                sections.push(format!(
-                    "{head}{}\nASSISTANT: {}\n",
-                    clip(&turn.prompt, room / 2),
-                    clip(&turn.answer, room - room / 2),
-                ));
-            }
+    for (idx, turn) in older.iter().enumerate().rev() {
+        let text = section(start + idx + 1, turn, steps_cap, prompt_cap, answer_cap);
+        let size = text.chars().count();
+        // Out of room (hundreds of turns): the oldest are dropped whole.
+        if size > budget {
             break;
         }
+        budget -= size;
+        sections.push(text);
     }
     sections.reverse();
     out.push_str(&sections.concat());
+    out.push_str(&last);
     out
 }
 
@@ -394,8 +482,10 @@ pub fn brief_prompt(recap: &Recap, topic: &Topic, turns: &[Turn], language: &str
             ""
         };
         let (q, a) = if focus(idx) { (fq, fa) } else { (oq, oa) };
-        let tools = if turn.tools.is_empty() { String::new() } else { format!(" (used {})", turn.tools.join(", ")) };
-        sections.push(format!("Turn {}{mark}{tools}\nUSER: {}\nASSISTANT: {}\n", idx + 1, clip(&turn.prompt, q), clip(&turn.answer, a)));
+        // Steps come out of the answer's room, so the budget holds.
+        let tools = used(&turn.tools, STEPS_CAP.min(a / 5));
+        let a = a.saturating_sub(tools.chars().count());
+        sections.push(format!("Turn {}{mark}{tools}\nUSER: {}\nASSISTANT: {}\n", idx + 1, clip(&turn.prompt, q), clip_end(&turn.answer, a)));
     }
     out.push_str(&sections.concat());
     out
@@ -440,11 +530,51 @@ fn clip(text: &str, max_chars: usize) -> String {
     text.chars().take(max_chars).collect()
 }
 
+/// The last `max_chars` of `text`, marked where it was cut.
+fn clip_end(text: &str, max_chars: usize) -> String {
+    let count = text.chars().count();
+    if count <= max_chars {
+        return text.to_string();
+    }
+    if max_chars == 0 {
+        return String::new();
+    }
+    std::iter::once('…').chain(text.chars().skip(count - max_chars + 1)).collect()
+}
+
+/// The non-empty strings of a JSON array, at most `max`.
+fn strings(value: Option<&Value>, max: usize) -> Vec<String> {
+    value
+        .and_then(Value::as_array)
+        .map(|items| items.iter().filter_map(Value::as_str).map(str::trim).filter(|t| !t.is_empty()).map(str::to_string).take(max).collect())
+        .unwrap_or_default()
+}
+
+/// `(a, b)` of each `{a, b}` in a JSON array, at most `max`. A model that
+/// writes a bare string instead of the object means `a`.
+fn pairs(value: Option<&Value>, a: &str, b: &str, max: usize) -> Vec<(String, String)> {
+    let text = |v: Option<&Value>| v.and_then(Value::as_str).unwrap_or_default().trim().to_string();
+    value
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .map(|i| if i.is_string() { (text(Some(i)), String::new()) } else { (text(i.get(a)), text(i.get(b))) })
+                .filter(|(first, _)| !first.is_empty())
+                .take(max)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 /// Reads a model's answer into a `Recap`. Tolerant: everything from the first
 /// `{` to the last `}` is taken (fences and chat around it are ignored),
 /// missing keys default, `now` is clamped to 80 chars and `done` to 3 items.
-/// `turns`, `model` and `at` come from the caller, never the model.
-pub fn parse_recap(raw: &str, turns: usize, model: &str, at: &str) -> Option<Recap> {
+/// `turns`, `model`, `at` and `explain` (which recap was asked for) come from
+/// the caller, never the model.
+pub fn parse_recap(raw: &str, turns: usize, model: &str, at: &str, explain: bool) -> Option<Recap> {
+    // The popover shows plain text: `users_get` would keep its backticks.
+    let raw = &raw.replace('`', "");
     let start = raw.find('{')?;
     let end = raw.rfind('}')?;
     if end <= start {
@@ -479,13 +609,16 @@ pub fn parse_recap(raw: &str, turns: usize, model: &str, at: &str) -> Option<Rec
 
     Some(Recap {
         now: shorten(value.get("now").and_then(Value::as_str).unwrap_or_default(), 80),
-        done: value
-            .get("done")
-            .and_then(Value::as_array)
-            .map(|items| items.iter().filter_map(Value::as_str).map(str::to_string).take(3).collect())
-            .unwrap_or_default(),
+        done: strings(value.get("done"), 3),
         how: value.get("how").and_then(Value::as_str).unwrap_or_default().to_string(),
         yours: value.get("yours").and_then(Value::as_str).unwrap_or_default().to_string(),
+        idea: value.get("idea").and_then(Value::as_str).unwrap_or_default().to_string(),
+        steps: strings(value.get("steps"), 5),
+        why: value.get("why").and_then(Value::as_str).unwrap_or_default().to_string(),
+        checked: pairs(value.get("checked"), "fact", "proof", 3).into_iter().map(|(fact, proof)| Fact { fact, proof }).collect(),
+        unchecked: strings(value.get("unchecked"), 3),
+        options: pairs(value.get("options"), "option", "effect", 3).into_iter().map(|(option, effect)| Choice { option, effect }).collect(),
+        explained: explain,
         topics,
         turns,
         model: model.to_string(),
@@ -583,7 +716,7 @@ mod tests {
             Turn { prompt: "first".into(), answer: "old answer".into(), tools: vec![] },
             Turn { prompt: "second".into(), answer: "x".repeat(50_000), tools: vec![] },
         ];
-        let prompt = build_prompt(Some(&previous), &turns, false, "");
+        let prompt = build_prompt(Some(&previous), &turns, false, "", false);
         assert!(prompt.chars().count() < 24_000, "{} chars", prompt.chars().count());
         assert!(prompt.contains("Turn 2"), "the new turn must be there");
         assert!(!prompt.contains("Turn 1"), "the old turn must not be re-shown");
@@ -598,8 +731,8 @@ mod tests {
             Turn { prompt: "one".into(), answer: "uno".into(), tools: vec![] },
             Turn { prompt: "two".into(), answer: "dos".into(), tools: vec![] },
         ];
-        assert!(build_prompt(None, &turns, false, "").contains("Turn 1"));
-        let forced = build_prompt(Some(&Recap { turns: 1, ..Default::default() }), &turns, true, "");
+        assert!(build_prompt(None, &turns, false, "", false).contains("Turn 1"));
+        let forced = build_prompt(Some(&Recap { turns: 1, ..Default::default() }), &turns, true, "", false);
         assert!(forced.contains("Turn 1"), "full re-summarises everything");
         assert!(!forced.contains("The recap so far"));
     }
@@ -609,7 +742,7 @@ mod tests {
         let turns: Vec<Turn> = (1..=20)
             .map(|i| Turn { prompt: format!("question {i} {}", "q".repeat(3_000)), answer: "a".repeat(3_000), tools: vec!["Edit".into(), "Bash".into()] })
             .collect();
-        let prompt = build_prompt(None, &turns, true, "");
+        let prompt = build_prompt(None, &turns, true, "", false);
         assert!(prompt.chars().count() < 48_000, "{} chars", prompt.chars().count());
         assert!(prompt.contains("Turn 1 (used Edit, Bash)\nUSER: question 1 "), "the oldest turn is still there");
         assert!(prompt.contains("Turn 20 (used Edit, Bash)"));
@@ -620,7 +753,7 @@ mod tests {
         let turns: Vec<Turn> = (1..=300)
             .map(|i| Turn { prompt: format!("question {i} {}", "q".repeat(2_000)), answer: "a".repeat(5_000), tools: vec![] })
             .collect();
-        let prompt = build_prompt(None, &turns, true, "");
+        let prompt = build_prompt(None, &turns, true, "", false);
         assert!(prompt.chars().count() < 48_000, "{} chars", prompt.chars().count());
         assert!(prompt.contains("Turn 1\nUSER: question 1 "), "the oldest turn is still there");
         assert!(prompt.contains("Turn 300\n"));
@@ -671,11 +804,11 @@ mod tests {
         let raw = r#"{"now": "Бот обновлён", "done": ["a"], "how": "h", "yours": "",
           "topics": [{"title": "Переходы", "status": "open", "fromTurn": 1, "toTurn": 53},
                      {"title": "Формы", "status": "done", "fromTurn": 2, "to"#;
-        let recap = parse_recap(raw, 53, "Basalt", "").expect("the whole fields survive");
+        let recap = parse_recap(raw, 53, "Basalt", "", false).expect("the whole fields survive");
         assert_eq!(recap.now, "Бот обновлён");
         assert_eq!(recap.topics.len(), 1);
         assert_eq!(recap.topics[0].title, "Переходы");
-        assert!(parse_recap("no json here", 1, "m", "").is_none());
+        assert!(parse_recap("no json here", 1, "m", "", false).is_none());
     }
 
     #[test]
@@ -688,10 +821,10 @@ mod tests {
     #[test]
     fn a_picked_language_replaces_the_users_own() {
         let turns = vec![Turn { prompt: "привет".into(), answer: "hi".into(), tools: vec![] }];
-        assert!(build_prompt(None, &turns, false, "").contains("language of the USER lines"), "no line long enough to show");
+        assert!(build_prompt(None, &turns, false, "", false).contains("language of the USER lines"), "no line long enough to show");
         let ru = vec![Turn { prompt: "почини, пожалуйста, хук остановки".into(), answer: "done".into(), tools: vec![] }];
-        assert!(build_prompt(None, &ru, false, "").contains("the same language as this line the user wrote: \"почини, пожалуйста, хук остановки\""));
-        let fixed = build_prompt(None, &turns, false, "English");
+        assert!(build_prompt(None, &ru, false, "", false).contains("the same language as this line the user wrote: \"почини, пожалуйста, хук остановки\""));
+        let fixed = build_prompt(None, &turns, false, "English", false);
         assert!(fixed.contains("every topic title) in English.") && !fixed.contains("USER lines below ("));
     }
 
@@ -724,7 +857,7 @@ mod tests {
     #[test]
     fn parse_recap_tolerates_fences_and_junk() {
         let raw = "Here you go:\n```json\n{\"now\":\"working\",\"done\":[\"a\",\"b\",\"c\",\"d\"],\"how\":\"it works\",\"yours\":\"approval\",\"topics\":[{\"title\":\"bug\",\"status\":\"done\",\"fromTurn\":1,\"toTurn\":2},{\"status\":\"weird\"}]}\n```\nenjoy!";
-        let got = parse_recap(raw, 4, "m1", "2026-12-14").expect("parsed");
+        let got = parse_recap(raw, 4, "m1", "2026-12-14", false).expect("parsed");
         assert_eq!(got.now, "working");
         assert_eq!(got.done, vec!["a".to_string(), "b".into(), "c".into()]);
         assert_eq!(got.topics.len(), 1);
@@ -732,8 +865,8 @@ mod tests {
         assert_eq!(got.turns, 4);
         assert_eq!(got.model, "m1");
         assert_eq!(got.at, "2026-12-14");
-        assert!(parse_recap("no braces at all", 0, "", "").is_none());
-        let long = parse_recap(&format!("{{\"now\":\"{}\"}}", "n".repeat(100)), 0, "", "").unwrap();
+        assert!(parse_recap("no braces at all", 0, "", "", false).is_none());
+        let long = parse_recap(&format!("{{\"now\":\"{}\"}}", "n".repeat(100)), 0, "", "", false).unwrap();
         assert_eq!(long.now.chars().count(), 80);
     }
 
@@ -762,10 +895,86 @@ mod tests {
             turns: 2,
             model: "small".into(),
             at: "2026-12-14T00:00:00Z".into(),
+            ..Default::default()
         };
         let recaps = dir.path().join("recaps");
         save(&recaps, "s1", &recap).unwrap();
         assert_eq!(load(&recaps, "s1").as_ref(), Some(&recap));
         assert_eq!(load(&recaps, "nope"), None);
+    }
+
+    #[test]
+    fn the_latest_turn_keeps_its_end_and_its_steps() {
+        let answer = format!("First I'll read the ticket. {} Shall I open the MR?", "x".repeat(6_000));
+        let turns = vec![
+            Turn { prompt: "q1".into(), answer: format!("plan {} outcome one", "y".repeat(3_000)), tools: vec![] },
+            Turn { prompt: "q2".into(), answer, tools: vec!["Read the Jira ticket".into()] },
+        ];
+        for explain in [false, true] {
+            let prompt = build_prompt(None, &turns, true, "", explain);
+            assert!(prompt.contains("First I'll read the ticket.") && prompt.contains("Shall I open the MR?"), "the latest answer is whole");
+            assert!(prompt.contains("outcome one") && !prompt.contains("plan y"), "an older one keeps its end");
+            assert!(prompt.contains("Turn 2 (used Read the Jira ticket)"));
+        }
+    }
+
+    #[test]
+    fn steps_are_descriptions_where_a_call_has_one() {
+        let claude = [
+            r#"{"type":"user","message":{"content":"go"}}"#,
+            r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"ls","description":"List files"}},{"type":"tool_use","name":"Read","input":{"file_path":"a"}}]}}"#,
+        ]
+        .join("\n");
+        assert_eq!(turns(&claude)[0].tools, ["List files", "Read"]);
+        let qwen = [
+            r#"{"type":"user","message":{"role":"user","parts":[{"text":"go"}]}}"#,
+            r#"{"type":"assistant","message":{"role":"model","parts":[{"functionCall":{"name":"run_shell_command","args":{"description":"List files"}}}]}}"#,
+        ]
+        .join("\n");
+        assert_eq!(turns(&qwen)[0].tools, ["List files"]);
+    }
+
+    #[test]
+    fn many_steps_stay_within_the_budgets() {
+        let turns: Vec<Turn> = (1..=60)
+            .map(|i| Turn { prompt: format!("q{i}"), answer: "a".repeat(9_000), tools: (0..60).map(|n| format!("Read the file number {n} of turn {i}")).collect() })
+            .collect();
+        let prompt = build_prompt(None, &turns, true, "", true);
+        assert!(prompt.chars().count() < 48_000, "{} chars", prompt.chars().count());
+        assert!(prompt.contains("\nTurn 1 (used "), "the oldest turn is still there");
+        let topic = Topic { title: "t".into(), status: TopicStatus::Open, from_turn: 1, to_turn: 2 };
+        let brief = brief_prompt(&Recap::default(), &topic, &turns, "");
+        assert!(brief.chars().count() < 40_000, "{} chars", brief.chars().count());
+    }
+
+    #[test]
+    fn a_recap_of_the_other_kind_is_not_built_on() {
+        let turns = turns(r#"{"type":"user","message":{"content":"why is it slow"}}"#);
+        let short = Recap { turns: 1, now: "OLD".into(), ..Default::default() };
+        let prompt = build_prompt(Some(&short), &turns, false, "", true);
+        assert!(prompt.contains("why is it slow") && !prompt.contains("OLD"));
+        let explained = Recap { explained: true, ..short };
+        assert!(build_prompt(Some(&explained), &turns, false, "", true).contains("OLD"));
+    }
+
+    #[test]
+    fn an_explained_recap_is_parsed_and_marked() {
+        let raw = r#"{"now":"Waits for a yes","idea":"A read-only tool.","yours":"Open the MR?","options":[{"option":"Yes","effect":"Opens an MR, merges nothing"},{"effect":"no option"}],
+          "steps":["The client calls it"," "],"why":"Same scope as `users_get`.","checked":[{"fact":"Scope works","proof":"https://x"},"Read the code"],"unchecked":["Never called live"],"topics":[]}"#;
+        let got = parse_recap(raw, 1, "Sonnet", "", true).unwrap();
+        assert!(got.explained);
+        assert_eq!(got.options, [Choice { option: "Yes".into(), effect: "Opens an MR, merges nothing".into() }]);
+        assert_eq!(got.steps, ["The client calls it"]);
+        assert_eq!(got.why, "Same scope as users_get.", "plain text, no markdown");
+        assert_eq!(got.checked[1], Fact { fact: "Read the code".into(), proof: String::new() });
+        assert_eq!(got.unchecked, ["Never called live"]);
+        assert!(!parse_recap(raw, 1, "Sonnet", "", false).unwrap().explained);
+    }
+
+    #[test]
+    fn a_recap_saved_before_explain_still_opens() {
+        let old = r#"{"now":"n","done":["d"],"how":"h","yours":"","topics":[],"turns":3,"model":"Haiku","at":"1"}"#;
+        let recap: Recap = serde_json::from_str(old).unwrap();
+        assert_eq!((recap.turns, recap.explained), (3, false));
     }
 }

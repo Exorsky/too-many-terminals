@@ -43,6 +43,19 @@ describe('MarkdownPane', () => {
     } finally { m.restore(); }
   });
 
+  it('shows the turn it was asked for instead of the end, and says so', () => {
+    const shown: string[] = [];
+    Element.prototype.scrollIntoView = function () { shown.push((this as HTMLElement).dataset.turn!); };
+    const turns: TranscriptTurn[] = [{ ...TURNS[0], turn: 1 }, TURNS[1], { ...TURNS[0], turn: 2 }];
+    const goTo = { turn: 2 };
+    const onWent = vi.fn();
+    const { rerender } = render(<MarkdownPane turns={null} error={null} view="rendered" goTo={goTo} onWent={onWent} {...noopProps} />);
+    expect(onWent).not.toHaveBeenCalled();
+    rerender(<MarkdownPane turns={turns} error={null} view="rendered" goTo={goTo} onWent={onWent} {...noopProps} />);
+    expect(shown).toEqual(['2']);
+    expect(onWent).toHaveBeenCalledTimes(1);
+  });
+
   it('does not scroll while the transcript is still loading (turns null)', () => {
     const m = mockMetrics(900);
     try {

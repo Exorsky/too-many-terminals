@@ -49,7 +49,7 @@ function TranscriptDocument({ turns, view, fill = false, cwd }: {
       {turns.map((turn, i) => {
         const showRole = i === 0 || turns[i - 1].role !== turn.role;
         return (
-          <div key={i} className="group/turn relative pl-11 pb-6">
+          <div key={i} data-turn={turn.turn ?? undefined} className="group/turn relative pl-11 pb-6">
             <span className="absolute left-[15px] top-1 bottom-0 w-px bg-border" aria-hidden />
             {showRole && (
               <span className={cn('absolute left-2 top-0.5 w-4 h-4 grid place-items-center text-[10.5px] font-bold bg-card border', NODE_STYLES[turn.role])}>

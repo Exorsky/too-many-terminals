@@ -133,6 +133,14 @@ describe('tabsReducer', () => {
     expect(state.tabs[0].statusDetail).toBeUndefined();
   });
 
+  it('an interrupted turn is marked over until the next status', () => {
+    let state = tabsReducer(initialTabsState, { type: 'add', tab: makeTab('c', { kind: 'claude', status: 'working' }) });
+    state = tabsReducer(state, { type: 'interrupt', tabId: 'c' });
+    expect(state.tabs[0].interrupted).toBe(true);
+    state = tabsReducer(state, { type: 'status', tabId: 'c', status: 'working' });
+    expect(state.tabs[0].interrupted).toBeFalsy();
+  });
+
   it('an interrupt only moves a working claude session', () => {
     let state = tabsReducer(initialTabsState, { type: 'add', tab: makeTab('c', { kind: 'claude' }) });
     state = tabsReducer(state, { type: 'status', tabId: 'c', status: 'working' });
