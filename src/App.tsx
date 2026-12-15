@@ -327,6 +327,7 @@ export default function App() {
    *  session was allowed for the rest of its life ("Allow … for this session"). */
   const [approvals, setApprovals] = useState<Map<string, Approval>>(new Map());
   const allowedRef = useRef<Map<string, Set<string>>>(new Map());
+  const approvalsRef = useRef<Map<string, Approval>>(new Map());
   /** The session on screen right now, as a set of one — read by the
    *  notification guard and the auto-sleep sweep, both of which run off a
    *  timer and so need the live value rather than a render-time closure. */
@@ -623,6 +624,7 @@ export default function App() {
       allowedRef.current.set(a.tabId, set.add(a.model));
     }
     void ipc.cliReply(a.requestId, d === 'deny' ? { allowed: false } : { allowed: true });
+    approvalsRef.current.delete(a.tabId);
     setApprovals((m) => { const n = new Map(m); n.delete(a.tabId); return n; });
     prevStatusRef.current.set(a.tabId, 'working');
     dispatch({ type: 'status', tabId: a.tabId, status: 'working', detail: `Calling ${a.name}` });
@@ -634,6 +636,11 @@ export default function App() {
       if (req.op === 'approve') {
         const a = { ...(req.data as Omit<Approval, 'requestId' | 'tabId'>), requestId: req.requestId, tabId: req.tabId };
         if (allowedRef.current.get(req.tabId)?.has(a.model)) return void ipc.cliReply(req.requestId, { allowed: true });
+        // One card per session: a second call meanwhile would hide the first.
+        if (approvalsRef.current.has(req.tabId)) {
+          return void ipc.cliReply(req.requestId, { allowed: false, error: 'another call from this session is waiting for the person; one at a time' });
+        }
+        approvalsRef.current.set(req.tabId, a);
         setApprovals((m) => new Map(m).set(req.tabId, a));
         // The row asks like a permission prompt does, and so does the notification.
         const detail = `Wants ${a.name} · ≈${usd(a.estimate)}`;
@@ -644,6 +651,7 @@ export default function App() {
         // The backend gives up after 10 minutes; the card goes with it.
         setTimeout(() => setApprovals((m) => {
           if (m.get(req.tabId)?.requestId !== req.requestId) return m;
+          approvalsRef.current.delete(req.tabId);
           const n = new Map(m); n.delete(req.tabId); return n;
         }), 10 * 60_000);
         return;

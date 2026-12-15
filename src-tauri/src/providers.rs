@@ -300,7 +300,7 @@ impl Drop for Reservation {
 pub fn reserve(spent: impl FnOnce() -> f64, estimate: f64, limit: f64) -> Result<Reservation, String> {
     let mut reserved = RESERVED.lock().unwrap();
     let spent = spent();
-    if spent + *reserved + estimate > limit {
+    if limit <= 0.0 || spent + *reserved + estimate > limit {
         let under_way = if *reserved > 0.0 { format!(", ${:.2} in calls under way", *reserved) } else { String::new() };
         return Err(format!(
             "today's limit for agents is ${limit:.2}: ${spent:.2} spent{under_way}, and this call is about ${estimate:.2}. The person can raise it in Settings › Providers"
@@ -313,14 +313,20 @@ pub fn reserve(spent: impl FnOnce() -> f64, estimate: f64, limit: f64) -> Result
 /// Tokens a 1024×1024 picture came to (measured on gemini-2.5-flash-image).
 const IMAGE_TOKENS: f64 = 1290.0;
 
-/// What a call will likely cost: the dearest of this model's last five, when
-/// there are any, else the price list with a 1000-token answer. On the high
+/// What a call will likely cost: the price list with a 1000-token answer, or
+/// the dearest of this model's last five calls if that's more. On the high
 /// side on purpose: it's what the limit and `--max-usd` are checked against.
-pub fn estimate(model: Option<&CatalogModel>, past: &[f64], prompt_chars: usize, images: usize) -> f64 {
-    if !past.is_empty() {
-        return past.iter().rev().take(5).copied().fold(0.0, f64::max);
+/// None when neither is known: such a call can't be held to a limit.
+pub fn estimate(model: Option<&CatalogModel>, past: &[f64], prompt_chars: usize, images: usize) -> Option<f64> {
+    let recent = past.iter().rev().take(5).copied().reduce(f64::max);
+    let listed = model.map(|m| listed_price(m, prompt_chars, images));
+    match (recent, listed) {
+        (None, None) => None,
+        (r, l) => Some(r.unwrap_or(0.0).max(l.unwrap_or(0.0))),
     }
-    let Some(m) = model else { return 0.0 };
+}
+
+fn listed_price(m: &CatalogModel, prompt_chars: usize, images: usize) -> f64 {
     let input = prompt_chars as f64 / 4.0 * m.prompt + images as f64 * (m.image + IMAGE_TOKENS * m.prompt);
     let output = if m.makes_images() { IMAGE_TOKENS * m.image_output + 200.0 * m.completion } else { 1000.0 * m.completion };
     input + output + m.request
@@ -344,21 +350,36 @@ fn canonical(path: &Path) -> Result<PathBuf, String> {
     std::fs::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
+/// A picture `--image` sends, read once when it's checked: what the person
+/// allows is what goes out, even if the file changes while they decide.
+#[derive(Debug)]
+pub struct Image {
+    pub path: PathBuf,
+    pub mime: &'static str,
+    pub bytes: Vec<u8>,
+}
+
 /// A file `--image` may send: inside the session's folder once links are
 /// followed, a picture, and not huge. Anything else on the disk (`~/.ssh`)
 /// stays where it is, whoever asks.
-pub fn input_file(root: &Path, path: &Path) -> Result<PathBuf, String> {
+pub fn input_file(root: &Path, path: &Path) -> Result<Image, String> {
     let root = canonical(root)?;
     let file = canonical(&root.join(path))?;
     if !file.starts_with(&root) {
         return Err(format!("{} is outside this session's folder; only files in it can be sent", path.display()));
     }
-    let meta = std::fs::metadata(&file).map_err(|e| e.to_string())?;
-    if !meta.is_file() || meta.len() > MAX_IMAGE_BYTES {
-        return Err(format!("{} isn't a file of at most 10 MB", path.display()));
+    let mime = mime_of(&file)?;
+    let too_big = || format!("{} isn't a file of at most 10 MB", path.display());
+    if !std::fs::metadata(&file).map_err(|e| e.to_string())?.is_file() {
+        return Err(too_big());
     }
-    mime_of(&file)?;
-    Ok(file)
+    let mut bytes = Vec::new();
+    use std::io::Read;
+    std::fs::File::open(&file).map_err(|e| e.to_string())?.take(MAX_IMAGE_BYTES + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > MAX_IMAGE_BYTES {
+        return Err(too_big());
+    }
+    Ok(Image { path: file, mime, bytes })
 }
 
 /// Where `--out` may write: a new or plain file in a folder inside the
@@ -393,7 +414,7 @@ fn mime_of(path: &Path) -> Result<&'static str, String> {
 pub struct Request<'a> {
     pub model: &'a str,
     pub prompt: &'a str,
-    pub images: &'a [PathBuf],
+    pub images: &'a [Image],
     pub provider: Option<&'a str>,
     pub makes_images: bool,
     pub max_tokens: Option<u64>,
@@ -405,9 +426,8 @@ pub fn body(r: &Request) -> Result<Value, String> {
         json!(r.prompt)
     } else {
         let mut parts = vec![json!({ "type": "text", "text": r.prompt })];
-        for path in r.images {
-            let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-            let url = format!("data:{};base64,{}", mime_of(path)?, base64::engine::general_purpose::STANDARD.encode(bytes));
+        for img in r.images {
+            let url = format!("data:{};base64,{}", img.mime, base64::engine::general_purpose::STANDARD.encode(&img.bytes));
             parts.push(json!({ "type": "image_url", "image_url": { "url": url } }));
         }
         Value::Array(parts)
@@ -470,10 +490,23 @@ pub fn image_path(root: &Path, out: Option<&Path>, n: usize, stamp: &str) -> Pat
     base.with_file_name(format!("{stem}-{}.{ext}", n + 1))
 }
 
+/// Why a call failed, and whether it may still have been billed: a request
+/// that left but whose answer never came back may have been.
+#[derive(Debug)]
+pub struct Failed {
+    pub message: String,
+    pub maybe_billed: bool,
+}
+
+fn failed(message: String) -> Failed {
+    Failed { message, maybe_billed: false }
+}
+
 /// Sends one call. No retry, ever: a call that failed on the way back may
 /// still have been billed, and a second would bill again.
-pub async fn send(base_url: &str, key: &str, body: &Value) -> Result<Value, String> {
-    let resp = client(Duration::from_secs(300))?
+pub async fn send(base_url: &str, key: &str, body: &Value) -> Result<Value, Failed> {
+    let resp = client(Duration::from_secs(300))
+        .map_err(failed)?
         .post(format!("{base_url}/chat/completions"))
         .bearer_auth(key)
         .header("Content-Type", "application/json")
@@ -481,9 +514,13 @@ pub async fn send(base_url: &str, key: &str, body: &Value) -> Result<Value, Stri
         .body(body.to_string())
         .send()
         .await
-        .map_err(|e| format!("no answer from the provider ({e}); it may or may not have been billed, so it isn't retried"))?;
+        .map_err(|e| Failed {
+            message: format!("no answer from the provider ({e}); it may or may not have been billed, so it isn't retried"),
+            // Refused before it left (no connection): not billed.
+            maybe_billed: !e.is_connect() && !e.is_builder(),
+        })?;
     let status = resp.status();
-    let text = resp.text().await.map_err(|e| e.to_string())?;
+    let text = resp.text().await.map_err(|e| Failed { message: e.to_string(), maybe_billed: true })?;
     let parsed: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
     if !status.is_success() {
         let detail = parsed
@@ -491,7 +528,7 @@ pub async fn send(base_url: &str, key: &str, body: &Value) -> Result<Value, Stri
             .and_then(Value::as_str)
             .map(str::to_string)
             .unwrap_or_else(|| text.chars().take(500).collect());
-        return Err(format!("the provider answered {}: {detail}", status.as_u16()));
+        return Err(failed(format!("the provider answered {}: {detail}", status.as_u16())));
     }
     Ok(parsed)
 }
@@ -539,11 +576,15 @@ mod tests {
     fn an_image_costs_what_the_measured_one_did() {
         let nb = &parse_catalog(&catalog_json())[0];
         // 1290 × $0.00003 = $0.0387, the first call's cost; plus a little for the prompt.
-        let e = estimate(Some(nb), &[], 200, 0);
+        let e = estimate(Some(nb), &[], 200, 0).unwrap();
         assert!((0.0387..0.04).contains(&e), "{e}");
-        // Once there are calls, the dearest recent one is the estimate.
-        assert_eq!(estimate(Some(nb), &[0.01, 0.05, 0.03], 200, 0), 0.05);
-        assert_eq!(estimate(None, &[], 200, 0), 0.0);
+        // A dearer recent call raises it; a cheaper one doesn't lower it.
+        assert_eq!(estimate(Some(nb), &[0.01, 0.05, 0.03], 200, 0), Some(0.05));
+        assert_eq!(estimate(Some(nb), &[0.001], 200, 0), Some(e));
+        // A long prompt counts even after cheap calls.
+        assert!(estimate(Some(nb), &[0.04], 400_000, 0).unwrap() > 0.06);
+        assert_eq!(estimate(None, &[0.02], 200, 0), Some(0.02));
+        assert_eq!(estimate(None, &[], 200, 0), None, "can't be priced");
     }
 
     #[test]
@@ -564,6 +605,7 @@ mod tests {
         drop(first);
         assert!(reserve(|| 1.0, 0.6, 2.0).is_ok());
         assert!(reserve(|| 0.0, 0.01, 0.0).is_err(), "a limit of 0 stops every call");
+        assert!(reserve(|| 0.0, 0.0, 0.0).is_err(), "even a free one");
     }
 
     #[test]
@@ -614,6 +656,17 @@ mod tests {
         assert!(output_file(&root, Path::new("assets")).is_err(), "a folder");
     }
 
+    #[test]
+    fn a_picture_is_read_once_when_checked() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("a.png"), [1u8, 2]).unwrap();
+        let img = input_file(tmp.path(), Path::new("a.png")).unwrap();
+        std::fs::write(tmp.path().join("a.png"), [9u8; 50]).unwrap();
+        assert_eq!(img.bytes, vec![1, 2], "what was checked is what's sent");
+        std::fs::write(tmp.path().join("big.png"), vec![0u8; (MAX_IMAGE_BYTES + 1) as usize]).unwrap();
+        assert!(input_file(tmp.path(), Path::new("big.png")).unwrap_err().contains("10 MB"));
+    }
+
     #[cfg(unix)]
     #[test]
     fn a_link_out_of_the_folder_is_followed_and_refused() {
@@ -631,7 +684,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let img = tmp.path().join("a.png");
         std::fs::write(&img, [1u8, 2, 3]).unwrap();
-        let images = vec![img];
+        let images = vec![input_file(tmp.path(), Path::new("a.png")).unwrap()];
         let b = body(&Request { model: "m", prompt: "hi", images: &images, provider: Some("wafer/mxfp4"), makes_images: true, max_tokens: Some(10) }).unwrap();
         assert_eq!(b["provider"], json!({ "order": ["wafer/mxfp4"], "allow_fallbacks": false }));
         assert_eq!(b["modalities"], json!(["image", "text"]));
@@ -670,7 +723,7 @@ mod tests {
         let priced = catalog(base).await.unwrap().into_iter().find(|m| m.id == model).unwrap();
         let b = body(&Request { model, prompt: "Answer with one word: the capital of Latvia.", images: &[], provider: Some("wafer/mxfp4"),
             makes_images: false, max_tokens: max_tokens(&priced, 0.0005, 60) }).unwrap();
-        let a = parse_answer(&send(base, &key, &b).await.unwrap()).unwrap();
+        let a = parse_answer(&send(base, &key, &b).await.map_err(|f| f.message).unwrap()).unwrap();
         eprintln!("{a:?}");
         assert!(a.text.contains("Riga"), "{}", a.text);
         assert!(a.cost.unwrap() > 0.0 && a.cost.unwrap() < 0.0005);

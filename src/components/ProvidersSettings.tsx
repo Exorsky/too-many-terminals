@@ -56,8 +56,9 @@ function KeyRow() {
   return (
     <Section title="OpenRouter key">
       <div className="text-[12px] text-muted-foreground leading-relaxed mb-2">
-        Kept in your system&apos;s credential store, never in a file; agents never see it. Best a key of its own with a
-        limit set at openrouter.ai/settings/keys.
+        Kept in your system&apos;s credential store, never in a file. Agents calling with tmt ask never see it, but a
+        session running on an OpenRouter model holds it. So: a key of its own, with a limit set at
+        openrouter.ai/settings/keys.
       </div>
       {status?.source && !editing ? (
         <div className="flex items-center gap-2 h-[30px]">

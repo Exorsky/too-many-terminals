@@ -459,7 +459,7 @@ async fn models(app: &AppHandle, tab: &str) -> Value {
         let mut row = json!({
             "id": m.id, "name": m.name,
             "makes": if policy.makes_images { "pictures and text" } else { "text" },
-            "aboutPerCall": (crate::providers::estimate(priced.as_ref(), &past, 2000, 0) * 10000.0).round() / 10000.0,
+            "aboutPerCall": crate::providers::estimate(priced.as_ref(), &past, 2000, 0).map(|e| (e * 10000.0).round() / 10000.0),
         });
         if let Some(c) = &priced {
             row["takes"] = json!(c.takes);
@@ -516,7 +516,9 @@ async fn ask_model(app: &AppHandle, tab: &str, data: &Value) -> Value {
     let log = ledger();
     let calls = log.as_deref().map(p::calls).unwrap_or_default();
     let past: Vec<f64> = calls.iter().filter(|c| c.model == id && c.error.is_none()).map(|c| c.cost).collect();
-    let estimate = p::estimate(priced.as_ref(), &past, prompt.len(), images.len());
+    let Some(estimate) = p::estimate(priced.as_ref(), &past, prompt.len(), images.len()) else {
+        return json!({ "error": format!("can't price a call to {id}: the provider's price list didn't answer and it has no calls yet, so the daily limit couldn't hold. Try again later") });
+    };
     if let Some(max) = max_usd.filter(|max| estimate > *max) {
         return json!({ "error": format!("this call is about ${estimate:.4}, over --max-usd {max}") });
     }
@@ -526,7 +528,15 @@ async fn ask_model(app: &AppHandle, tab: &str, data: &Value) -> Value {
         Ok(r) => r,
         Err(e) => return json!({ "error": e }),
     };
-    let provider = text("provider").or_else(|| Some(policy.provider.clone()).filter(|s| !s.is_empty()));
+    // A provider pinned in Settings › Providers is the person's choice (price,
+    // where the data goes): the agent may pick one only where none is.
+    let pinned = Some(policy.provider.clone()).filter(|s| !s.is_empty());
+    let provider = match (pinned, text("provider")) {
+        (Some(pin), Some(asked)) if pin != asked => {
+            return json!({ "error": format!("{} is pinned to {pin} in Settings › Providers; leave out --provider", model.name) });
+        }
+        (pin, asked) => pin.or(asked),
+    };
     let relative = |f: &std::path::Path| {
         let base = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
         f.strip_prefix(&base).unwrap_or(f).to_string_lossy().replace('\\', "/")
@@ -534,8 +544,8 @@ async fn ask_model(app: &AppHandle, tab: &str, data: &Value) -> Value {
     if settings.mode == "app" {
         let request = json!({
             "model": id, "name": model.name, "provider": provider, "prompt": prompt,
-            "images": images.iter().map(|f| relative(f)).collect::<Vec<_>>(),
-            "imageBytes": images.iter().map(|f| std::fs::metadata(f).map(|m| m.len()).unwrap_or(0)).collect::<Vec<_>>(),
+            "images": images.iter().map(|i| relative(&i.path)).collect::<Vec<_>>(),
+            "imageBytes": images.iter().map(|i| i.bytes.len()).collect::<Vec<_>>(),
             "out": out.as_deref().map(relative), "estimate": estimate, "maxUsd": max_usd,
             "spentToday": spent_now(), "dailyLimitUsd": limit,
         });
@@ -569,11 +579,16 @@ async fn ask_model(app: &AppHandle, tab: &str, data: &Value) -> Value {
         prompt: p::prompt_start(&prompt),
         ..Default::default()
     };
-    let answer = sent.and_then(|v| p::parse_answer(&v));
+    let answer = sent.and_then(|v| p::parse_answer(&v).map_err(|message| p::Failed { message, maybe_billed: true }));
     let reply = match answer {
-        Err(e) => {
-            call.error = Some(e.clone());
-            json!({ "error": e })
+        Err(f) => {
+            // It may have been billed: counted at the estimate, so the limit
+            // still holds over a run of timeouts.
+            if f.maybe_billed {
+                call.cost = estimate;
+            }
+            call.error = Some(f.message.clone());
+            json!({ "error": f.message, "counted_usd": call.cost })
         }
         Ok(a) => {
             call.cost = a.cost.unwrap_or(estimate);
@@ -581,17 +596,22 @@ async fn ask_model(app: &AppHandle, tab: &str, data: &Value) -> Value {
             let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
             let mut files = Vec::new();
             let mut write_error = None;
+            // Each name checked again as it's written: `-2`, `ask-<time>` weren't
+            // checked before, and anything may have changed while the call ran.
+            let write = |path: &std::path::Path, bytes: &[u8]| {
+                p::output_file(root, path).and_then(|path| std::fs::write(&path, bytes).map(|()| path).map_err(|e| e.to_string()))
+            };
             for (n, bytes) in a.images.iter().enumerate() {
                 let path = p::image_path(root, out.as_deref(), n, &stamp);
-                match std::fs::write(&path, bytes) {
-                    Ok(()) => files.push(relative(&path)),
+                match write(&path, bytes) {
+                    Ok(path) => files.push(relative(&path)),
                     Err(e) => write_error = Some(format!("{}: {e}", path.display())),
                 }
             }
             if a.images.is_empty() {
                 if let Some(path) = &out {
-                    match std::fs::write(path, &a.text) {
-                        Ok(()) => files.push(relative(path)),
+                    match write(path, a.text.as_bytes()) {
+                        Ok(path) => files.push(relative(&path)),
                         Err(e) => write_error = Some(format!("{}: {e}", path.display())),
                     }
                 }

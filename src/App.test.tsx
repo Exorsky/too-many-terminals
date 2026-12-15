@@ -1186,6 +1186,9 @@ describe('an agent using the app (tmt)', () => {
     });
     await act(() => approve('a1'));
     expect(ipc.cliReply).not.toHaveBeenCalled();
+    // A second call while the first waits is turned away, not stacked over it.
+    await act(() => approve('a0'));
+    expect(lastCall(vi.mocked(ipc.cliReply).mock.calls)).toEqual(['a0', expect.objectContaining({ allowed: false })]);
     expect(sessionRow('Alpha').textContent).toContain('Wants Nano Banana · ≈$0.039');
     // The card is in the session's pane: opening the session shows it.
     await userEvent.click(sessionRow('Alpha'));

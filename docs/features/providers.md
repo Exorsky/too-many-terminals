@@ -13,7 +13,14 @@ Two paths, one setup (Settings › Integrations › Providers):
   under **OpenRouter**.
 - **An agent calls a model mid-task: `tmt ask`.** The app itself makes the
   call and hands back the answer, the files and the cost. The key never
-  reaches the agent.
+  reaches an agent this way.
+
+**But a session that runs on an OpenRouter model holds the key**: Qwen Code
+calls the API itself, so the key is in that session's environment, and its
+agent can read it and call OpenRouter around `tmt ask`, the daily limit and
+the approval card. Hence: give TMT a key of its own with a limit set at
+openrouter.ai, which is the real cap. (A local proxy that keeps the key in
+the app would close this; not done.)
 
 ## The key
 
@@ -70,8 +77,9 @@ What a call goes through (`hook_server::ask_model`), in order:
    where it is whoever asks. Images are png, jpg, webp or gif, at most 10 MB.
    `--out` writes a new or plain file in an existing folder, never through a
    link.
-4. **Cost** — the estimate (`providers::estimate`) is the dearest of the
-   model's last five calls, else the catalog price with a 1000-token answer; a
+4. **Cost** — the estimate (`providers::estimate`) is the catalog price with
+   a 1000-token answer, or the dearest of the model's last five calls if more;
+   neither known (the catalog didn't answer, no calls yet): refused. A
    picture counts 1290 output tokens (measured: Nano Banana's 1024×1024 came to
    1290 × $0.00003 = $0.0387). Over `--max-usd`: refused. For a text model
    `--max-usd` also sets `max_tokens`, so the answer can't run past it.
@@ -81,9 +89,13 @@ What a call goes through (`hook_server::ask_model`), in order:
    logged, so two calls at once can't both squeeze under.
 6. **The person** — by the mode (below).
 7. **The call** — `POST /chat/completions`, 5-minute timeout, **never
-   retried**: a call that failed on the way back may still have been billed.
+   retried**: a call that failed on the way back may still have been billed,
+   so it's logged at its estimate and counts toward the limit. A provider
+   pinned in Settings can't be switched with `--provider`.
 8. **Files out** — pictures go to `--out` (then `-2`, `-3`…) or
    `ask-<time>.png` in the folder; a text answer goes to `--out` when given.
+   Every name is checked again as it's written. Pictures sent are read once,
+   when checked: what the card showed is what goes out.
 9. **The log** — one line in `~/.tmt/asks.jsonl`: time, session, model,
    provider, cost (`usage.cost` from OpenRouter, else the estimate), seconds,
    the prompt's first 80 characters, the files, the error. The session
@@ -111,6 +123,9 @@ nothing for it. The guide stays under 3000 characters (tested).
 - Guardrails that need an OpenRouter management key (per-key model
   allow-lists, `limit_usd` policies).
 - The row's second line showing the last call.
+- A local proxy, so sessions on OpenRouter models don't hold the key.
+- The estimate for a pinned provider uses the model's catalog price, not that
+  provider's.
 - `--max-usd` can't cap a picture's cost: its tokens can't be cut short. The
   estimate and the daily limit do.
 
