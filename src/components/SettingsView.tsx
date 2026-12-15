@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
-  Bell, Bot, FileSearch, FileText, FolderOpen, Link2, ScrollText, Settings as SettingsIcon, Sparkles, SlidersHorizontal, Moon,
+  Bell, Bot, Cpu, FileSearch, FileText, FolderOpen, Link2, ScrollText, Settings as SettingsIcon, Sparkles, SlidersHorizontal, Moon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { patchSettings, useSettings } from '@/lib/settings-store';
@@ -8,9 +8,10 @@ import * as ipc from '@/lib/ipc';
 import { jiraOn } from '@/lib/jira';
 import type { AppSettings, NewTabPosition, RecapDetail, RecapOwn } from '@/types';
 import CustomizeTab from './CustomizeTab';
+import ProvidersSettingsPage from './ProvidersSettings';
 import Switch from './ui/switch';
 
-type SettingsCategory = 'interface' | 'notifications' | 'sessions' | 'recap' | 'appearance' | 'claude' | 'paths' | 'jira';
+export type SettingsCategory = 'interface' | 'notifications' | 'sessions' | 'recap' | 'appearance' | 'claude' | 'paths' | 'jira' | 'providers';
 
 /** The rail, in three groups: the app itself, Claude Code's own files, and
  *  one page per integration — each with its own switch, so adding the next
@@ -32,6 +33,7 @@ const GROUPS: { label: string; items: { id: SettingsCategory; label: string; ico
     items: [
       { id: 'paths', label: 'Path links', icon: FileSearch },
       { id: 'jira', label: 'Jira', icon: Link2 },
+      { id: 'providers', label: 'Providers', icon: Cpu },
     ],
   },
 ];
@@ -40,6 +42,7 @@ const GROUPS: { label: string; items: { id: SettingsCategory; label: string; ico
  *  switched on *and* configured, so the dot never says on while nothing is. */
 function integrationOn(id: SettingsCategory, s: AppSettings): boolean | null {
   if (id === 'paths') return s.pathLinksEnabled;
+  if (id === 'providers') return Object.values(s.providers.models).some((m) => m.agents);
   return id === 'jira' ? jiraOn(s) : null;
 }
 
@@ -142,7 +145,7 @@ function StringChoiceRow({ title, description, value, options, disabled, onChang
   title: string;
   description: string;
   value: string;
-  options: { label: string; value: string }[];
+  options: { label: string; value: string; disabled?: boolean }[];
   disabled?: boolean;
   onChange: (next: string) => void;
 }) {
@@ -160,7 +163,7 @@ function StringChoiceRow({ title, description, value, options, disabled, onChang
         className="shrink-0 px-2 py-1 rounded-sm border border-border bg-card text-foreground text-[12px] cursor-pointer hover:border-border-hover focus:outline-none font-inherit disabled:opacity-40 disabled:cursor-default"
       >
         {options.map((o) => (
-          <option key={o.value} value={o.value}>{o.label}</option>
+          <option key={o.value} value={o.value} disabled={o.disabled}>{o.label}</option>
         ))}
       </select>
     </div>
@@ -507,18 +510,25 @@ function SessionsCategory() {
 function RecapCategory() {
   const settings = useSettings();
   const [models, setModels] = useState<ipc.QwenModel[]>([]);
+  // The servers can take seconds to answer; until then the dropdown says so
+  // rather than looking like the user has only Claude's two models.
+  const [checking, setChecking] = useState(true);
   useEffect(() => {
     let alive = true;
-    ipc.qwenModels().then((list) => { if (alive) setModels(list.models); }).catch(() => {});
+    ipc.qwenModels()
+      .then((list) => { if (alive) setModels(list.models); })
+      .catch(() => {})
+      .finally(() => { if (alive) setChecking(false); });
     return () => { alive = false; };
   }, []);
   const explain = settings.recapDetail === 'explain';
   // Claude's first, then the user's own models; a down one is still pickable —
   // it may be up by the next recap.
-  const modelOptions = [
+  const modelOptions: { label: string; value: string; disabled?: boolean }[] = [
     { label: 'Claude Sonnet 5.5', value: 'sonnet' },
     { label: 'Claude Haiku 5.5', value: 'haiku' },
     ...models.map((m) => ({ label: m.up ? m.name : `${m.name} (not answering)`, value: m.id })),
+    ...(checking ? [{ label: 'Checking your servers…', value: '__checking', disabled: true }] : []),
   ];
   return (
     <div className="flex flex-col px-5 py-4 max-w-xl">
@@ -583,11 +593,13 @@ function RecapCategory() {
   );
 }
 
-export default function SettingsView({ onOpenFile }: {
+export default function SettingsView({ onOpenFile, initialCategory }: {
   /** Open a file in the workspace's editor (Claude Code's global files). */
   onOpenFile?: (dir: string, path: string) => void;
+  /** The page to open on (the usage panel links to Providers). */
+  initialCategory?: SettingsCategory;
 } = {}) {
-  const [category, setCategory] = useState<SettingsCategory>('interface');
+  const [category, setCategory] = useState<SettingsCategory>(initialCategory ?? 'interface');
   const settings = useSettings();
 
   return (
@@ -642,6 +654,7 @@ export default function SettingsView({ onOpenFile }: {
           {category === 'claude' && <ClaudeCategory onOpenFile={onOpenFile} />}
           {category === 'paths' && <PathLinksIntegration />}
           {category === 'jira' && <JiraIntegration />}
+          {category === 'providers' && <ProvidersSettingsPage />}
           {category === 'appearance' && <CustomizeTab />}
         </div>
       </div>

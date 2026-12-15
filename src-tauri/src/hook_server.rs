@@ -249,14 +249,21 @@ const SEND_ENTER_DELAY: std::time::Duration = std::time::Duration::from_millis(1
 
 /// Puts a request to the frontend, which owns the sessions and the To-Dos,
 /// and waits for its `cli_reply`.
-async fn ask_app(app: &AppHandle, event: &str, mut request: Value) -> Value {
+async fn ask_app(app: &AppHandle, event: &str, request: Value) -> Value {
+    ask_app_for(app, event, request, APP_TIMEOUT).await
+}
+
+/// How long a model call may wait for the person to allow it in the app.
+const APPROVAL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(600);
+
+async fn ask_app_for(app: &AppHandle, event: &str, mut request: Value, timeout: std::time::Duration) -> Value {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed).to_string();
     let cli = app.state::<Cli>();
     let rx = cli.pending_start(id.clone());
     request["requestId"] = json!(id);
     let _ = app.emit(event, request);
-    match tokio::time::timeout(APP_TIMEOUT, rx).await {
+    match tokio::time::timeout(timeout, rx).await {
         Ok(Ok(reply)) => reply,
         _ => {
             // Forget the request, or its entry would stay forever.
@@ -405,8 +412,241 @@ async fn answer_cli(msg: &HookMessage, app: &AppHandle) -> Value {
                 json!({ "error": "no answer in the transcript yet" })
             }
         },
+        "cli:models" => models(app, &msg.tab_id).await,
+        "cli:ask" => ask_model(app, &msg.tab_id, &data).await,
         other => json!({ "error": format!("unknown request {other}") }),
     }
+}
+
+/// Who is calling, as the frontend knows it: the session's folder and agent.
+#[derive(Deserialize)]
+struct Caller {
+    cwd: String,
+    agent: String,
+}
+
+/// The settings and the caller, and whether this caller may call models at all.
+async fn provider_context(app: &AppHandle, tab: &str) -> Result<(crate::settings::ProvidersSettings, Caller), Value> {
+    let reply = ask_app(app, "cli-request", json!({ "tabId": tab, "op": "caller", "data": {} })).await;
+    if reply.get("error").is_some() {
+        return Err(reply);
+    }
+    let caller: Caller = serde_json::from_value(reply).map_err(|e| json!({ "error": e.to_string() }))?;
+    let settings = crate::workspace::config_dir().map(|d| crate::settings::load_settings(&d).providers).unwrap_or_default();
+    if caller.agent == "qwen" && !settings.qwen_may_call {
+        return Err(json!({ "error": "Qwen sessions may not call models (Settings › Providers)" }));
+    }
+    Ok((settings, caller))
+}
+
+fn ledger() -> Option<std::path::PathBuf> {
+    dirs::home_dir().map(|h| crate::providers::ledger_path(&h))
+}
+
+/// `tmt models`: the models agents may call, with what they cost.
+async fn models(app: &AppHandle, tab: &str) -> Value {
+    let (settings, _) = match provider_context(app, tab).await {
+        Ok(c) => c,
+        Err(e) => return e,
+    };
+    let listed = crate::qwen::parse(&crate::qwen::read_settings()).models;
+    let calls = ledger().map(|p| crate::providers::calls(&p)).unwrap_or_default();
+    let mut out = Vec::new();
+    for m in listed {
+        let Some(policy) = settings.models.get(&m.id).filter(|p| p.agents) else { continue };
+        let priced = crate::providers::catalog(&m.base_url).await.ok().and_then(|c| c.into_iter().find(|c| c.id == m.id));
+        let past: Vec<f64> = calls.iter().filter(|c| c.model == m.id && c.error.is_none()).map(|c| c.cost).collect();
+        let mut row = json!({
+            "id": m.id, "name": m.name,
+            "makes": if policy.makes_images { "pictures and text" } else { "text" },
+            "aboutPerCall": crate::providers::estimate(priced.as_ref(), &past, 2000, 0).map(|e| (e * 10000.0).round() / 10000.0),
+        });
+        if let Some(c) = &priced {
+            row["takes"] = json!(c.takes);
+            row["usdPerMillionTokens"] = json!({ "in": c.prompt * 1e6, "out": c.completion * 1e6 });
+        }
+        if !policy.provider.is_empty() {
+            row["provider"] = json!(policy.provider);
+        }
+        out.push(row);
+    }
+    let spent = crate::providers::spent_on(&calls, crate::providers::today());
+    json!({
+        "models": out, "mode": settings.mode,
+        "spentToday": (spent * 10000.0).round() / 10000.0, "dailyLimitUsd": settings.daily_limit_usd,
+    })
+}
+
+/// `tmt ask`: one call to one model, on the person's key, within their limit,
+/// reading and writing only inside the caller's folder. See providers.rs.
+async fn ask_model(app: &AppHandle, tab: &str, data: &Value) -> Value {
+    use crate::providers as p;
+    let (settings, caller) = match provider_context(app, tab).await {
+        Ok(c) => c,
+        Err(e) => return e,
+    };
+    let text = |k: &str| data.get(k).and_then(Value::as_str).map(str::to_string);
+    let (Some(id), Some(prompt)) = (text("model"), text("prompt")) else {
+        return json!({ "error": "ask needs --model and a prompt" });
+    };
+    let Some(policy) = settings.models.get(&id).filter(|m| m.agents) else {
+        return json!({ "error": format!("{id} isn't a model agents may call; `tmt models` lists them") });
+    };
+    let qwen = crate::qwen::read_settings();
+    let Some(model) = crate::qwen::parse(&qwen).models.into_iter().find(|m| m.id == id) else {
+        return json!({ "error": format!("{id} is no longer in the person's models") });
+    };
+    let Some(key) = crate::qwen::api_key(&qwen, model.env_key.as_deref()) else {
+        return json!({ "error": format!("no key for {}; the person adds it in Settings › Providers", model.name) });
+    };
+    let root = std::path::Path::new(&caller.cwd);
+    let mut images = Vec::new();
+    for path in data.get("images").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+        match p::input_file(root, std::path::Path::new(path)) {
+            Ok(f) => images.push(f),
+            Err(e) => return json!({ "error": e }),
+        }
+    }
+    let out = match text("out").map(|o| p::output_file(root, std::path::Path::new(&o))).transpose() {
+        Ok(o) => o,
+        Err(e) => return json!({ "error": e }),
+    };
+    let max_usd = data.get("maxUsd").and_then(Value::as_f64);
+    let priced = p::catalog(&model.base_url).await.ok().and_then(|c| c.into_iter().find(|c| c.id == id));
+    let log = ledger();
+    let calls = log.as_deref().map(p::calls).unwrap_or_default();
+    let past: Vec<f64> = calls.iter().filter(|c| c.model == id && c.error.is_none()).map(|c| c.cost).collect();
+    let Some(estimate) = p::estimate(priced.as_ref(), &past, prompt.len(), images.len()) else {
+        return json!({ "error": format!("can't price a call to {id}: the provider's price list didn't answer and it has no calls yet, so the daily limit couldn't hold. Try again later") });
+    };
+    if let Some(max) = max_usd.filter(|max| estimate > *max) {
+        return json!({ "error": format!("this call is about ${estimate:.4}, over --max-usd {max}") });
+    }
+    let limit = settings.daily_limit_usd;
+    let spent_now = || log.as_deref().map(|l| p::spent_on(&p::calls(l), p::today())).unwrap_or(0.0);
+    let reservation = match p::reserve(spent_now, estimate, limit) {
+        Ok(r) => r,
+        Err(e) => return json!({ "error": e }),
+    };
+    // A provider pinned in Settings › Providers is the person's choice (price,
+    // where the data goes): the agent may pick one only where none is.
+    let pinned = Some(policy.provider.clone()).filter(|s| !s.is_empty());
+    let provider = match (pinned, text("provider")) {
+        (Some(pin), Some(asked)) if pin != asked => {
+            return json!({ "error": format!("{} is pinned to {pin} in Settings › Providers; leave out --provider", model.name) });
+        }
+        (pin, asked) => pin.or(asked),
+    };
+    let relative = |f: &std::path::Path| {
+        let base = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+        f.strip_prefix(&base).unwrap_or(f).to_string_lossy().replace('\\', "/")
+    };
+    if settings.mode == "app" {
+        let request = json!({
+            "model": id, "name": model.name, "provider": provider, "prompt": prompt,
+            "images": images.iter().map(|i| relative(&i.path)).collect::<Vec<_>>(),
+            "imageBytes": images.iter().map(|i| i.bytes.len()).collect::<Vec<_>>(),
+            "out": out.as_deref().map(relative), "estimate": estimate, "maxUsd": max_usd,
+            "spentToday": spent_now(), "dailyLimitUsd": limit,
+        });
+        let answer = ask_app_for(app, "cli-request", json!({ "tabId": tab, "op": "approve", "data": request }), APPROVAL_TIMEOUT).await;
+        if answer.get("allowed").and_then(Value::as_bool) != Some(true) {
+            let why = answer.get("error").and_then(Value::as_str).unwrap_or("the person declined this call");
+            return json!({ "error": "denied", "detail": why });
+        }
+    }
+    let body = match p::body(&p::Request {
+        model: &id,
+        prompt: &prompt,
+        images: &images,
+        provider: provider.as_deref(),
+        makes_images: policy.makes_images,
+        max_tokens: max_usd.and_then(|m| priced.as_ref().and_then(|c| p::max_tokens(c, m, prompt.len()))),
+    }) {
+        Ok(b) => b,
+        Err(e) => return json!({ "error": e }),
+    };
+    let call_id = format!("{tab}-{}", chrono::Local::now().timestamp_nanos_opt().unwrap_or_default());
+    // The sidebar shows the call as it runs, under the session that made it.
+    let _ = app.emit("provider-call-start", json!({
+        "id": call_id, "session": tab, "model": id, "name": model.name,
+        "makesImages": policy.makes_images, "estimate": estimate,
+    }));
+    let started = std::time::Instant::now();
+    let sent = p::send(&model.base_url, &key, &body).await;
+    let seconds = (started.elapsed().as_secs_f64() * 10.0).round() / 10.0;
+    let mut call = p::Call {
+        id: call_id,
+        at: chrono::Local::now().to_rfc3339(),
+        session: tab.to_string(),
+        model: id.clone(),
+        name: model.name.clone(),
+        provider: provider.clone(),
+        seconds,
+        prompt: p::prompt_start(&prompt),
+        ..Default::default()
+    };
+    let answer = sent.and_then(|v| p::parse_answer(&v).map_err(|message| p::Failed { message, maybe_billed: true }));
+    let reply = match answer {
+        Err(f) => {
+            // It may have been billed: counted at the estimate, so the limit
+            // still holds over a run of timeouts.
+            if f.maybe_billed {
+                call.cost = estimate;
+            }
+            call.error = Some(f.message.clone());
+            json!({ "error": f.message, "counted_usd": call.cost })
+        }
+        Ok(a) => {
+            call.cost = a.cost.unwrap_or(estimate);
+            call.provider = a.provider.clone().or(call.provider);
+            let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S").to_string();
+            let mut files = Vec::new();
+            let mut write_error = None;
+            // Each name checked again as it's written: `-2`, `ask-<time>` weren't
+            // checked before, and anything may have changed while the call ran.
+            let write = |path: &std::path::Path, bytes: &[u8]| {
+                p::output_file(root, path).and_then(|path| std::fs::write(&path, bytes).map(|()| path).map_err(|e| e.to_string()))
+            };
+            for (n, bytes) in a.images.iter().enumerate() {
+                let path = p::image_path(root, out.as_deref(), n, &stamp);
+                match write(&path, bytes) {
+                    Ok(path) => files.push(relative(&path)),
+                    Err(e) => write_error = Some(format!("{}: {e}", path.display())),
+                }
+            }
+            if a.images.is_empty() {
+                if let Some(path) = &out {
+                    match write(path, a.text.as_bytes()) {
+                        Ok(path) => files.push(relative(&path)),
+                        Err(e) => write_error = Some(format!("{}: {e}", path.display())),
+                    }
+                }
+            }
+            call.files = files.clone();
+            let mut reply = json!({
+                "answer": a.text, "files": files, "cost_usd": call.cost, "seconds": seconds,
+                "model": id, "provider": call.provider,
+            });
+            if a.cost.is_none() {
+                reply["cost_note"] = json!("the provider didn't say what it cost; this is the estimate");
+            }
+            if max_usd.is_some_and(|m| call.cost > m) {
+                reply["over_max_usd"] = json!(true);
+            }
+            if let Some(e) = write_error {
+                reply["write_error"] = json!(e);
+            }
+            reply
+        }
+    };
+    if let Some(l) = &log {
+        let _ = p::append(l, &call);
+    }
+    // Logged, so the money moves from "under way" to "spent" with no gap.
+    drop(reservation);
+    let _ = app.emit("provider-call", &call);
+    reply
 }
 
 pub fn start(app: AppHandle, naming_queue: NamingQueue, path: String) {

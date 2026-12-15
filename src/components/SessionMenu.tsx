@@ -6,6 +6,7 @@ import * as ipc from '@/lib/ipc';
 import { folderName } from '@/lib/utils';
 import type { Tab } from '@/types';
 import SessionEditDialog from './SessionEditDialog';
+import { notice } from './Notice';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator,
   DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger,
@@ -32,6 +33,17 @@ export interface SessionActions {
 /** The one session menu. `children` is its trigger — a ⋯ on a row, a ▾ on a
  *  tab, a hidden anchor for right-click — and `open`/`onOpenChange` let the
  *  owner open it from a context-menu event as well. */
+/** Export with a word on screen: busy while the file is written, then where
+ *  it went, or why it didn't. */
+export async function exportWithNotice(projectDir: string, sessionId: string) {
+  try {
+    const dest = await ipc.exportSession(projectDir, sessionId, () => notice.busy('Exporting the session…'));
+    if (dest) notice.done(`Exported to ${dest.split(/[\\/]/).pop()}`);
+  } catch (e) {
+    notice.error(`Couldn't export: ${String(e)}`);
+  }
+}
+
 export default function SessionMenu({
   tab, projects, actions, current = false, open, onOpenChange, editing: editingProp, onEditingChange, align = 'end', children,
 }: {
@@ -99,7 +111,7 @@ export default function SessionMenu({
           {tab.kind === 'claude' && tab.resumeSessionId && (
             <>
               <DropdownMenuItem onSelect={() => actions.openInVscode(id)}><Code size={13} /><span>Open in VS Code</span></DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => { ipc.exportSession(tab.cwd, tab.resumeSessionId!).catch(() => {}); }}>
+              <DropdownMenuItem onSelect={() => { void exportWithNotice(tab.cwd, tab.resumeSessionId!); }}>
                 <Upload size={13} /><span>Export session…</span>
               </DropdownMenuItem>
               {/* Not for the session on screen: being shown wakes it again. */}

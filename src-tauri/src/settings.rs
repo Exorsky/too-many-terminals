@@ -75,6 +75,45 @@ pub struct AppSettings {
     /// Split a session into the separate questions asked in it, each open or
     /// done, with Reanalyze. Defaults to true.
     pub recap_topics: bool,
+    /// Models agents may call through `tmt ask`, and on what terms
+    /// (providers.rs). The models themselves are the user's Qwen list.
+    pub providers: ProvidersSettings,
+}
+
+/// Settings › Providers. See docs/features/providers.md.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ProvidersSettings {
+    /// What happens before an agent's call: "ask" (it asks the person in the
+    /// chat; the guide tells it to), "app" (the call waits for the person in
+    /// the app) or "free" (none, within the limit).
+    pub mode: String,
+    /// What all agents together may spend in a day, in USD. 0 stops every call.
+    pub daily_limit_usd: f64,
+    /// Whether Qwen sessions may call models too.
+    pub qwen_may_call: bool,
+    /// By model id (as in `~/.qwen/settings.json`): what the app knows of it.
+    pub models: BTreeMap<String, ModelPolicy>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ModelPolicy {
+    /// Agents may call it with `tmt ask`.
+    pub agents: bool,
+    /// An OpenRouter provider to pin it to (`wafer/mxfp4`), sent with no
+    /// fallbacks; empty for any.
+    pub provider: String,
+    /// It answers with images.
+    pub makes_images: bool,
+    /// It can call tools, so it can run a session.
+    pub tools: bool,
+}
+
+impl Default for ProvidersSettings {
+    fn default() -> Self {
+        Self { mode: "ask".to_string(), daily_limit_usd: 2.0, qwen_may_call: true, models: BTreeMap::new() }
+    }
 }
 
 impl Default for AppSettings {
@@ -103,6 +142,7 @@ impl Default for AppSettings {
             recap_model: "sonnet".to_string(),
             recap_language: String::new(),
             recap_topics: true,
+            providers: ProvidersSettings::default(),
         }
     }
 }
@@ -198,6 +238,10 @@ mod tests {
         assert_eq!(settings.recap_model, "sonnet");
         assert!(settings.recap_topics);
         assert_eq!(settings.recap_language, "");
+        // So does Providers: asking in the chat, $2 a day.
+        assert_eq!(settings.providers.mode, "ask");
+        assert_eq!(settings.providers.daily_limit_usd, 2.0);
+        assert!(settings.providers.qwen_may_call);
     }
 
     #[test]

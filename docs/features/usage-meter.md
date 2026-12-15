@@ -1,5 +1,24 @@
 # Usage meter
 
+> **By provider (feat/providers).** The title bar now carries one chip per
+> provider (`UsageMeter.tsx`), each with its one number: **Claude 5h** (the
+> 5-hour window; the week is in the panel and in "Needs you" from 90%),
+> **OpenRouter** (spent today on the key, or by agents when the key has no
+> daily limit) and each **local server** that answers (`idle` / `busy`). At
+> most three chips, the one at its limit first, the rest behind `+N`. A local
+> server that's off gets no chip unless a session runs on it.
+>
+> Clicking opens the **Usage** panel, filtered by provider: "Needs you" on
+> top, then Claude (both windows with the pace mark, and each live session's
+> context: `148K/200K`, 1M once a session holds more than 200K), OpenRouter
+> (key today, agents today, recent calls, sessions running on it) and each
+> local server (model, idle/busy and tok/s, the busiest slot's context,
+> sessions on it; from `/health` and `/slots`, polled every 15 s, 3 s while
+> open). Context comes from the last answer in a session's transcript
+> (`session_stats::last_context`). The logbook opens from the panel's footer.
+> The sections below describe the Claude windows themselves.
+
+
 The title bar's trailing end carries **two labeled meters**, one per rate-limit window
 Anthropic actually enforces, carrying the **official** numbers — the same
 figures `/usage` prints inside Claude Code:

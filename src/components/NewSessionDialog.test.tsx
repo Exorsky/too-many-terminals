@@ -77,6 +77,28 @@ describe('New session for a ticket that already has sessions', () => {
   });
 });
 
+describe('Starting a session', () => {
+  it('disables the Start button and ignores a second click and Enter while the start is pending', async () => {
+    let release: () => void = () => {};
+    const onStart = vi.fn().mockReturnValue(new Promise<void>((res) => { release = res; }));
+    render(
+      <NewSessionDialog
+        open onOpenChange={vi.fn()} defaultDir="/p" projects={['/p']} counts={new Map()}
+        onStart={onStart} onAddProject={vi.fn()}
+      />,
+    );
+    const start = screen.getByRole('button', { name: 'Start session' });
+    fireEvent.click(start);
+    expect(onStart).toHaveBeenCalledOnce();
+    expect(start).toBeDisabled();
+    fireEvent.click(start);
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Enter' });
+    expect(onStart).toHaveBeenCalledTimes(1);
+    release();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Start session' })).toBeEnabled());
+  });
+});
+
 describe('New session with Qwen', () => {
   beforeEach(() => {
     localStorage.clear();
@@ -143,5 +165,71 @@ describe('New session with Qwen', () => {
   it('offers no branch in the Inbox — there is no repo to branch', () => {
     renderPlain([], null);
     expect(screen.queryByRole('checkbox')).toBeNull();
+  });
+
+  it('groups models under headers naming the harness, with no per-row agent tags', async () => {
+    vi.mocked(ipc.qwenModels).mockResolvedValue({
+      defaultId: null,
+      models: [
+        { id: 'or', name: 'Or model', baseUrl: 'https://openrouter.ai/api/v1', up: true },
+        { id: 'loc', name: 'Loc model', baseUrl: 'http://127.0.0.1:8080/v1', up: true },
+      ],
+    });
+    renderPlain();
+    await waitFor(() => expect(screen.getByText('Or model')).toBeInTheDocument());
+    const orHeader = screen.getByText('OpenRouter');
+    expect(orHeader).toHaveTextContent('OpenRouter · runs in Qwen Code');
+    expect(orHeader.querySelector('.text-faint')).not.toBeNull();
+    expect(screen.getByText('Local')).toHaveTextContent('Local · Qwen Code');
+    // The header names the harness; no "Q" tag on the rows, the Claude row keeps its own.
+    expect(screen.queryAllByLabelText('Qwen')).toHaveLength(0);
+    expect(screen.getByLabelText('Claude')).toBeInTheDocument();
+    // An OpenRouter row repeats no host; a local row keeps host:port.
+    expect(screen.queryByText('openrouter.ai/api')).not.toBeInTheDocument();
+    expect(screen.getByText('127.0.0.1:8080')).toBeInTheDocument();
+  });
+
+  it('hides a model that only makes pictures', async () => {
+    vi.mocked(ipc.qwenModels).mockResolvedValue({
+      defaultId: 'loc',
+      models: [
+        { id: 'nb', name: 'Nano Banana', baseUrl: 'https://openrouter.ai/api/v1', up: true },
+        { id: 'loc', name: 'Loc model', baseUrl: 'http://127.0.0.1:8080/v1', up: true },
+      ],
+    });
+    patchSettings({
+      providers: {
+        mode: 'ask', dailyLimitUsd: 2, qwenMayCall: true,
+        models: { nb: { agents: true, provider: '', makesImages: true, tools: true } },
+      },
+    });
+    renderPlain();
+    await waitFor(() => expect(screen.getByText('Loc model')).toBeInTheDocument());
+    expect(screen.queryByText('Nano Banana')).not.toBeInTheDocument();
+  });
+
+  it('hides a model whose policy says it can’t call tools', async () => {
+    vi.mocked(ipc.qwenModels).mockResolvedValue({
+      defaultId: 'loc',
+      models: [
+        { id: 'img', name: 'Image model', baseUrl: 'https://openrouter.ai/api/v1', up: true },
+        { id: 'loc', name: 'Loc model', baseUrl: 'http://127.0.0.1:8080/v1', up: true },
+      ],
+    });
+    patchSettings({
+      providers: {
+        mode: 'ask', dailyLimitUsd: 2, qwenMayCall: true,
+        models: { img: { agents: true, provider: '', makesImages: true, tools: false } },
+      },
+    });
+    renderPlain();
+    await waitFor(() => expect(screen.getByText('Loc model')).toBeInTheDocument());
+    expect(screen.queryByText('Image model')).not.toBeInTheDocument();
+  });
+
+  it('points to Settings › Providers for more models', async () => {
+    renderPlain();
+    await waitFor(() => expect(screen.getByText('More models: Settings › Providers.')).toBeInTheDocument());
+    expect(screen.queryByText(/settings\.json/)).not.toBeInTheDocument();
   });
 });

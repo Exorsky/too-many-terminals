@@ -380,6 +380,9 @@ export interface AppSettings {
   /** Split a session into the separate questions asked in it, each open or
    *  done. */
   recapTopics: boolean;
+  /** Models agents may call through `tmt ask`, and on what terms. See
+   *  docs/features/providers.md. */
+  providers: ProvidersSettings;
 }
 
 /** One question or thread a session took up — see src-tauri/src/recap.rs. */
@@ -432,4 +435,28 @@ export interface SessionRecap {
   away: AwaySummary | null;
   /** Turns in the session now. */
   turns: number;
+}
+
+/** What happens before an agent calls a model: it asks the person in the chat
+ *  ("ask"), the call waits for the person in the app ("app"), or neither ("free"). */
+export type ProviderMode = 'ask' | 'app' | 'free';
+
+/** What the app knows of one model in the user's Qwen list. */
+export interface ModelPolicy {
+  /** Agents may call it with `tmt ask`. */
+  agents: boolean;
+  /** An OpenRouter provider tag to pin it to (`wafer/mxfp4`); empty for any. */
+  provider: string;
+  makesImages: boolean;
+  /** It can call tools, so it can run a session. */
+  tools: boolean;
+}
+
+export interface ProvidersSettings {
+  mode: ProviderMode;
+  /** What all agents together may spend in a day, in USD. */
+  dailyLimitUsd: number;
+  qwenMayCall: boolean;
+  /** By model id. */
+  models: Record<string, ModelPolicy>;
 }

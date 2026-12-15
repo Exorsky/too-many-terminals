@@ -106,6 +106,16 @@ project key (`jiraPromptTemplates`): what a session started from that
 project's issue is handed. Empty removes the entry and pastes the ticket
 itself. See [jira-links.md](jira-links.md#starting-a-session-from-a-ticket).
 
+## Integrations › Providers
+
+OpenRouter models for sessions and for agents' `tmt ask` (`providers`): the
+key (kept in the OS's credential store, shown masked), the models with an
+**Agents** switch and a pinned provider each, **Before an agent calls a model**
+(`mode`: `ask`, `app`, `free`; default `ask`), **Daily limit for agents**
+(`dailyLimitUsd`, default `2`) and **Qwen sessions may call models**
+(`qwenMayCall`, default `true`). The rail's dot is on while any model is on
+for agents. See [providers.md](providers.md).
+
 ## Claude Code › Global files
 
 Claude Code's global files in `~/.claude` — `settings.json`, `CLAUDE.md`,

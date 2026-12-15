@@ -42,13 +42,19 @@ vi.mock('@/lib/ipc', () => {
     openInVscode: vi.fn(),
     pickFolder: ok(null),
     importSession: ok(null),
-    exportSession: ok(undefined),
+    exportSession: ok(null),
     uninstallHooks: ok(undefined),
     envNames: ok({ vars: [], refused: [], unreadable: false, folderScoped: false }),
     onTabStatus: ok(noop),
     onTabNamed: ok(noop),
     onCliStart: ok(noop),
     onCliRequest: ok(noop),
+    providerCalls: ok({ calls: [], spentToday: 0 }),
+    providerKeyStatus: ok({ source: null, mask: null, limits: null }),
+    localServers: ok([]),
+    sessionContexts: ok({}),
+    onProviderCall: ok(noop),
+    onProviderCallStart: ok(noop),
     cliReply: ok(undefined),
     hasTranscript: ok(true),
     qwenModels: ok({ models: [], defaultId: null }),
@@ -820,7 +826,8 @@ describe('the logbook', () => {
     fireEvent.click(sessionRow('Alpha'));
     await waitFor(() => expect(painted()).toEqual(['tab-alpha']));
 
-    await userEvent.click(await screen.findByLabelText('Open the logbook'));
+    await userEvent.click(await screen.findByTestId('usage-meter'));
+    await userEvent.click(screen.getByRole('button', { name: 'Open the logbook' }));
     const logbook = () => document.querySelector('[data-extra-tab]') as HTMLElement | null;
     await waitFor(() => expect(logbook()).toHaveAttribute('aria-selected', 'true'));
     // Nothing of Alpha's is painted while the logbook is up, but its tab stays.
@@ -1173,5 +1180,47 @@ describe('an agent using the app (tmt)', () => {
     const [id, reply] = lastCall(vi.mocked(ipc.cliReply).mock.calls);
     expect(id).toBe('q1');
     expect((reply.sessions as unknown[]).length).toBe(3);
+  });
+
+  it('shows a model call under the session that made it, running and then done', async () => {
+    render(<App />);
+    await screen.findAllByText('Alpha');
+    await act(() => listener<ipc.ProviderCallStart>(ipc.onProviderCallStart)({
+      id: 'c1', session: 'tab-alpha', model: 'google/nb', name: 'Nano Banana', makesImages: true, estimate: 0.04,
+    }));
+    const row = () => document.querySelector('[data-model-call]') as HTMLElement;
+    expect(row().dataset.modelCall).toBe('running');
+    expect(row().textContent).toContain('Nano Banana · drawing');
+    expect(document.querySelectorAll('[data-model-call]')).toHaveLength(1);
+    await act(() => listener<ipc.ProviderCall>(ipc.onProviderCall)({
+      id: 'c1', at: '', session: 'tab-alpha', model: 'google/nb', name: 'Nano Banana', provider: 'Google', cost: 0.0387,
+      seconds: 6, prompt: 'hero', files: ['assets/hero.png'], error: null,
+    }));
+    expect(row().dataset.modelCall).toBe('done');
+    expect(row().textContent).toContain('hero.png');
+    expect(row().textContent).toContain('$0.039');
+  });
+
+  it('holds a model call for the person, and lets the rest of the session through once allowed', async () => {
+    render(<App />);
+    await screen.findAllByText('Alpha');
+    const approve = (requestId: string) => listener<ipc.CliRequest>(ipc.onCliRequest)({
+      requestId, tabId: 'tab-alpha', op: 'approve',
+      data: { model: 'google/nb', name: 'Nano Banana', provider: null, prompt: 'a hero image', images: [], imageBytes: [], out: null, estimate: 0.0387, maxUsd: null, spentToday: 0, dailyLimitUsd: 2 },
+    });
+    await act(() => approve('a1'));
+    expect(ipc.cliReply).not.toHaveBeenCalled();
+    // A second call while the first waits is turned away, not stacked over it.
+    await act(() => approve('a0'));
+    expect(lastCall(vi.mocked(ipc.cliReply).mock.calls)).toEqual(['a0', expect.objectContaining({ allowed: false })]);
+    expect(sessionRow('Alpha').textContent).toContain('Wants Nano Banana · ≈$0.039');
+    // The card is in the session's pane: opening the session shows it.
+    await userEvent.click(sessionRow('Alpha'));
+    await userEvent.click(await screen.findByText('Allow Nano Banana for this session'));
+    expect(lastCall(vi.mocked(ipc.cliReply).mock.calls)).toEqual(['a1', { allowed: true }]);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    // Allowed for the session: the next call to it doesn't wait.
+    await act(() => approve('a2'));
+    expect(lastCall(vi.mocked(ipc.cliReply).mock.calls)).toEqual(['a2', { allowed: true }]);
   });
 });

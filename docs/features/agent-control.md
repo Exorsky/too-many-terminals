@@ -48,6 +48,12 @@ line; unfiltered, `list` and `recap` came to 127 KB on a real workspace. `more`
 says how many were left out. `--grep` looks through names, projects and folders,
 the archived ones too; it doesn't search what was said.
 
+### `tmt models`, `tmt ask`
+
+Calls to other models (a picture from Nano Banana, a second opinion), on the
+person's key and within their limits. Told to the agent only when a model is on
+for agents. See [providers.md](providers.md).
+
 ## A prompt from an agent says so
 
 `start` and `send` put text into a session as a prompt, which looks just like one

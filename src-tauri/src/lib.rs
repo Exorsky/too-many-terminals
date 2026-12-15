@@ -11,6 +11,7 @@ mod hook_server;
 mod hooks;
 mod jira;
 mod namer;
+mod providers;
 mod pty;
 mod qwen;
 mod recap;
@@ -77,6 +78,17 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::pty_spawn,
             commands::qwen_models,
+            commands::qwen_model_list,
+            commands::provider_catalog,
+            commands::provider_endpoints,
+            commands::provider_key_status,
+            commands::provider_key_set,
+            commands::provider_key_delete,
+            commands::provider_add_model,
+            commands::provider_remove_model,
+            commands::provider_calls,
+            commands::local_servers,
+            commands::session_contexts,
             commands::session_recap,
             commands::refresh_recap,
             commands::topic_brief,

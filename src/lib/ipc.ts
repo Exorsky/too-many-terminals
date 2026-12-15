@@ -80,6 +80,141 @@ export function qwenModels(): Promise<QwenModels> {
   return invoke<QwenModels>('qwen_models');
 }
 
+/** The same models from the file alone, without asking any server: instant.
+ *  `up` is always false here. */
+export function qwenModelList(): Promise<QwenModel[]> {
+  return invoke<QwenModel[]>('qwen_model_list');
+}
+
+/** One model in a provider's catalog (OpenRouter's `/models`). Prices are USD
+ *  per token; `image` per input image; `imageOutput` per output image token. */
+export interface CatalogModel {
+  id: string;
+  name: string;
+  context: number;
+  takes: string[];
+  makes: string[];
+  tools: boolean;
+  prompt: number;
+  completion: number;
+  image: number;
+  imageOutput: number;
+  request: number;
+}
+
+export function providerCatalog(baseUrl: string): Promise<CatalogModel[]> {
+  return invoke<CatalogModel[]>('provider_catalog', { baseUrl });
+}
+
+/** One provider serving a model, as OpenRouter lists them. `tag` pins it. */
+export interface ProviderEndpoint {
+  tag: string;
+  provider: string;
+  quantization: string;
+  prompt: number;
+  completion: number;
+}
+
+export function providerEndpoints(baseUrl: string, id: string): Promise<ProviderEndpoint[]> {
+  return invoke<ProviderEndpoint[]>('provider_endpoints', { baseUrl, id });
+}
+
+/** Where a provider key is and what it may still spend. The key itself never
+ *  reaches the frontend: only its mask. */
+export interface ProviderKeyStatus {
+  /** "keychain" (the OS's store), "environment", "file" or null for none. */
+  source: 'keychain' | 'environment' | 'file' | null;
+  mask: string | null;
+  limits: { limit: number | null; remaining: number | null; reset: string | null; usageToday: number | null; expiresAt: string | null } | null;
+}
+
+export function providerKeyStatus(envKey: string, baseUrl: string): Promise<ProviderKeyStatus> {
+  return invoke<ProviderKeyStatus>('provider_key_status', { envKey, baseUrl });
+}
+
+/** Puts a key in the OS's credential store. */
+export function providerKeySet(envKey: string, key: string): Promise<void> {
+  return invoke('provider_key_set', { envKey, key });
+}
+
+export function providerKeyDelete(envKey: string): Promise<void> {
+  return invoke('provider_key_delete', { envKey });
+}
+
+/** Adds a model to `~/.qwen/settings.json`'s list (or renames it). */
+export function providerAddModel(model: { id: string; name: string; baseUrl: string; envKey: string }): Promise<void> {
+  return invoke('provider_add_model', model);
+}
+
+export function providerRemoveModel(id: string): Promise<void> {
+  return invoke('provider_remove_model', { id });
+}
+
+/** One `tmt ask` call, as the log keeps it (`~/.tmt/asks.jsonl`). */
+export interface ProviderCall {
+  /** Ties it to its `provider-call-start`; empty in calls logged before ids. */
+  id: string;
+  /** Local time, RFC 3339. */
+  at: string;
+  /** The tab that asked. */
+  session: string;
+  model: string;
+  name: string;
+  provider: string | null;
+  cost: number;
+  seconds: number;
+  /** The prompt's first 80 characters. */
+  prompt: string;
+  files: string[];
+  error: string | null;
+}
+
+/** The calls `tabId` made (all, when null), newest first, and what all agents spent today. */
+export function providerCalls(tabId: string | null): Promise<{ calls: ProviderCall[]; spentToday: number }> {
+  return invoke('provider_calls', { tabId });
+}
+
+/** A local server from the Qwen list and what it's doing (`/health`, `/slots`). */
+export interface LocalServer {
+  name: string;
+  baseUrl: string;
+  up: boolean;
+  model: string | null;
+  maxContext: number | null;
+  busy: boolean;
+  ctxUsed: number | null;
+  tokS: number | null;
+  images: boolean;
+}
+
+export function localServers(): Promise<LocalServer[]> {
+  return invoke<LocalServer[]>('local_servers');
+}
+
+/** Tokens in each session's context after its last answer, by tab id. */
+export function sessionContexts(tabIds: string[]): Promise<Record<string, number>> {
+  return invoke<Record<string, number>>('session_contexts', { tabIds });
+}
+
+/** A `tmt ask` call has left for the provider (after any approval). */
+export interface ProviderCallStart {
+  id: string;
+  session: string;
+  model: string;
+  name: string;
+  makesImages: boolean;
+  estimate: number;
+}
+
+export function onProviderCallStart(callback: (call: ProviderCallStart) => void): Promise<UnlistenFn> {
+  return listen<ProviderCallStart>('provider-call-start', (event) => callback(event.payload));
+}
+
+/** A call just finished: refresh what shows it. */
+export function onProviderCall(callback: (call: ProviderCall) => void): Promise<UnlistenFn> {
+  return listen<ProviderCall>('provider-call', (event) => callback(event.payload));
+}
+
 /** A session's stored recap, Claude's own away summary and its turn count.
  *  Reads only the disk. */
 export function sessionRecap(tabId: string, agent: string, cwd: string, sessionId: string): Promise<SessionRecap> {
@@ -187,7 +322,7 @@ export interface CliRequest {
   requestId: string;
   /** The session whose agent asks. */
   tabId: string;
-  op: 'list' | 'todo' | 'recap' | 'access';
+  op: 'list' | 'todo' | 'recap' | 'access' | 'caller' | 'approve';
   data: Record<string, unknown> | null;
 }
 
@@ -246,26 +381,29 @@ export function readTranscript(projectDir: string, sessionId: string): Promise<T
 }
 
 /** Exports a session's transcript to a file the user picks, to hand off to
- *  another machine. Resolves false if they cancel the save dialog. See
+ *  another machine. Resolves to the file written, or null if they cancel the save dialog.
+ *  `onPicked` runs once a file is chosen, before the copy. See
  *  docs/features/session-transfer.md. */
-export async function exportSession(projectDir: string, sessionId: string): Promise<boolean> {
+export async function exportSession(projectDir: string, sessionId: string, onPicked?: (dest: string) => void): Promise<string | null> {
   const dest = await saveDialog({
     defaultPath: `${sessionId}.jsonl`,
     filters: [{ name: 'Session transcript', extensions: ['jsonl'] }],
   });
-  if (!dest) return false;
+  if (!dest) return null;
+  onPicked?.(dest);
   await invoke('export_session', { projectDir, sessionId, dest });
-  return true;
+  return dest;
 }
 
 /** Imports a transcript file received from another machine into `projectDir`,
  *  returning the session id to resume — or null if the user cancels the picker. */
-export async function importSession(projectDir: string): Promise<string | null> {
+export async function importSession(projectDir: string, onPicked?: (src: string) => void): Promise<string | null> {
   const src = await openDialog({
     multiple: false,
     filters: [{ name: 'Session transcript', extensions: ['jsonl'] }],
   });
   if (typeof src !== 'string') return null;
+  onPicked?.(src);
   return invoke('import_session', { projectDir, src });
 }
 

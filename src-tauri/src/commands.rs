@@ -112,6 +112,23 @@ pub fn pty_spawn(
     if qwen {
         cmd.env_remove("MSYSTEM");
     }
+    // A model whose key was put in Settings › Providers: the key lives in the
+    // OS's store, and Qwen Code reads it from its `envKey` variable, so it
+    // goes into this session's environment — and no other's.
+    if qwen {
+        let settings = crate::qwen::read_settings();
+        let env_key = crate::qwen::parse(&settings)
+            .models
+            .into_iter()
+            .find(|m| Some(&m.id) == model.as_ref())
+            .and_then(|m| m.env_key)
+            .filter(|k| crate::providers::valid_env_key(k));
+        if let Some(env_key) = env_key {
+            if let Some(key) = crate::providers::key_get(&env_key) {
+                cmd.env(env_key, key);
+            }
+        }
+    }
     // Opened by an agent: no memory subagents after each answer (qwen.rs).
     if qwen && worker == Some(true) {
         if let Some(path) = dirs::home_dir().and_then(|h| crate::qwen::worker_defaults(&h).ok()) {
@@ -603,6 +620,94 @@ pub fn write_file(path: String, root: String, contents: String) -> Result<(), St
 #[tauri::command]
 pub async fn qwen_models() -> crate::qwen::QwenModels {
     crate::qwen::check(crate::qwen::parse(&crate::qwen::read_settings())).await
+}
+
+/// The same list, read from the file only: no server is asked, so it's
+/// instant. For Settings › Providers, which doesn't need to know who's up.
+#[tauri::command(async)]
+pub fn qwen_model_list() -> Vec<crate::qwen::QwenModel> {
+    crate::qwen::parse(&crate::qwen::read_settings()).models
+}
+
+/// The local servers in the Qwen list and what each is doing. See
+/// docs/features/usage-meter.md.
+#[tauri::command]
+pub async fn local_servers() -> Vec<crate::qwen::LocalServer> {
+    crate::qwen::local_servers().await
+}
+
+/// How full each session's context is, in tokens, from its transcript's last
+/// answer. Sessions without a transcript yet are left out.
+#[tauri::command(async)]
+pub fn session_contexts(cli: State<'_, crate::cli::Cli>, tab_ids: Vec<String>) -> std::collections::HashMap<String, u64> {
+    tab_ids
+        .into_iter()
+        .filter_map(|id| {
+            let used = crate::session_stats::last_context(std::path::Path::new(&cli.transcript(&id)?))?;
+            Some((id, used))
+        })
+        .collect()
+}
+
+/// A provider's catalog (OpenRouter's `/models`), kept for an hour. See
+/// providers.rs.
+#[tauri::command]
+pub async fn provider_catalog(base_url: String) -> Result<Vec<crate::providers::CatalogModel>, String> {
+    crate::providers::catalog(base_url.trim_end_matches('/')).await
+}
+
+/// The providers serving one model, to pin it to one of them.
+#[tauri::command]
+pub async fn provider_endpoints(base_url: String, id: String) -> Result<Vec<crate::providers::Endpoint>, String> {
+    crate::providers::endpoints(base_url.trim_end_matches('/'), &id).await
+}
+
+/// Where the key behind `env_key` comes from, its mask, and what it may still
+/// spend. The key itself never leaves the backend.
+#[tauri::command]
+pub async fn provider_key_status(env_key: String, base_url: String) -> Result<serde_json::Value, String> {
+    if !crate::providers::valid_env_key(&env_key) {
+        return Err(format!("{env_key} isn't a variable name"));
+    }
+    let found = crate::qwen::key_with_source(&crate::qwen::read_settings(), &env_key);
+    let Some((key, source)) = found else {
+        return Ok(serde_json::json!({ "source": null, "mask": null, "limits": null }));
+    };
+    let limits = crate::providers::key_limits(base_url.trim_end_matches('/'), &key).await;
+    Ok(serde_json::json!({ "source": source, "mask": crate::providers::mask(&key), "limits": limits }))
+}
+
+#[tauri::command(async)]
+pub fn provider_key_set(env_key: String, key: String) -> Result<(), String> {
+    crate::providers::key_set(&env_key, &key)
+}
+
+#[tauri::command(async)]
+pub fn provider_key_delete(env_key: String) -> Result<(), String> {
+    crate::providers::key_delete(&env_key)
+}
+
+#[tauri::command(async)]
+pub fn provider_add_model(id: String, name: String, base_url: String, env_key: String) -> Result<(), String> {
+    if !crate::providers::valid_env_key(&env_key) {
+        return Err(format!("{env_key} isn't a variable name"));
+    }
+    crate::qwen::add_user_model(&id, &name, base_url.trim_end_matches('/'), &env_key)
+}
+
+#[tauri::command(async)]
+pub fn provider_remove_model(id: String) -> Result<(), String> {
+    crate::qwen::remove_user_model(&id)
+}
+
+/// The `tmt ask` calls one session made (every session's, without `tab_id`),
+/// newest first, and what agents spent today in all.
+#[tauri::command(async)]
+pub fn provider_calls(tab_id: Option<String>) -> serde_json::Value {
+    let calls = dirs::home_dir().map(|h| crate::providers::calls(&crate::providers::ledger_path(&h))).unwrap_or_default();
+    let spent = crate::providers::spent_on(&calls, crate::providers::today());
+    let mine: Vec<_> = calls.into_iter().rev().filter(|c| tab_id.as_ref().is_none_or(|t| &c.session == t)).take(50).collect();
+    serde_json::json!({ "calls": mine, "spentToday": spent })
 }
 
 /// A worktree on a branch of its own for a new session in `repo`. See
