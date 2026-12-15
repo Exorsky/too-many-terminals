@@ -13,6 +13,9 @@ listed here; see `git log` for the full history.
 
 ### Added
 
+- **Export and import say what they're doing.** A line at the bottom of the
+  window while the file is copied, then where it went, or why it failed
+  (failed exports used to say nothing).
 - **Model calls in the sidebar.** Under the session that made them: what runs
   now (or waits for you) and what came of it, in two lines at most; the
   inspector lists every call.

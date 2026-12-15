@@ -381,26 +381,29 @@ export function readTranscript(projectDir: string, sessionId: string): Promise<T
 }
 
 /** Exports a session's transcript to a file the user picks, to hand off to
- *  another machine. Resolves false if they cancel the save dialog. See
+ *  another machine. Resolves to the file written, or null if they cancel the save dialog.
+ *  `onPicked` runs once a file is chosen, before the copy. See
  *  docs/features/session-transfer.md. */
-export async function exportSession(projectDir: string, sessionId: string): Promise<boolean> {
+export async function exportSession(projectDir: string, sessionId: string, onPicked?: (dest: string) => void): Promise<string | null> {
   const dest = await saveDialog({
     defaultPath: `${sessionId}.jsonl`,
     filters: [{ name: 'Session transcript', extensions: ['jsonl'] }],
   });
-  if (!dest) return false;
+  if (!dest) return null;
+  onPicked?.(dest);
   await invoke('export_session', { projectDir, sessionId, dest });
-  return true;
+  return dest;
 }
 
 /** Imports a transcript file received from another machine into `projectDir`,
  *  returning the session id to resume — or null if the user cancels the picker. */
-export async function importSession(projectDir: string): Promise<string | null> {
+export async function importSession(projectDir: string, onPicked?: (src: string) => void): Promise<string | null> {
   const src = await openDialog({
     multiple: false,
     filters: [{ name: 'Session transcript', extensions: ['jsonl'] }],
   });
   if (typeof src !== 'string') return null;
+  onPicked?.(src);
   return invoke('import_session', { projectDir, src });
 }
 

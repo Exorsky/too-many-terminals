@@ -44,6 +44,9 @@ The session id is the file's own stem and is kept as-is, so `claude --resume
   `.jsonl` you received. A resumed Claude tab opens in that folder. The tab
   starts unnamed — the sender's tab name lives in *their* workspace, not the
   transcript — but History shows the real preview and you can rename it.
+- While the file is copied, a line at the bottom of the window says so
+  (only if it takes more than a blink); then where the export went, or why
+  either failed. The imported tab is its own result, so the line just goes.
 
 ## Limits
 
@@ -69,7 +72,8 @@ The session id is the file's own stem and is kept as-is, so `claude --resume
 - `src/lib/ipc.ts` — `exportSession` (save dialog) / `importSession` (open
   dialog), both thin wrappers over the native file dialogs.
 - `src/components/SessionHistoryPanel.tsx` — the per-row Export button.
-- `src/components/Sidebar.tsx` — the session context menu's **Export session…**
-  (calls `ipc.exportSession` directly, since the row already holds the tab) and
-  the folder context menu's **Import session…**.
+- `src/components/SessionMenu.tsx` — the session menu's **Export session…**, and
+  `exportWithNotice`, which both Export buttons use.
+- `src/components/ProjectRail.tsx` — the folder menu's **Import session…**.
+- `src/components/Notice.tsx` — the line at the bottom of the window.
 - `src/App.tsx` — `handleImportSession` opens the resumed tab.

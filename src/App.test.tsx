@@ -42,7 +42,7 @@ vi.mock('@/lib/ipc', () => {
     openInVscode: vi.fn(),
     pickFolder: ok(null),
     importSession: ok(null),
-    exportSession: ok(undefined),
+    exportSession: ok(null),
     uninstallHooks: ok(undefined),
     envNames: ok({ vars: [], refused: [], unreadable: false, folderScoped: false }),
     onTabStatus: ok(noop),

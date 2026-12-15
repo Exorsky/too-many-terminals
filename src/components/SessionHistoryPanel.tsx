@@ -9,6 +9,7 @@ import * as ipc from '@/lib/ipc';
 import { cn, folderName } from '@/lib/utils';
 import { confirmAction } from '@/lib/confirm';
 import SessionCalendar from './SessionCalendar';
+import { exportWithNotice } from './SessionMenu';
 
 interface HistoryEntry extends SessionHistoryEntry {
   /** Set when the query matched inside the transcript rather than its
@@ -625,7 +626,7 @@ export default function SessionHistoryPanel({ projects, sessionNames, onResume, 
                     aria-label="Export this session"
                     title="Export this session to a file (hand off to another machine)"
                     className="flex items-center justify-center w-6 h-6 rounded-sm border-none bg-transparent text-muted-foreground cursor-pointer hover:text-foreground hover:bg-selected"
-                    onClick={() => { ipc.exportSession(active.projectDir, active.sessionId).catch(() => {}); }}
+                    onClick={() => { void exportWithNotice(active.projectDir, active.sessionId); }}
                   >
                     <Upload size={12} />
                   </button>

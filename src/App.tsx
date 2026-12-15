@@ -49,6 +49,7 @@ import { projectHue } from '@/types';
 import { confirmAction } from '@/lib/confirm';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import NewSessionDialog from '@/components/NewSessionDialog';
+import Notice, { notice } from '@/components/Notice';
 import { ApprovalCard, usd, type Approval, type Decision } from '@/components/ApprovalCard';
 import { ended, started, type CallRow } from '@/lib/model-calls';
 import type { AgentId, AppView, RecapTopic, SessionHistoryEntry, TabFork, SessionWorktree, ShellOption, Tab, TabStatus, Task } from '@/types';
@@ -905,8 +906,11 @@ export default function App() {
   }, [spawnSessionAt]);
 
   const handleImportSession = useCallback(async (dir: string) => {
-    const sessionId = await ipc.importSession(dir).catch((e) => { window.alert(String(e)); return null; });
+    const sessionId = await ipc.importSession(dir, () => notice.busy('Importing the session…'))
+      .catch((e) => { notice.error(`Couldn't import: ${String(e)}`); return null; });
     if (sessionId) {
+      // The new row in the sidebar is the result; the notice just steps aside.
+      notice.clear();
       spawnSessionAt(dir, 'claude', null, UNNAMED_SESSION, {
         projectDir: projects.includes(dir) ? dir : null,
         resumeSessionId: sessionId,
@@ -1796,6 +1800,7 @@ export default function App() {
       />
       <PathCard onOpenFile={(dir, path) => addToWorkspace({ kind: 'file', dir, path })} />
       <ConfirmDialog />
+      <Notice />
     </div>
   );
 }
