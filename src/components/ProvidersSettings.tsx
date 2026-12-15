@@ -46,11 +46,17 @@ function KeyRow() {
   }, []);
   useEffect(load, [load]);
 
+  const [busy, setBusy] = useState(false);
   const save = async () => {
+    setBusy(true);
     try {
       await ipc.providerKeySet(OPENROUTER_KEY, draft);
       setDraft(''); setEditing(false); setError(null); load();
-    } catch (e) { setError(String(e)); }
+    } catch (e) { setError(String(e)); } finally { setBusy(false); }
+  };
+  const removeKey = () => {
+    setBusy(true);
+    ipc.providerKeyDelete(OPENROUTER_KEY).then(load).catch((e) => setError(String(e))).finally(() => setBusy(false));
   };
   const limits = status?.limits;
   return (
@@ -69,7 +75,7 @@ function KeyRow() {
           <span className="ml-auto flex gap-2">
             <button type="button" className={button} onClick={() => setEditing(true)}>Replace</button>
             {status.source === 'keychain' && (
-              <button type="button" className={cn(button, 'hover:text-destructive')} onClick={() => ipc.providerKeyDelete(OPENROUTER_KEY).then(load)}>Remove</button>
+              <button type="button" className={cn(button, 'hover:text-destructive')} disabled={busy} onClick={removeKey}>Remove</button>
             )}
           </span>
         </div>
@@ -85,7 +91,9 @@ function KeyRow() {
             onChange={(e) => setDraft(e.target.value)}
             className="flex-1 h-[30px] px-2.5 rounded-sm border border-border bg-card text-foreground text-[13px] font-mono outline-none focus:border-border-hover"
           />
-          <button type="submit" className={button} disabled={!draft.trim()}>Save</button>
+          <button type="submit" className={cn(button, 'inline-flex items-center gap-1.5')} disabled={!draft.trim() || busy}>
+            {busy && <Loader2 size={11} className="animate-spin" />}{busy ? 'Saving' : 'Save'}
+          </button>
           {editing && <button type="button" className={button} onClick={() => setEditing(false)}>Cancel</button>}
         </form>
       )}
@@ -100,11 +108,16 @@ function KeyRow() {
   );
 }
 
-function CatalogDialog({ have, onAdd, onClose }: { have: Set<string>; onAdd: (m: ipc.CatalogModel) => Promise<void>; onClose: () => void }) {
+function CatalogDialog({ have, onAdd, onRemove, onClose }: {
+  have: Set<string>;
+  onAdd: (m: ipc.CatalogModel) => Promise<void>;
+  onRemove: (id: string) => Promise<void>;
+  onClose: () => void;
+}) {
   const [adding, setAdding] = useState<Set<string>>(new Set());
-  const add = (m: ipc.CatalogModel) => {
+  const busyWith = (m: ipc.CatalogModel, run: () => Promise<void>) => {
     setAdding((s) => new Set(s).add(m.id));
-    void onAdd(m).finally(() => setAdding((s) => { const n = new Set(s); n.delete(m.id); return n; }));
+    void run().finally(() => setAdding((s) => { const n = new Set(s); n.delete(m.id); return n; }));
   };
   const [list, setList] = useState<ipc.CatalogModel[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -161,29 +174,47 @@ function CatalogDialog({ have, onAdd, onClose }: { have: Set<string>; onAdd: (m:
             const added = have.has(m.id);
             const busy = adding.has(m.id);
             return (
-              <div key={m.id} className="flex items-center gap-3 h-[42px] px-3 border-b border-border hover:bg-hover">
+              // An added model is outlined in the theme's accent: it's chosen,
+              // which is what the accent means everywhere else.
+              <div
+                key={m.id}
+                data-added={added || undefined}
+                className={cn(
+                  'group flex items-center gap-3 h-[42px] px-3',
+                  added ? 'mx-1.5 my-1 rounded-md border border-primary/70 bg-primary/[0.07]' : 'border-b border-border hover:bg-hover',
+                )}
+              >
                 <span className="flex-1 min-w-0">
-                  <span className="flex items-center gap-1.5 text-[12.5px] text-foreground">
-                    {/* The dot marks what's already in the list; the row itself
-                        stays at full opacity either way. */}
-                    {added && <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full shrink-0 bg-primary" />}
-                    <span className="truncate">{m.name}</span>
-                  </span>
+                  <span className="block truncate text-[12.5px] text-foreground">{m.name}</span>
                   <span className="block truncate font-mono text-[11px] text-muted-foreground">{m.id}</span>
                 </span>
                 {m.makes.includes('image') && <ImageIcon size={12} className="text-muted-foreground shrink-0" aria-label="Makes images" />}
                 <span className="font-mono text-[11px] text-muted-foreground shrink-0">{priceLine(m)}</span>
                 {added ? (
-                  <span className="inline-flex items-center justify-center gap-1 w-[76px] h-6 rounded-full bg-raised text-[11.5px] text-muted-foreground shrink-0">
-                    <Check size={12} />Added
-                  </span>
+                  // "In list" turns into "Remove" on hover or focus: taking a
+                  // model out is the only thing to do with an added one.
+                  <button
+                    type="button"
+                    disabled={busy}
+                    aria-busy={busy}
+                    aria-label={`Remove ${m.name} from your list`}
+                    onClick={() => busyWith(m, () => onRemove(m.id))}
+                    className="inline-flex items-center justify-center gap-1 w-[76px] h-6 rounded-full border border-primary/70 bg-transparent text-[11.5px] text-foreground cursor-pointer hover:border-destructive hover:text-destructive focus-visible:border-destructive disabled:opacity-40 disabled:cursor-default shrink-0"
+                  >
+                    {busy ? <><Loader2 size={11} className="animate-spin" />Removing</> : (
+                      <>
+                        <span className="flex items-center gap-1 group-hover:hidden"><Check size={12} />In list</span>
+                        <span className="hidden group-hover:inline">Remove</span>
+                      </>
+                    )}
+                  </button>
                 ) : (
                   <button
                     type="button"
                     disabled={busy}
                     aria-busy={busy}
                     aria-label={`Add ${m.name}`}
-                    onClick={() => add(m)}
+                    onClick={() => busyWith(m, () => onAdd(m))}
                     className="inline-flex items-center justify-center w-[76px] h-6 rounded-full border border-border bg-transparent text-[11.5px] text-dim cursor-pointer hover:border-border-hover hover:text-foreground disabled:opacity-40 disabled:cursor-default shrink-0"
                   >
                     {busy ? <span className="flex items-center gap-1"><Loader2 size={11} className="animate-spin" />Adding</span> : 'Add'}
@@ -209,8 +240,11 @@ function ModelRow({ model, policy, price, onPolicy, onRemove }: {
   onRemove: () => void;
 }) {
   const [endpoints, setEndpoints] = useState<ipc.ProviderEndpoint[] | null>(null);
+  const [loading, setLoading] = useState(false);
   const loadEndpoints = () => {
-    if (!endpoints) ipc.providerEndpoints(OPENROUTER, model.id).then(setEndpoints).catch(() => setEndpoints([]));
+    if (endpoints || loading) return;
+    setLoading(true);
+    ipc.providerEndpoints(OPENROUTER, model.id).then(setEndpoints).catch(() => setEndpoints([])).finally(() => setLoading(false));
   };
   return (
     <div className="flex items-center gap-2.5 h-[42px] px-2.5 border-t border-border first:border-t-0">
@@ -230,6 +264,7 @@ function ModelRow({ model, policy, price, onPolicy, onRemove }: {
         className="w-36 px-2 py-1 rounded-sm border border-border bg-card text-dim text-[11.5px] cursor-pointer hover:border-border-hover focus:outline-none font-inherit"
       >
         <option value="">Any provider</option>
+        {loading && <option disabled value="__loading">Loading providers…</option>}
         {policy.provider && !endpoints?.some((e) => e.tag === policy.provider) && <option value={policy.provider}>{policy.provider}</option>}
         {endpoints?.map((e) => (
           <option key={e.tag} value={e.tag}>{e.tag}{e.quantization !== 'unknown' ? ` · ${e.quantization}` : ''}</option>
@@ -255,7 +290,8 @@ export default function ProvidersSettingsPage() {
   const [spent, setSpent] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const loadModels = useCallback(() => {
-    ipc.qwenModels().then((l) => setModels(l.models.filter((m) => m.baseUrl.includes('openrouter.ai')))).catch((e) => setError(String(e)));
+    // From the file alone: asking every server (some of them off) took seconds.
+    ipc.qwenModelList().then((l) => setModels(l.filter((m) => m.baseUrl.includes('openrouter.ai')))).catch((e) => setError(String(e)));
   }, []);
   useEffect(() => {
     loadModels();
@@ -306,6 +342,11 @@ export default function ProvidersSettingsPage() {
               onRemove={() => void remove(m.id)}
             />
           ))}
+          {models === null && !error && (
+            <div className="flex items-center gap-2 h-[42px] px-2.5 text-[12px] text-muted-foreground">
+              <Loader2 size={12} className="animate-spin" />Loading your models…
+            </div>
+          )}
           {models?.length === 0 && <div className="px-2.5 py-2 text-[12px] text-muted-foreground">No OpenRouter models yet.</div>}
           <button
             type="button"
@@ -365,7 +406,7 @@ export default function ProvidersSettingsPage() {
         </div>
         <Switch checked={p.qwenMayCall} onChange={(v) => setProviders({ qwenMayCall: v })} label="Qwen sessions may call models" />
       </div>
-      {picking && <CatalogDialog have={new Set(models?.map((m) => m.id))} onAdd={add} onClose={() => setPicking(false)} />}
+      {picking && <CatalogDialog have={new Set(models?.map((m) => m.id))} onAdd={add} onRemove={remove} onClose={() => setPicking(false)} />}
     </div>
   );
 }

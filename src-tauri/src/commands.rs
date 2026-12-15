@@ -622,6 +622,13 @@ pub async fn qwen_models() -> crate::qwen::QwenModels {
     crate::qwen::check(crate::qwen::parse(&crate::qwen::read_settings())).await
 }
 
+/// The same list, read from the file only: no server is asked, so it's
+/// instant. For Settings › Providers, which doesn't need to know who's up.
+#[tauri::command(async)]
+pub fn qwen_model_list() -> Vec<crate::qwen::QwenModel> {
+    crate::qwen::parse(&crate::qwen::read_settings()).models
+}
+
 /// The local servers in the Qwen list and what each is doing. See
 /// docs/features/usage-meter.md.
 #[tauri::command]

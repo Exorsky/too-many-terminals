@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
-import { ChevronRight, Lock, MoreHorizontal, Pencil, Pin, Plus } from 'lucide-react';
+import { Fragment, useEffect, useMemo, useState } from 'react';
+import { ChevronRight, Loader2, Lock, MoreHorizontal, Pencil, Pin, Plus } from 'lucide-react';
+import { forSession, type CallRow } from '@/lib/model-calls';
+import { usd } from './ApprovalCard';
 import { TAB_MIME } from '@/lib/dnd';
 import { useSettings } from '@/lib/settings-store';
 import {
@@ -247,8 +249,59 @@ const SMALL_SCOPE = 8;
  *  Inbox, or one project. Where you are is the rail's job, so this column is
  *  one shape in every scope — a header naming it, a way to start a session
  *  there, and the sessions grouped by when. See docs/features/terminals.md. */
+/** The calls a session's agent made to other models, under its row: each
+ *  one under way or recent, then the older ones as one line. Not sessions:
+ *  clicking one opens the session that made it. See docs/features/providers.md. */
+function ModelCallRows({ tabId, calls, depth, onSelect }: { tabId: string; calls: CallRow[]; depth: 0 | 1; onSelect: (id: string) => void }) {
+  const live = calls.some((c) => c.tabId === tabId && (c.state === 'running' || c.state === 'waiting'));
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), live ? 1000 : 30_000);
+    return () => clearInterval(timer);
+  }, [live]);
+  const { shown, folded } = forSession(calls, tabId, now);
+  if (!shown.length && !folded.count) return null;
+  const row = cn('relative flex items-center gap-2 h-[26px] pr-1.5 rounded-sm text-[12px] cursor-pointer hover:bg-hover', depth === 1 ? 'pl-11' : 'pl-7');
+  const elbow = <span aria-hidden="true" className={cn('absolute top-0 h-[13px] w-[9px] border-l border-b border-faint rounded-bl-[3px]', depth === 1 ? 'left-[31px]' : 'left-[15px]')} />;
+  const secs = (ms: number) => { const s = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
+  const ago = (ms: number) => { const m = Math.round(ms / 60_000); return m < 1 ? 'now' : `${m}m`; };
+  return (
+    <>
+      {shown.map((c) => (
+        <div key={c.id} data-model-call={c.state} className={cn(row, c.state === 'waiting' ? 'text-foreground' : 'text-dim')} onClick={() => onSelect(tabId)}>
+          {elbow}
+          {c.state === 'running' && <Loader2 size={10} className="shrink-0 animate-spin text-warning" aria-label="Running" />}
+          {c.state === 'waiting' && <span className="shrink-0 w-[7px] h-[7px] rounded-full bg-attention animate-pulse" aria-label="Waiting for you" />}
+          {c.state === 'done' && <span className="shrink-0 w-2.5 text-[10px] text-muted-foreground" aria-label="Done">✓</span>}
+          {c.state === 'failed' && <span className="shrink-0 w-2.5 text-[11px] font-semibold text-destructive" aria-label="Failed">!</span>}
+          <span className="flex-1 truncate">
+            {c.name}
+            <span className="text-muted-foreground">
+              {c.state === 'running' ? (c.makesImages ? ' · drawing' : ' · answering')
+                : c.state === 'failed' ? ` · ${c.error}` : c.state === 'waiting' ? ' · wants you' : c.file ? ` · ${c.file}` : ''}
+            </span>
+          </span>
+          <span className="shrink-0 font-mono tabular-nums text-[11px] text-muted-foreground">
+            {c.state === 'running' ? secs(now - c.startedAt)
+              : c.state === 'waiting' ? `≈${usd(c.cost)}`
+                : c.state === 'done' ? `${usd(c.cost)} · ${ago(now - (c.endedAt ?? now))}` : ago(now - (c.endedAt ?? now))}
+          </span>
+        </div>
+      ))}
+      {folded.count > 0 && (
+        <div data-model-calls-folded className={cn(row, 'text-muted-foreground')} onClick={() => onSelect(tabId)} title="See them in the session's inspector">
+          {elbow}
+          <span className="shrink-0 w-2.5 text-[10.5px] font-mono">{folded.count}</span>
+          <span className="flex-1 truncate">model call{folded.count === 1 ? '' : 's'}</span>
+          <span className="shrink-0 font-mono tabular-nums text-[11px]">{usd(folded.cost)}</span>
+        </div>
+      )}
+    </>
+  );
+}
+
 export default function SessionsSidebar({
-  tabs, selectedId, projects, lastUsed, scope, pinnedProjects, actions, projectActions, onOpenNewSession, onSelect,
+  tabs, selectedId, projects, lastUsed, scope, pinnedProjects, actions, projectActions, onOpenNewSession, onSelect, modelCalls = [],
 }: {
   tabs: Tab[];
   selectedId: string | null;
@@ -263,6 +316,8 @@ export default function SessionsSidebar({
   /** Opens the New session dialog, pointed at this scope. */
   onOpenNewSession: () => void;
   onSelect: (tabId: string) => void;
+  /** `tmt ask` calls, shown under the session that made each. */
+  modelCalls?: CallRow[];
 }) {
   const settings = useSettings();
   const [openGroups, setOpenGroups] = useState<Set<string>>(() => new Set());
@@ -304,11 +359,14 @@ export default function SessionsSidebar({
   // list; otherwise its second line says who opened it.
   const nameOf = (id: string) => all.find((t) => t.id === id)?.name;
   const rows = (list: Tab[], depth: 0 | 1) => nestChildren(list).map(({ tab, child }) => (
-    <SessionRow
-      key={tab.id} tab={tab} selected={tab.id === selectedId} depth={depth} lastUsedAt={ageOf(tab)}
-      child={child} parentName={!child && tab.parentId ? nameOf(tab.parentId) : undefined}
-      {...rowProps}
-    />
+    <Fragment key={tab.id}>
+      <SessionRow
+        tab={tab} selected={tab.id === selectedId} depth={depth} lastUsedAt={ageOf(tab)}
+        child={child} parentName={!child && tab.parentId ? nameOf(tab.parentId) : undefined}
+        {...rowProps}
+      />
+      {modelCalls.length > 0 && <ModelCallRows tabId={tab.id} calls={modelCalls} depth={child && depth === 0 ? 1 : depth} onSelect={onSelect} />}
+    </Fragment>
   ));
 
   const nowRows = inGroup('now');

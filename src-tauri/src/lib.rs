@@ -78,6 +78,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::pty_spawn,
             commands::qwen_models,
+            commands::qwen_model_list,
             commands::provider_catalog,
             commands::provider_endpoints,
             commands::provider_key_status,

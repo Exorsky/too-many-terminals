@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import ModalDialog, { DIALOG_BUTTON, DIALOG_PRIMARY, DialogClose } from './ui/dialog';
-import { GitBranch, History, Inbox, Pencil, Plus } from 'lucide-react';
+import { GitBranch, History, Inbox, Loader2, Pencil, Plus } from 'lucide-react';
 import { projectHue, type Tab } from '@/types';
 import { cn, folderName } from '@/lib/utils';
 import { fetchIssue, issuePrompt, jiraOn, parseIssueInput, sessionsForIssue } from '@/lib/jira';
@@ -41,7 +41,8 @@ export interface NewSessionDialogProps {
   counts: Map<string, number>;
   /** `prompt` is set when the session starts from a Jira issue: the key, its
    *  title and link, handed to Claude without pressing Enter. */
-  onStart: (dir: string | null, kind: NewSessionKind, name: string, prompt: string | undefined, agent: NewSessionAgent) => void;
+  /** A promise holds the Start button in its pending state until it settles. */
+  onStart: (dir: string | null, kind: NewSessionKind, name: string, prompt: string | undefined, agent: NewSessionAgent) => Promise<unknown> | void;
   onAddProject: () => void;
   /** Open with this Jira issue filled in (from an issue card). */
   initialIssue?: { key: string; summary: string } | null;
@@ -77,6 +78,12 @@ export default function NewSessionDialog({
   const [issueInput, setIssueInput] = useState('');
   const [summary, setSummary] = useState<{ key: string; text: string } | null>(null);
   const [issueError, setIssueError] = useState<string | null>(null);
+  /** Set while onStart's promise is pending: the button is disabled at once,
+   *  the spinner joins it only if the wait outlasts a blink. */
+  const [starting, setStarting] = useState(false);
+  const [startSpinner, setStartSpinner] = useState(false);
+  const startingRef = useRef(false);
+  const spinnerTimer = useRef<number | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const settings = useSettings();
   const { jiraBaseUrl, jiraProjectKeys, jiraTokenVar } = settings;
@@ -160,22 +167,37 @@ export default function NewSessionDialog({
   const wheres: (string | null)[] = [null, ...projects];
   const resume = (tabId: string) => { onOpenChange(false); onResume?.(tabId); };
   const start = (forceNew = false) => {
+    if (startingRef.current) return;
     if (!forceNew && existing.length) { resume(existing[0].id); return; }
     if (qwenBlocked) return;
-    onOpenChange(false);
+    startingRef.current = true;
+    setStarting(true);
+    spinnerTimer.current = window.setTimeout(() => setStartSpinner(true), 200);
+    const settle = () => {
+      if (spinnerTimer.current !== null) { clearTimeout(spinnerTimer.current); spinnerTimer.current = null; }
+      startingRef.current = false;
+      setStarting(false);
+      setStartSpinner(false);
+      onOpenChange(false);
+    };
     const picked: NewSessionAgent = {
       agent,
       ...(agent === 'qwen' && model ? { model } : {}),
       worktree: agentKind && dir !== null && ownBranch,
     };
     if (agentKind) rememberAgent(agent, picked.model);
-    if (!issueKey) { onStart(dir, kind, name.trim(), undefined, picked); return; }
-    const title = issueTitle ? `${issueKey} · ${issueTitle}` : issueKey;
-    // The ticket, or the project's template from Settings › Jira — and it
-    // lands unsubmitted, the same as starting a session from a To-Do.
-    const prompt = kind === 'shell' ? undefined
-      : issuePrompt(settings.jiraPromptTemplates ?? {}, issueKey, issueTitle, jiraBaseUrl);
-    onStart(dir, kind, name.trim() || title.slice(0, 80), prompt, picked);
+    let out: Promise<unknown> | void;
+    if (!issueKey) {
+      out = onStart(dir, kind, name.trim(), undefined, picked);
+    } else {
+      const title = issueTitle ? `${issueKey} · ${issueTitle}` : issueKey;
+      // The ticket, or the project's template from Settings › Jira — and it
+      // lands unsubmitted, the same as starting a session from a To-Do.
+      const prompt = kind === 'shell' ? undefined
+        : issuePrompt(settings.jiraPromptTemplates ?? {}, issueKey, issueTitle, jiraBaseUrl);
+      out = onStart(dir, kind, name.trim() || title.slice(0, 80), prompt, picked);
+    }
+    Promise.resolve(out).then(settle, settle);
   };
 
   const onKeyDown = (e: React.KeyboardEvent) => {
@@ -220,6 +242,7 @@ export default function NewSessionDialog({
             <button
               type="button"
               className={DIALOG_BUTTON}
+              disabled={starting}
               onClick={() => start(true)}
             >
               New session anyway <kbd className="ml-1 font-mono text-[11px] text-faint">⌘↵</kbd>
@@ -228,10 +251,12 @@ export default function NewSessionDialog({
           <button
             type="button"
             className={DIALOG_PRIMARY}
-            disabled={qwenBlocked && existing.length === 0}
+            disabled={starting || (qwenBlocked && existing.length === 0)}
             onClick={() => start()}
           >
-            {existing.length > 0 ? 'Resume latest' : 'Start session'}
+            {startSpinner
+              ? <span className="inline-flex items-center gap-1.5"><Loader2 size={12} className="animate-spin" />Starting…</span>
+              : (existing.length > 0 ? 'Resume latest' : 'Start session')}
           </button>
         </>
       )}

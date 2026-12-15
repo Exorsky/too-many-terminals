@@ -50,6 +50,7 @@ import { confirmAction } from '@/lib/confirm';
 import ConfirmDialog from '@/components/ConfirmDialog';
 import NewSessionDialog from '@/components/NewSessionDialog';
 import { ApprovalCard, usd, type Approval, type Decision } from '@/components/ApprovalCard';
+import { ended, started, type CallRow } from '@/lib/model-calls';
 import type { AgentId, AppView, RecapTopic, SessionHistoryEntry, TabFork, SessionWorktree, ShellOption, Tab, TabStatus, Task } from '@/types';
 import { AGENT_LABEL, agentLabel, lastAgent, lastQwenModel, type NewSessionAgent } from '@/lib/agents';
 
@@ -330,6 +331,13 @@ export default function App() {
   const [approvals, setApprovals] = useState<Map<string, Approval>>(new Map());
   const allowedRef = useRef<Map<string, Set<string>>>(new Map());
   const approvalsRef = useRef<Map<string, Approval>>(new Map());
+  /** `tmt ask` calls under way and recent, for the sidebar's rows. */
+  const [modelCalls, setModelCalls] = useState<CallRow[]>([]);
+  useEffect(() => {
+    const a = ipc.onProviderCallStart((s) => setModelCalls((rows) => started(rows, s)));
+    const b = ipc.onProviderCall((c) => setModelCalls((rows) => ended(rows, c)));
+    return () => { a.then((fn) => fn()); b.then((fn) => fn()); };
+  }, []);
   /** The session on screen right now, as a set of one — read by the
    *  notification guard and the auto-sleep sweep, both of which run off a
    *  timer and so need the live value rather than a render-time closure. */
@@ -1379,6 +1387,9 @@ export default function App() {
                 projectActions={projectActions}
                 onOpenNewSession={() => setNewOpen(true)}
                 onSelect={handleSelect}
+                modelCalls={approvals.size ? [...modelCalls, ...[...approvals.values()].map((ap): CallRow => ({
+                  id: ap.requestId, tabId: ap.tabId, name: ap.name, state: 'waiting', makesImages: false, startedAt: Date.now(), cost: ap.estimate,
+                }))] : modelCalls}
               />
             </div>
             <Seam
@@ -1771,7 +1782,7 @@ export default function App() {
         defaultDir={scopeDir}
         projects={projects}
         counts={projectCounts}
-        onStart={(dir, kind, name, prompt, agentOpts) => { void newSession(dir, kind, name, prompt, agentOpts); }}
+        onStart={(dir, kind, name, prompt, agentOpts) => newSession(dir, kind, name, prompt, agentOpts)}
         onAddProject={handleAddProject}
         initialIssue={newIssue}
         sessions={sessions}

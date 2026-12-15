@@ -80,6 +80,12 @@ export function qwenModels(): Promise<QwenModels> {
   return invoke<QwenModels>('qwen_models');
 }
 
+/** The same models from the file alone, without asking any server: instant.
+ *  `up` is always false here. */
+export function qwenModelList(): Promise<QwenModel[]> {
+  return invoke<QwenModel[]>('qwen_model_list');
+}
+
 /** One model in a provider's catalog (OpenRouter's `/models`). Prices are USD
  *  per token; `image` per input image; `imageOutput` per output image token. */
 export interface CatalogModel {
@@ -146,6 +152,8 @@ export function providerRemoveModel(id: string): Promise<void> {
 
 /** One `tmt ask` call, as the log keeps it (`~/.tmt/asks.jsonl`). */
 export interface ProviderCall {
+  /** Ties it to its `provider-call-start`; empty in calls logged before ids. */
+  id: string;
   /** Local time, RFC 3339. */
   at: string;
   /** The tab that asked. */
@@ -186,6 +194,20 @@ export function localServers(): Promise<LocalServer[]> {
 /** Tokens in each session's context after its last answer, by tab id. */
 export function sessionContexts(tabIds: string[]): Promise<Record<string, number>> {
   return invoke<Record<string, number>>('session_contexts', { tabIds });
+}
+
+/** A `tmt ask` call has left for the provider (after any approval). */
+export interface ProviderCallStart {
+  id: string;
+  session: string;
+  model: string;
+  name: string;
+  makesImages: boolean;
+  estimate: number;
+}
+
+export function onProviderCallStart(callback: (call: ProviderCallStart) => void): Promise<UnlistenFn> {
+  return listen<ProviderCallStart>('provider-call-start', (event) => callback(event.payload));
 }
 
 /** A call just finished: refresh what shows it. */

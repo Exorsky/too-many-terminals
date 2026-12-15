@@ -566,10 +566,17 @@ async fn ask_model(app: &AppHandle, tab: &str, data: &Value) -> Value {
         Ok(b) => b,
         Err(e) => return json!({ "error": e }),
     };
+    let call_id = format!("{tab}-{}", chrono::Local::now().timestamp_nanos_opt().unwrap_or_default());
+    // The sidebar shows the call as it runs, under the session that made it.
+    let _ = app.emit("provider-call-start", json!({
+        "id": call_id, "session": tab, "model": id, "name": model.name,
+        "makesImages": policy.makes_images, "estimate": estimate,
+    }));
     let started = std::time::Instant::now();
     let sent = p::send(&model.base_url, &key, &body).await;
     let seconds = (started.elapsed().as_secs_f64() * 10.0).round() / 10.0;
     let mut call = p::Call {
+        id: call_id,
         at: chrono::Local::now().to_rfc3339(),
         session: tab.to_string(),
         model: id.clone(),

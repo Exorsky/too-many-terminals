@@ -54,6 +54,7 @@ vi.mock('@/lib/ipc', () => {
     localServers: ok([]),
     sessionContexts: ok({}),
     onProviderCall: ok(noop),
+    onProviderCallStart: ok(noop),
     cliReply: ok(undefined),
     hasTranscript: ok(true),
     qwenModels: ok({ models: [], defaultId: null }),
@@ -1179,6 +1180,24 @@ describe('an agent using the app (tmt)', () => {
     const [id, reply] = lastCall(vi.mocked(ipc.cliReply).mock.calls);
     expect(id).toBe('q1');
     expect((reply.sessions as unknown[]).length).toBe(3);
+  });
+
+  it('shows a model call under the session that made it, running and then done', async () => {
+    render(<App />);
+    await screen.findAllByText('Alpha');
+    await act(() => listener<ipc.ProviderCallStart>(ipc.onProviderCallStart)({
+      id: 'c1', session: 'tab-alpha', model: 'google/nb', name: 'Nano Banana', makesImages: true, estimate: 0.04,
+    }));
+    const row = () => document.querySelector('[data-model-call]') as HTMLElement;
+    expect(row().dataset.modelCall).toBe('running');
+    expect(row().textContent).toContain('Nano Banana · drawing');
+    await act(() => listener<ipc.ProviderCall>(ipc.onProviderCall)({
+      id: 'c1', at: '', session: 'tab-alpha', model: 'google/nb', name: 'Nano Banana', provider: 'Google', cost: 0.0387,
+      seconds: 6, prompt: 'hero', files: ['assets/hero.png'], error: null,
+    }));
+    expect(row().dataset.modelCall).toBe('done');
+    expect(row().textContent).toContain('hero.png');
+    expect(row().textContent).toContain('$0.039');
   });
 
   it('holds a model call for the person, and lets the rest of the session through once allowed', async () => {

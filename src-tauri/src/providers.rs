@@ -219,6 +219,8 @@ pub async fn key_limits(base_url: &str, key: &str) -> Option<Value> {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Call {
+    /// Ties the end of a call to its start, for the sidebar's live row.
+    pub id: String,
     /// Local time, RFC 3339.
     pub at: String,
     /// The tab that asked.

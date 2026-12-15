@@ -15,7 +15,7 @@ const nb: ipc.CatalogModel = {
 beforeEach(() => {
   resetSettingsForTest();
   vi.mocked(ipc.saveSettings).mockResolvedValue(undefined);
-  vi.mocked(ipc.qwenModels).mockResolvedValue({ models: [], defaultId: null });
+  vi.mocked(ipc.qwenModelList).mockResolvedValue([]);
   vi.mocked(ipc.providerCatalog).mockResolvedValue([nb]);
   vi.mocked(ipc.providerCalls).mockResolvedValue({ calls: [], spentToday: 0.25 });
   vi.mocked(ipc.providerKeyStatus).mockResolvedValue({ source: null, mask: null, limits: null });
@@ -26,6 +26,13 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe('Settings › Providers', () => {
+  it('says the models are loading rather than showing nothing', async () => {
+    vi.mocked(ipc.qwenModelList).mockReturnValue(new Promise(() => {}));
+    render(<ProvidersSettingsPage />);
+    expect(screen.getByText('Loading your models…')).toBeInTheDocument();
+    expect(screen.queryByText('No OpenRouter models yet.')).toBeNull();
+  });
+
   it('saves a key to the credential store and then shows only its mask', async () => {
     render(<ProvidersSettingsPage />);
     await userEvent.type(screen.getByLabelText('OpenRouter key'), 'sk-or-v1-abc');
@@ -44,14 +51,17 @@ describe('Settings › Providers', () => {
     await waitFor(() => expect(getSettings().providers.models[nb.id]).toEqual({ agents: true, provider: '', makesImages: true, tools: false }));
   });
 
-  it('shows an already-added model as Added, with no Add button', async () => {
-    vi.mocked(ipc.qwenModels).mockResolvedValue({
-      models: [{ id: nb.id, name: 'Nano Banana', baseUrl: OPENROUTER, up: true }], defaultId: null,
-    });
+  it('outlines an already-added model, and removes it from there', async () => {
+    vi.mocked(ipc.qwenModelList).mockResolvedValue([{ id: nb.id, name: 'Nano Banana', baseUrl: OPENROUTER, up: false }]);
     render(<ProvidersSettingsPage />);
     await userEvent.click(screen.getByText('+ Add from the OpenRouter catalog'));
-    await screen.findByText('Added');
+    const remove = await screen.findByRole('button', { name: 'Remove Nano Banana from your list' });
+    expect(remove.textContent).toContain('In list');
+    expect(remove.closest('[data-added]')).not.toBeNull();
     expect(screen.queryByRole('button', { name: 'Add Nano Banana' })).toBeNull();
+    vi.mocked(ipc.providerRemoveModel).mockResolvedValue(undefined);
+    await userEvent.click(remove);
+    expect(ipc.providerRemoveModel).toHaveBeenCalledWith(nb.id);
   });
 
   it('switches the mode and shows today’s spend', async () => {

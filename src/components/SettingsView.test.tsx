@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as ipc from '@/lib/ipc';
@@ -107,6 +107,19 @@ describe('Settings › Recap', () => {
     await userEvent.click(within(rail).getByRole('button', { name: /Recap/ }));
     await userEvent.click(screen.getByRole('switch', { name: 'Show recaps' }));
     expect(ipc.saveSettings).toHaveBeenCalledWith(expect.objectContaining({ recapEnabled: false }));
+  });
+
+  it('says the servers are being checked until the model list answers', async () => {
+    let resolveModels: (v: ipc.QwenModels) => void = () => {};
+    vi.mocked(ipc.qwenModels).mockReturnValue(new Promise<ipc.QwenModels>((res) => { resolveModels = res; }));
+    render(<SettingsView />);
+    const rail = screen.getByRole('navigation', { name: 'Settings' });
+    await userEvent.click(within(rail).getByRole('button', { name: /Recap/ }));
+    const select = await screen.findByRole('combobox', { name: 'Recap model' });
+    expect(within(select).getByRole('option', { name: 'Checking your servers…' })).toBeDisabled();
+    resolveModels({ models: [], defaultId: null });
+    await waitFor(() =>
+      expect(within(select).queryByRole('option', { name: 'Checking your servers…' })).not.toBeInTheDocument());
   });
 
   it('lists Claude\'s models plus the user\'s own models, a down one marked', async () => {

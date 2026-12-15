@@ -77,6 +77,28 @@ describe('New session for a ticket that already has sessions', () => {
   });
 });
 
+describe('Starting a session', () => {
+  it('disables the Start button and ignores a second click and Enter while the start is pending', async () => {
+    let release: () => void = () => {};
+    const onStart = vi.fn().mockReturnValue(new Promise<void>((res) => { release = res; }));
+    render(
+      <NewSessionDialog
+        open onOpenChange={vi.fn()} defaultDir="/p" projects={['/p']} counts={new Map()}
+        onStart={onStart} onAddProject={vi.fn()}
+      />,
+    );
+    const start = screen.getByRole('button', { name: 'Start session' });
+    fireEvent.click(start);
+    expect(onStart).toHaveBeenCalledOnce();
+    expect(start).toBeDisabled();
+    fireEvent.click(start);
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Enter' });
+    expect(onStart).toHaveBeenCalledTimes(1);
+    release();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Start session' })).toBeEnabled());
+  });
+});
+
 describe('New session with Qwen', () => {
   beforeEach(() => {
     localStorage.clear();

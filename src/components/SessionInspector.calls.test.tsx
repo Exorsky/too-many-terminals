@@ -18,7 +18,7 @@ const actions: SessionActions = {
   openDirectory: vi.fn(), openInVscode: vi.fn(), sleep: vi.fn(), archive: vi.fn(), close: vi.fn(),
 };
 
-const call = (over: Partial<ipc.ProviderCall> = {}): ipc.ProviderCall => ({
+const call = (over: Partial<ipc.ProviderCall> = {}): ipc.ProviderCall => ({ id: "",
   at: '2026-12-15T10:00:00', session: 't1', model: 'm', name: 'Ask', provider: null,
   cost: 0.039, seconds: 5, prompt: 'do the thing', files: [], error: null, ...over,
 });

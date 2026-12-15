@@ -145,7 +145,7 @@ function StringChoiceRow({ title, description, value, options, disabled, onChang
   title: string;
   description: string;
   value: string;
-  options: { label: string; value: string }[];
+  options: { label: string; value: string; disabled?: boolean }[];
   disabled?: boolean;
   onChange: (next: string) => void;
 }) {
@@ -163,7 +163,7 @@ function StringChoiceRow({ title, description, value, options, disabled, onChang
         className="shrink-0 px-2 py-1 rounded-sm border border-border bg-card text-foreground text-[12px] cursor-pointer hover:border-border-hover focus:outline-none font-inherit disabled:opacity-40 disabled:cursor-default"
       >
         {options.map((o) => (
-          <option key={o.value} value={o.value}>{o.label}</option>
+          <option key={o.value} value={o.value} disabled={o.disabled}>{o.label}</option>
         ))}
       </select>
     </div>
@@ -510,18 +510,25 @@ function SessionsCategory() {
 function RecapCategory() {
   const settings = useSettings();
   const [models, setModels] = useState<ipc.QwenModel[]>([]);
+  // The servers can take seconds to answer; until then the dropdown says so
+  // rather than looking like the user has only Claude's two models.
+  const [checking, setChecking] = useState(true);
   useEffect(() => {
     let alive = true;
-    ipc.qwenModels().then((list) => { if (alive) setModels(list.models); }).catch(() => {});
+    ipc.qwenModels()
+      .then((list) => { if (alive) setModels(list.models); })
+      .catch(() => {})
+      .finally(() => { if (alive) setChecking(false); });
     return () => { alive = false; };
   }, []);
   const explain = settings.recapDetail === 'explain';
   // Claude's first, then the user's own models; a down one is still pickable —
   // it may be up by the next recap.
-  const modelOptions = [
+  const modelOptions: { label: string; value: string; disabled?: boolean }[] = [
     { label: 'Claude Sonnet 5.5', value: 'sonnet' },
     { label: 'Claude Haiku 5.5', value: 'haiku' },
     ...models.map((m) => ({ label: m.up ? m.name : `${m.name} (not answering)`, value: m.id })),
+    ...(checking ? [{ label: 'Checking your servers…', value: '__checking', disabled: true }] : []),
   ];
   return (
     <div className="flex flex-col px-5 py-4 max-w-xl">
