@@ -73,7 +73,8 @@ shells work without either.
 - **Other models through OpenRouter.** Add a key and pick models in Settings › Providers.
   An agent can call one with `tmt ask` (Claude asks for a picture, DeepSeek reviews a diff)
   within a daily limit, asking you first if you want; the call shows under its session.
-  Models that use tools run whole sessions too.
+  Models that use tools run whole sessions too, started by you or by an agent
+  (`tmt start --agent qwen --model <id>`), on the cheapest or fastest provider if you like.
 - **Agents can start each other.** From inside a session, `tmt start --agent qwen` opens
   a session in the same project and hands it your task; `wait` and `read` bring back its
   answer, `send` hands it a follow-up. The new session is listed under the one that started

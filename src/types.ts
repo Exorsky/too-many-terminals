@@ -452,11 +452,16 @@ export interface ModelPolicy {
   tools: boolean;
 }
 
+export type ProviderRouting = 'balanced' | 'cheapest' | 'fastest';
+
 export interface ProvidersSettings {
   mode: ProviderMode;
   /** What all agents together may spend in a day, in USD. */
   dailyLimitUsd: number;
   qwenMayCall: boolean;
+  /** Which provider serves a model with none pinned: OpenRouter's own
+   *  balance, the cheapest or the fastest. Calls and sessions alike. */
+  routing: ProviderRouting;
   /** By model id. */
   models: Record<string, ModelPolicy>;
 }

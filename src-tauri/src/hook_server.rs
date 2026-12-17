@@ -340,6 +340,9 @@ async fn answer_cli(msg: &HookMessage, app: &AppHandle) -> Value {
     }
     match msg.event.as_str() {
         "cli:start" => {
+            if let Err(refused) = paid_session(app, &msg.tab_id, &data).await {
+                return refused;
+            }
             let mut request = data.clone();
             request["parentTabId"] = json!(msg.tab_id);
             let reply = ask_app(app, "cli-start", request).await;
@@ -439,6 +442,46 @@ async fn provider_context(app: &AppHandle, tab: &str) -> Result<(crate::settings
     Ok((settings, caller))
 }
 
+/// `tmt start --model <OpenRouter model>`: a whole session on the person's
+/// key, billed per request as it works. The same rules as a call: a model
+/// agents may use, a Qwen caller only if allowed, and in "Ask me in the app"
+/// a card first. A local model costs nothing and passes. See providers.md.
+async fn paid_session(app: &AppHandle, tab: &str, data: &Value) -> Result<(), Value> {
+    let Some(id) = data.get("model").and_then(Value::as_str) else { return Ok(()) };
+    let Some(model) = crate::qwen::parse(&crate::qwen::read_settings()).models.into_iter().find(|m| m.id == id) else { return Ok(()) };
+    if !model.base_url.contains("openrouter.ai") {
+        return Ok(());
+    }
+    let (settings, _) = provider_context(app, tab).await?;
+    let Some(policy) = settings.models.get(id).filter(|p| p.agents) else {
+        return Err(json!({ "error": format!("{} isn't open to agents; the person turns it on in Settings › Providers", model.name) }));
+    };
+    if policy.makes_images || !policy.tools {
+        return Err(json!({ "error": format!("{} can't run a session: it doesn't call tools", model.name) }));
+    }
+    if settings.daily_limit_usd <= 0.0 {
+        return Err(json!({ "error": "the person's daily limit is 0: no paid model runs for agents today" }));
+    }
+    if settings.mode != "app" {
+        return Ok(());
+    }
+    let priced = crate::providers::catalog(&model.base_url).await.ok().and_then(|c| c.into_iter().find(|c| c.id == id));
+    let spent = ledger().map(|l| crate::providers::spent_on(&crate::providers::calls(&l), crate::providers::today())).unwrap_or(0.0);
+    let request = json!({
+        "kind": "session", "model": id, "name": model.name, "provider": null,
+        "prompt": data.get("prompt").and_then(Value::as_str).unwrap_or_default(),
+        "images": [], "imageBytes": [], "out": null, "estimate": 0, "maxUsd": null,
+        "spentToday": spent, "dailyLimitUsd": settings.daily_limit_usd,
+        "usdPerMillion": priced.map(|c| json!({ "in": c.prompt * 1e6, "out": c.completion * 1e6 })),
+    });
+    let answer = ask_app_for(app, "cli-request", json!({ "tabId": tab, "op": "approve", "data": request }), APPROVAL_TIMEOUT).await;
+    if answer.get("allowed").and_then(Value::as_bool) == Some(true) {
+        return Ok(());
+    }
+    let why = answer.get("error").and_then(Value::as_str).unwrap_or("the person declined this session");
+    Err(json!({ "error": "denied", "detail": why }))
+}
+
 fn ledger() -> Option<std::path::PathBuf> {
     dirs::home_dir().map(|h| crate::providers::ledger_path(&h))
 }
@@ -459,6 +502,7 @@ async fn models(app: &AppHandle, tab: &str) -> Value {
         let mut row = json!({
             "id": m.id, "name": m.name,
             "makes": if policy.makes_images { "pictures and text" } else { "text" },
+            "session": policy.tools && !policy.makes_images,
             "aboutPerCall": crate::providers::estimate(priced.as_ref(), &past, 2000, 0).map(|e| (e * 10000.0).round() / 10000.0),
         });
         if let Some(c) = &priced {
@@ -560,6 +604,7 @@ async fn ask_model(app: &AppHandle, tab: &str, data: &Value) -> Value {
         prompt: &prompt,
         images: &images,
         provider: provider.as_deref(),
+        routing: &settings.routing,
         makes_images: policy.makes_images,
         max_tokens: max_usd.and_then(|m| priced.as_ref().and_then(|c| p::max_tokens(c, m, prompt.len()))),
     }) {

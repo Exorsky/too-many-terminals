@@ -199,7 +199,7 @@ describe('New session with Qwen', () => {
     });
     patchSettings({
       providers: {
-        mode: 'ask', dailyLimitUsd: 2, qwenMayCall: true,
+        mode: 'ask', dailyLimitUsd: 2, qwenMayCall: true, routing: 'balanced',
         models: { nb: { agents: true, provider: '', makesImages: true, tools: true } },
       },
     });
@@ -218,7 +218,7 @@ describe('New session with Qwen', () => {
     });
     patchSettings({
       providers: {
-        mode: 'ask', dailyLimitUsd: 2, qwenMayCall: true,
+        mode: 'ask', dailyLimitUsd: 2, qwenMayCall: true, routing: 'balanced',
         models: { img: { agents: true, provider: '', makesImages: true, tools: false } },
       },
     });

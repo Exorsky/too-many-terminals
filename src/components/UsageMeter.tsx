@@ -295,6 +295,17 @@ export default function UsageMeter({ tabs, onOpenLogbook, onOpenProviders }: {
                   <span className="text-right font-mono tabular-nums">{usd(keyToday.used)}/{usd(keyToday.limit)}</span>
                 </div>
               )}
+              {budget.key.limits?.credits && (() => {
+                const c = budget.key.limits.credits;
+                const pct = c.total > 0 ? (c.used / c.total) * 100 : 100;
+                return (
+                  <div className={row}>
+                    <span className="text-muted-foreground">Balance</span>
+                    <Bar percent={pct} level={c.left < 1 ? 2 : c.left < 5 ? 1 : 0} className="w-full" />
+                    <span className="text-right font-mono tabular-nums">{usd(c.left)} left</span>
+                  </div>
+                );
+              })()}
               <div className={row}>
                 <span className="text-muted-foreground">Agents today</span>
                 <Bar percent={agentsPct} level={levelOf(agentsPct)} className="w-full" />

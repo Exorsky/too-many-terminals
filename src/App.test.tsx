@@ -1182,6 +1182,18 @@ describe('an agent using the app (tmt)', () => {
     expect((reply.sessions as unknown[]).length).toBe(3);
   });
 
+  it('shows today’s calls from the log after a restart', async () => {
+    const at = new Date(Date.now() - 5 * 60_000).toISOString();
+    const call = { at, session: 'tab-alpha', model: 'd', name: 'DeepSeek: V4', provider: null, cost: 0.002, seconds: 3, prompt: '', files: [], error: null };
+    vi.mocked(ipc.providerCalls).mockResolvedValue({ calls: [{ ...call, id: 'a' }, { ...call, id: 'b', error: '429' }], spentToday: 0.004 });
+    render(<App />);
+    await screen.findAllByText('Alpha');
+    const total = await waitFor(() => document.querySelector('[data-model-call="total"]') as HTMLElement);
+    expect(total.textContent).toContain('2 model calls');
+    expect(total.textContent).toContain('1 failed');
+    vi.mocked(ipc.providerCalls).mockResolvedValue({ calls: [], spentToday: 0 });
+  });
+
   it('shows a model call under the session that made it, running and then done', async () => {
     render(<App />);
     await screen.findAllByText('Alpha');

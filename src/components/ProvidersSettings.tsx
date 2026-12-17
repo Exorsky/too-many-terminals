@@ -3,7 +3,7 @@ import { Check, Image as ImageIcon, Loader2, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { patchSettings, useSettings } from '@/lib/settings-store';
 import * as ipc from '@/lib/ipc';
-import type { ModelPolicy, ProviderMode } from '@/types';
+import type { ModelPolicy, ProviderMode, ProviderRouting } from '@/types';
 import Switch from './ui/switch';
 import { usd } from './ApprovalCard';
 
@@ -16,6 +16,12 @@ const MODES: { value: ProviderMode; label: string; hint: string }[] = [
   { value: 'ask', label: 'Agent asks in chat', hint: 'Before a call the agent tells you the model, what for and the cost, and waits for your yes.' },
   { value: 'app', label: 'Ask me in the app', hint: 'Each call waits for Allow on a card in the session; the row shows it like a permission prompt.' },
   { value: 'free', label: "Don't ask", hint: 'Agents call when the task needs it, within the daily limit.' },
+];
+
+const ROUTING: { value: ProviderRouting; label: string; hint: string }[] = [
+  { value: 'balanced', label: 'Balanced', hint: 'OpenRouter picks, weighing price, speed and reliability: cheaper providers get most requests.' },
+  { value: 'cheapest', label: 'Cheapest', hint: 'The cheapest provider first; slower ones included.' },
+  { value: 'fastest', label: 'Fastest', hint: 'The fastest provider first, even when it costs more.' },
 ];
 
 const button = 'h-7 px-3 rounded-sm border border-border bg-transparent text-[12.5px] text-dim cursor-pointer hover:border-border-hover hover:text-foreground disabled:opacity-40 disabled:cursor-default';
@@ -101,6 +107,7 @@ function KeyRow() {
         <div className="mt-1.5 text-[11.5px] text-muted-foreground">
           {limits.limit != null ? `Key limit $${limits.limit}${limits.reset ? ` / ${limits.reset}` : ''} · ${usd(limits.remaining ?? 0)} left` : 'No limit on this key'}
           {limits.expiresAt ? ` · expires ${limits.expiresAt.slice(0, 10)}` : ''}
+          {limits.credits ? ` · balance ${usd(limits.credits.left)}` : ''}
         </div>
       )}
       {error && <div className="mt-1.5 text-[11.5px] text-destructive">{error}</div>}
@@ -377,6 +384,29 @@ export default function ProvidersSettingsPage() {
           ))}
         </div>
         <div className="mt-1.5 text-[12px] text-muted-foreground">{MODES.find((m) => m.value === p.mode)?.hint}</div>
+      </Section>
+      <Section title="Which provider">
+        <div role="radiogroup" aria-label="Which provider" className="flex rounded-sm border border-border overflow-hidden w-fit">
+          {ROUTING.map((r) => (
+            <button
+              key={r.value}
+              type="button"
+              role="radio"
+              aria-checked={(p.routing ?? 'balanced') === r.value}
+              onClick={() => setProviders({ routing: r.value })}
+              className={cn(
+                'h-7 px-3 border-none border-r border-border bg-transparent text-[12.5px] cursor-pointer font-inherit',
+                (p.routing ?? 'balanced') === r.value ? 'bg-selected text-foreground' : 'text-dim hover:bg-hover',
+              )}
+            >
+              {r.label}
+            </button>
+          ))}
+        </div>
+        <div className="mt-1.5 text-[12px] text-muted-foreground">
+          {ROUTING.find((r) => r.value === (p.routing ?? 'balanced'))?.hint} For agents&apos; calls and sessions on OpenRouter
+          models; a model with its own provider keeps it.
+        </div>
       </Section>
       <Section title="Daily limit for agents">
         <div className="flex items-center gap-2">

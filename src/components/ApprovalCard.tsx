@@ -17,6 +17,10 @@ export interface Approval {
   maxUsd: number | null;
   spentToday: number;
   dailyLimitUsd: number;
+  /** A whole session on the model (`tmt start --model`), not one call: no
+   *  price up front, only the model's rates. */
+  kind?: 'call' | 'session';
+  usdPerMillion?: { in: number; out: number } | null;
 }
 
 export type Decision = 'once' | 'session' | 'deny';
@@ -36,17 +40,23 @@ export function ApprovalCard({ approval, onDecide }: { approval: Approval; onDec
   const first = useRef<HTMLButtonElement>(null);
   useEffect(() => first.current?.focus(), [approval.requestId]);
   const after = approval.spentToday + approval.estimate;
+  const session = approval.kind === 'session';
+  const rate = (n: number) => `$${n < 10 ? n.toFixed(2) : n.toFixed(0)}`;
   return (
     <div
       role="alertdialog"
-      aria-label={`Allow a call to ${approval.name}?`}
+      aria-label={session ? `Allow a session on ${approval.name}?` : `Allow a call to ${approval.name}?`}
       onKeyDown={(e) => { if (e.key === 'Escape') onDecide('deny'); }}
       className="absolute left-3 right-3 bottom-3 z-20 max-w-[640px] mx-auto rounded-md border border-attention/60 bg-card shadow-lg"
     >
       <div className="flex items-center gap-2 px-3.5 h-9 border-b border-border">
         <span className="size-2 rounded-full bg-attention" />
-        <span className="text-[13px] text-foreground">Wants to call {approval.name}</span>
-        <span className="ml-auto font-mono text-[11.5px] text-muted-foreground">≈{usd(approval.estimate)}</span>
+        <span className="text-[13px] text-foreground">{session ? `Wants to start a session on ${approval.name}` : `Wants to call ${approval.name}`}</span>
+        <span className="ml-auto font-mono text-[11.5px] text-muted-foreground">
+          {session
+            ? approval.usdPerMillion ? `${rate(approval.usdPerMillion.in)} / ${rate(approval.usdPerMillion.out)} per 1M` : ''
+            : `≈${usd(approval.estimate)}`}
+        </span>
       </div>
       <div className="px-3.5 py-2.5 flex flex-col gap-1.5 text-[12px]">
         <div className="font-mono text-[11px] text-muted-foreground">
@@ -59,9 +69,16 @@ export function ApprovalCard({ approval, onDecide }: { approval: Approval; onDec
           </div>
         )}
         {approval.out && <div className="text-muted-foreground">Writes {approval.out}</div>}
-        <div className={cn('text-muted-foreground', after > approval.dailyLimitUsd * 0.8 && 'text-warning')}>
-          Today {usd(approval.spentToday)} of {usd(approval.dailyLimitUsd)} · after this ≈{usd(after)}
-        </div>
+        {session ? (
+          <div className="text-muted-foreground">
+            It works on its own and is billed per request until it stops; the daily limit doesn&apos;t hold it. Its
+            spend shows on the OpenRouter chip.
+          </div>
+        ) : (
+          <div className={cn('text-muted-foreground', after > approval.dailyLimitUsd * 0.8 && 'text-warning')}>
+            Today {usd(approval.spentToday)} of {usd(approval.dailyLimitUsd)} · after this ≈{usd(after)}
+          </div>
+        )}
       </div>
       <div className="flex items-center gap-2 px-3.5 pb-3">
         <button ref={first} type="button" className={cn(button, 'text-foreground')} onClick={() => onDecide('once')}>Allow</button>

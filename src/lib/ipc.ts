@@ -125,7 +125,9 @@ export interface ProviderKeyStatus {
   /** "keychain" (the OS's store), "environment", "file" or null for none. */
   source: 'keychain' | 'environment' | 'file' | null;
   mask: string | null;
-  limits: { limit: number | null; remaining: number | null; reset: string | null; usageToday: number | null; expiresAt: string | null } | null;
+  limits: { limit: number | null; remaining: number | null; reset: string | null; usageToday: number | null; expiresAt: string | null;
+    /** The account's credits (USD); null when this key may not see them. */
+    credits?: { total: number; used: number; left: number } | null } | null;
 }
 
 export function providerKeyStatus(envKey: string, baseUrl: string): Promise<ProviderKeyStatus> {

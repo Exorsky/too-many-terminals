@@ -1,5 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ApprovalCard, usd, type Approval } from './ApprovalCard';
 
 const approval: Approval = {
@@ -9,6 +9,16 @@ const approval: Approval = {
 };
 
 describe('ApprovalCard', () => {
+  afterEach(cleanup);
+
+  it('asks for a whole session with the model’s rates, not a price', () => {
+    render(<ApprovalCard approval={{ ...approval, kind: 'session', name: 'DeepSeek V4.1', images: [], imageBytes: [], out: null, estimate: 0, usdPerMillion: { in: 0.14, out: 0.28 } }} onDecide={vi.fn()} />);
+    expect(screen.getByText('Wants to start a session on DeepSeek V4.1')).toBeInTheDocument();
+    expect(screen.getByText('$0.14 / $0.28 per 1M')).toBeInTheDocument();
+    expect(screen.getByText(/billed per request until it stops/)).toBeInTheDocument();
+    expect(screen.queryByText(/after this/)).toBeNull();
+  });
+
   it('shows what would be sent and where it goes, and answers', () => {
     const onDecide = vi.fn();
     render(<ApprovalCard approval={approval} onDecide={onDecide} />);

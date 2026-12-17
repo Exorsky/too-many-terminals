@@ -111,6 +111,48 @@ What a call goes through (`hook_server::ask_model`), in order:
 | `app` **Ask me in the app** | The call waits (up to 10 minutes) on a card in the session: the prompt, the files it sends and writes, the cost, today's spend. The row shows it like a permission prompt, with a notification. **Allow**, **Allow … for this session** (until the app restarts), **Deny** (Esc). |
 | `free` **Don't ask** | Agents call when the task needs it, within the daily limit. |
 
+## A session on another model, started by an agent
+
+`tmt start --agent qwen --model <id> <task>` opens a whole session on an
+OpenRouter model: it runs in Qwen Code, with its tools, and works the task
+like any agent, `wait`/`read`/`send` included. `tmt models` marks the models
+that can (`session: true`: Agents on, calls tools, not a picture model), and
+the guide says so only when there is one.
+
+It is billed per request for as long as it works, so the daily limit can't
+hold it; the same rules as a call apply instead (`hook_server::paid_session`):
+the model must be on for agents, a Qwen caller needs **Qwen may call**, a
+limit of 0 refuses it, and in **Ask me in the app** a card asks first, with
+the task and the model's rates per million tokens. Its spend shows in the
+OpenRouter chip (the key's spend), not in the calls' total. A local model
+costs nothing and needs none of this.
+
+## Balance
+
+With the key's limits (`GET /key`) the app asks `GET /credits` and shows what
+is left on the account, bought minus spent (`providers::key_limits`), in the
+usage panel's OpenRouter section (amber under $5, red under $1) and next to
+the key in Settings. An organization's non-admin key can't see the account's
+credits (403), so the line just isn't there.
+
+## Which provider
+
+`providers.routing`, Settings › Providers › **Which provider**, for a model
+with no provider pinned:
+
+| Setting | `tmt ask` sends | A session runs on |
+| --- | --- | --- |
+| `balanced` (default) | nothing: OpenRouter's own routing, which weighs effective price, speed and reliability and sends most traffic to the providers close to the best | the model's id |
+| `cheapest` | `provider: { sort: "price" }` | `<id>:floor` |
+| `fastest` | `provider: { sort: "throughput" }` | `<id>:nitro` |
+
+Qwen Code sends nothing but a model id, so a session takes OpenRouter's
+suffix shortcut: the app adds a copy of the model's entry under that id to
+`~/.qwen/settings.json` the first time (`qwen::routed_model`, named
+"… (cheapest)"), keeps the copies out of its own lists, and removes them
+with the model. A pinned provider still wins for calls; sessions can't pin
+one.
+
 ## In the sidebar
 
 A session's calls show under its row, in at most two lines however many it makes (`src/lib/model-calls.ts`, `forSession`):

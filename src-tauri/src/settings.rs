@@ -92,6 +92,10 @@ pub struct ProvidersSettings {
     pub daily_limit_usd: f64,
     /// Whether Qwen sessions may call models too.
     pub qwen_may_call: bool,
+    /// Which provider serves a model that has none pinned: "balanced"
+    /// (OpenRouter's own choice, weighing price, speed and reliability),
+    /// "cheapest" or "fastest". For `tmt ask` and for sessions alike.
+    pub routing: String,
     /// By model id (as in `~/.qwen/settings.json`): what the app knows of it.
     pub models: BTreeMap<String, ModelPolicy>,
 }
@@ -112,7 +116,7 @@ pub struct ModelPolicy {
 
 impl Default for ProvidersSettings {
     fn default() -> Self {
-        Self { mode: "ask".to_string(), daily_limit_usd: 2.0, qwen_may_call: true, models: BTreeMap::new() }
+        Self { mode: "ask".to_string(), daily_limit_usd: 2.0, qwen_may_call: true, routing: "balanced".to_string(), models: BTreeMap::new() }
     }
 }
 

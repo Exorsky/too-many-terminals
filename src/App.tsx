@@ -337,6 +337,11 @@ export default function App() {
   useEffect(() => {
     const a = ipc.onProviderCallStart((s) => setModelCalls((rows) => started(rows, s)));
     const b = ipc.onProviderCall((c) => setModelCalls((rows) => ended(rows, c)));
+    // Today's calls from the log, so a restart doesn't hide what was spent.
+    const today = new Date().toDateString();
+    ipc.providerCalls(null).then(({ calls }) => setModelCalls((rows) => [...calls].reverse()
+      .filter((c) => new Date(c.at).toDateString() === today && !rows.some((r) => r.id && r.id === c.id))
+      .reduce((acc, c) => ended(acc, c, Date.parse(c.at)), rows))).catch(() => {});
     return () => { a.then((fn) => fn()); b.then((fn) => fn()); };
   }, []);
   /** The session on screen right now, as a set of one — read by the
@@ -654,7 +659,7 @@ export default function App() {
         approvalsRef.current.set(req.tabId, a);
         setApprovals((m) => new Map(m).set(req.tabId, a));
         // The row asks like a permission prompt does, and so does the notification.
-        const detail = `Wants ${a.name} · ≈${usd(a.estimate)}`;
+        const detail = a.kind === 'session' ? `Wants a session on ${a.name}` : `Wants ${a.name} · ≈${usd(a.estimate)}`;
         const prev = prevStatusRef.current.get(req.tabId);
         prevStatusRef.current.set(req.tabId, 'requires_response');
         dispatch({ type: 'status', tabId: req.tabId, status: 'requires_response', detail });
