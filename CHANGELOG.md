@@ -11,6 +11,16 @@ listed here; see `git log` for the full history.
 
 ## [Unreleased]
 
+### Added
+
+- **Agents can start a session on an OpenRouter model.** `tmt start --agent qwen
+  --model <id>` hands a task to, say, DeepSeek, working with Qwen Code's tools.
+  Only on models open to agents, and in "Ask me in the app" a card asks first,
+  showing the task and the model's rates.
+- **Which provider: balanced, cheapest or fastest.** Settings › Providers
+  chooses how OpenRouter picks a provider for a model with none pinned, for
+  agents' calls and sessions alike. Balanced is OpenRouter's own routing.
+
 ## [0.36.0] - 2026-12-15
 
 ### Added

@@ -418,8 +418,20 @@ pub struct Request<'a> {
     pub prompt: &'a str,
     pub images: &'a [Image],
     pub provider: Option<&'a str>,
+    /// Settings › Providers › routing; used when no provider is pinned.
+    pub routing: &'a str,
     pub makes_images: bool,
     pub max_tokens: Option<u64>,
+}
+
+/// OpenRouter's `provider.sort` for a routing setting; None leaves the choice
+/// to OpenRouter.
+pub fn sort_by(routing: &str) -> Option<&'static str> {
+    match routing {
+        "cheapest" => Some("price"),
+        "fastest" => Some("throughput"),
+        _ => None,
+    }
 }
 
 /// The `/chat/completions` body for one call.
@@ -440,6 +452,8 @@ pub fn body(r: &Request) -> Result<Value, String> {
     }
     if let Some(p) = r.provider {
         body["provider"] = json!({ "order": [p], "allow_fallbacks": false });
+    } else if let Some(sort) = sort_by(r.routing) {
+        body["provider"] = json!({ "sort": sort });
     }
     if let Some(n) = r.max_tokens {
         body["max_tokens"] = json!(n);
@@ -687,12 +701,15 @@ mod tests {
         let img = tmp.path().join("a.png");
         std::fs::write(&img, [1u8, 2, 3]).unwrap();
         let images = vec![input_file(tmp.path(), Path::new("a.png")).unwrap()];
-        let b = body(&Request { model: "m", prompt: "hi", images: &images, provider: Some("wafer/mxfp4"), makes_images: true, max_tokens: Some(10) }).unwrap();
+        let b = body(&Request { model: "m", prompt: "hi", images: &images, provider: Some("wafer/mxfp4"), routing: "cheapest", makes_images: true, max_tokens: Some(10) }).unwrap();
         assert_eq!(b["provider"], json!({ "order": ["wafer/mxfp4"], "allow_fallbacks": false }));
         assert_eq!(b["modalities"], json!(["image", "text"]));
         assert_eq!(b["messages"][0]["content"][1]["image_url"]["url"], "data:image/png;base64,AQID");
         assert_eq!(b["max_tokens"], 10);
-        let plain = body(&Request { model: "m", prompt: "hi", images: &[], provider: None, makes_images: false, max_tokens: None }).unwrap();
+        let plain = body(&Request { model: "m", prompt: "hi", images: &[], provider: None, routing: "balanced", makes_images: false, max_tokens: None }).unwrap();
+        assert!(plain.get("provider").is_none());
+        let cheap = body(&Request { model: "m", prompt: "hi", images: &[], provider: None, routing: "cheapest", makes_images: false, max_tokens: None }).unwrap();
+        assert_eq!(cheap["provider"], json!({ "sort": "price" }));
         assert_eq!(plain["messages"][0]["content"], "hi");
         assert!(plain.get("provider").is_none() && plain.get("modalities").is_none());
     }
@@ -723,7 +740,7 @@ mod tests {
         let base = "https://openrouter.ai/api/v1";
         let model = "deepseek/deepseek-v4.1-flash-1214";
         let priced = catalog(base).await.unwrap().into_iter().find(|m| m.id == model).unwrap();
-        let b = body(&Request { model, prompt: "Answer with one word: the capital of Latvia.", images: &[], provider: Some("wafer/mxfp4"),
+        let b = body(&Request { model, prompt: "Answer with one word: the capital of Latvia.", images: &[], provider: Some("wafer/mxfp4"), routing: "balanced",
             makes_images: false, max_tokens: max_tokens(&priced, 0.0005, 60) }).unwrap();
         let a = parse_answer(&send(base, &key, &b).await.map_err(|f| f.message).unwrap()).unwrap();
         eprintln!("{a:?}");

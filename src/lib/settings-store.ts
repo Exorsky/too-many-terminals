@@ -36,7 +36,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   recapModel: 'sonnet',
   recapLanguage: '',
   recapTopics: true,
-  providers: { mode: 'ask', dailyLimitUsd: 2, qwenMayCall: true, models: {} },
+  providers: { mode: 'ask', dailyLimitUsd: 2, qwenMayCall: true, routing: 'balanced', models: {} },
 };
 
 let current: AppSettings = { ...DEFAULT_SETTINGS };

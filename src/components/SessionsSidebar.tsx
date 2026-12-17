@@ -275,7 +275,7 @@ function ModelCallRows({ tabId, calls, depth, onOpen }: { tabId: string; calls: 
             {elbow}
             <span className="shrink-0 w-[7px] h-[7px] rounded-full bg-attention animate-pulse" aria-label="Waiting for you" />
             <span className="flex-1 truncate">{line.call.name}<span className={rest}> · wants you{line.running ? ` · ${line.running} running` : ''}</span></span>
-            <span className={meta}>≈{usd(line.call.cost)}</span>
+            <span className={meta}>{line.call.cost > 0 ? `≈${usd(line.call.cost)}` : 'session'}</span>
           </div>
         );
         if (line.kind === 'running') {

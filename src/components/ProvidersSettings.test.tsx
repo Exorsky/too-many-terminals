@@ -64,6 +64,14 @@ describe('Settings › Providers', () => {
     expect(ipc.providerRemoveModel).toHaveBeenCalledWith(nb.id);
   });
 
+  it('picks how providers are chosen', async () => {
+    render(<ProvidersSettingsPage />);
+    expect(screen.getByRole('radio', { name: 'Balanced' })).toHaveAttribute('aria-checked', 'true');
+    await userEvent.click(screen.getByRole('radio', { name: 'Cheapest' }));
+    expect(getSettings().providers.routing).toBe('cheapest');
+    expect(screen.getByText(/The cheapest provider first/)).toBeInTheDocument();
+  });
+
   it('switches the mode and shows today’s spend', async () => {
     render(<ProvidersSettingsPage />);
     await userEvent.click(screen.getByText('Ask me in the app'));

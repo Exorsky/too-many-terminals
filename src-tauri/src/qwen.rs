@@ -72,8 +72,46 @@ pub fn add_model(path: &std::path::Path, id: &str, name: &str, base_url: &str, e
 
 pub fn remove_model(path: &std::path::Path, id: &str) -> Result<(), String> {
     let mut settings = read_or_empty(path)?;
-    list_mut(&mut settings)?.retain(|m| m.get("id").and_then(Value::as_str) != Some(id));
+    // Its routed copies go with it.
+    list_mut(&mut settings)?.retain(|m| m.get("id").and_then(Value::as_str).map_or(true, |m| base_id(m) != id));
     write(path, &settings)
+}
+
+/// OpenRouter's routing shortcuts: a model id ending in `:floor` goes to its
+/// cheapest provider, `:nitro` to its fastest. Qwen Code sends nothing but
+/// the id, so a session routed that way runs on a copy of the model's entry
+/// under that id, kept out of the app's own lists.
+const ROUTED: [(&str, &str); 2] = [("cheapest", ":floor"), ("fastest", ":nitro")];
+
+fn base_id(id: &str) -> &str {
+    ROUTED.iter().find_map(|(_, s)| id.strip_suffix(s)).unwrap_or(id)
+}
+
+/// The id to start a Qwen session on `id` with, under `routing` (Settings ›
+/// Providers): the id itself, or its routed copy's, added to the file if
+/// it isn't there yet. Only an OpenRouter model is routed.
+pub fn routed_model(path: &std::path::Path, id: &str, routing: &str) -> Result<String, String> {
+    let Some(&(_, suffix)) = ROUTED.iter().find(|(r, _)| *r == routing) else { return Ok(id.to_string()) };
+    let mut settings = read_or_empty(path)?;
+    let list = list_mut(&mut settings)?;
+    let Some(entry) = list.iter().find(|m| m.get("id").and_then(Value::as_str) == Some(id)).cloned() else { return Ok(id.to_string()) };
+    if !entry.get("baseUrl").and_then(Value::as_str).is_some_and(|u| u.contains("openrouter.ai")) {
+        return Ok(id.to_string());
+    }
+    let routed = format!("{id}{suffix}");
+    if !list.iter().any(|m| m.get("id").and_then(Value::as_str) == Some(routed.as_str())) {
+        let mut copy = entry;
+        let name = copy.get("name").and_then(Value::as_str).unwrap_or(id).to_string();
+        copy["id"] = serde_json::json!(routed);
+        copy["name"] = serde_json::json!(format!("{name} ({routing})"));
+        list.push(copy);
+        write(path, &settings)?;
+    }
+    Ok(routed)
+}
+
+pub fn routed_user_model(id: &str, routing: &str) -> Result<String, String> {
+    routed_model(&settings_path()?, id, routing)
 }
 
 pub fn add_user_model(id: &str, name: &str, base_url: &str, env_key: &str) -> Result<(), String> {
@@ -138,6 +176,9 @@ pub fn parse(settings: &Value) -> QwenModels {
         .flatten()
         .filter_map(|entry| {
             let id = entry.get("id")?.as_str()?.to_string();
+            if base_id(&id) != id {
+                return None; // a routed copy: see routed_model
+            }
             let base_url = entry.get("baseUrl")?.as_str()?.trim_end_matches('/').to_string();
             let name = entry.get("name").and_then(Value::as_str).unwrap_or(&id).to_string();
             let env_key = entry.get("envKey").and_then(Value::as_str).map(str::to_string);
@@ -188,6 +229,29 @@ where
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_routed_session_runs_on_a_hidden_copy_of_the_model() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("settings.json");
+        add_model(&path, "deepseek/v4", "DeepSeek V4", "https://openrouter.ai/api/v1", "OPENROUTER_API_KEY").unwrap();
+        add_model(&path, "local", "Local", "http://127.0.0.1:8081/v1", "BASALT_API_KEY").unwrap();
+        assert_eq!(routed_model(&path, "deepseek/v4", "balanced").unwrap(), "deepseek/v4");
+        assert_eq!(routed_model(&path, "local", "cheapest").unwrap(), "local", "only OpenRouter routes");
+        assert_eq!(routed_model(&path, "deepseek/v4", "cheapest").unwrap(), "deepseek/v4:floor");
+        assert_eq!(routed_model(&path, "deepseek/v4", "cheapest").unwrap(), "deepseek/v4:floor", "added once");
+        let raw: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let list = raw["modelProviders"]["openai"].as_array().unwrap();
+        assert_eq!(list.len(), 3);
+        assert_eq!(list[2]["envKey"], "OPENROUTER_API_KEY");
+        assert_eq!(list[2]["name"], "DeepSeek V4 (cheapest)");
+        let ids: Vec<String> = parse(&raw).models.into_iter().map(|m| m.id).collect();
+        assert_eq!(ids, ["deepseek/v4", "local"], "the copy stays out of the lists");
+        routed_model(&path, "deepseek/v4", "fastest").unwrap();
+        remove_model(&path, "deepseek/v4").unwrap();
+        let raw: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(raw["modelProviders"]["openai"].as_array().unwrap().len(), 1, "its copies go with it");
+    }
 
     #[test]
     fn a_worker_runs_without_memory_subagents() {

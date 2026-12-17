@@ -564,10 +564,16 @@ pub fn guide(providers: &crate::settings::ProvidersSettings) -> String {
         "free" => "call it only when they asked or it clearly serves the task.",
         _ => "before a call, tell them which model, what for and about what it costs, and wait for their yes.",
     };
+    let session = if providers.models.values().any(|m| m.agents && m.tools && !m.makes_images) {
+        " A model marked `session: true` can also work a whole task as an agent: `tmt start --agent qwen --model <id> <task>` \
+(then `wait`/`read` as usual). It is billed per request while it works and isn't held by the daily limit, so the same rule applies."
+    } else {
+        ""
+    };
     format!(
         "{GUIDE}\n- `tmt models`: other models you may call (pictures, a second opinion) and their prices; \
 `tmt ask --model <id> [--image F] [--out F] <prompt>` makes one call and returns its answer, files and cost. \
-It spends the person's money: {before}"
+It spends the person's money: {before}{session}"
     )
 }
 
@@ -657,6 +663,9 @@ mod tests {
         assert!(guide(&p).contains("wait for their yes"));
         p.mode = "app".into();
         assert!(guide(&p).contains("the app asks the person first"));
+        assert!(!guide(&p).contains("tmt start --agent qwen --model"), "no model can work a session");
+        p.models.insert("t".into(), crate::settings::ModelPolicy { agents: true, tools: true, ..Default::default() });
+        assert!(guide(&p).contains("tmt start --agent qwen --model"));
         assert!(guide(&p).len() < 3000);
     }
 

@@ -57,8 +57,14 @@ pub fn pty_spawn(
     // Absent means Claude, so every caller from before Qwen stays as it was.
     let qwen = kind == "claude" && agent.as_deref() == Some("qwen");
     let fork = fork_session.unwrap_or(false);
+    // An OpenRouter model goes to the provider Settings › Providers › routing
+    // asks for; if the copy can't be written, it runs as OpenRouter chooses.
+    let routed = match (&model, qwen) {
+        (Some(id), true) => crate::qwen::routed_user_model(id, &load_settings().providers.routing).ok(),
+        _ => None,
+    };
     let (program, args) = if qwen {
-        cli_command(platform, "qwen", &qwen_flags(model.as_deref(), resume_session_id.as_deref(), fork))
+        cli_command(platform, "qwen", &qwen_flags(routed.as_deref().or(model.as_deref()), resume_session_id.as_deref(), fork))
     } else if kind == "claude" {
         let flags = resume_session_id
             .as_deref()
