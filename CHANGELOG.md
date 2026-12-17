@@ -17,6 +17,8 @@ listed here; see `git log` for the full history.
   --model <id>` hands a task to, say, DeepSeek, working with Qwen Code's tools.
   Only on models open to agents, and in "Ask me in the app" a card asks first,
   showing the task and the model's rates.
+- **OpenRouter balance.** The usage panel and Settings › Providers show what's
+  left on the account (bought minus spent), when the key may see it.
 - **Which provider: balanced, cheapest or fastest.** Settings › Providers
   chooses how OpenRouter picks a provider for a model with none pinned, for
   agents' calls and sessions alike. Balanced is OpenRouter's own routing.

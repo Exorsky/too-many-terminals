@@ -107,6 +107,7 @@ function KeyRow() {
         <div className="mt-1.5 text-[11.5px] text-muted-foreground">
           {limits.limit != null ? `Key limit $${limits.limit}${limits.reset ? ` / ${limits.reset}` : ''} · ${usd(limits.remaining ?? 0)} left` : 'No limit on this key'}
           {limits.expiresAt ? ` · expires ${limits.expiresAt.slice(0, 10)}` : ''}
+          {limits.credits ? ` · balance ${usd(limits.credits.left)}` : ''}
         </div>
       )}
       {error && <div className="mt-1.5 text-[11.5px] text-destructive">{error}</div>}

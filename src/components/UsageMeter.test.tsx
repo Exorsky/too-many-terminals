@@ -24,7 +24,7 @@ beforeEach(() => {
     available: true, session: { percent: 42, resetsAtIso: IN_2H }, week: { percent: 18, resetsAtIso: IN_3D }, fetchedAtMs: Date.now(), fromCache: false,
   });
   vi.mocked(ipc.providerKeyStatus).mockResolvedValue({
-    source: 'keychain', mask: 'sk-or-…abc', limits: { limit: 10, remaining: 9.5, reset: 'daily', usageToday: 0.5, expiresAt: '2026-12-16T17:01:00Z' },
+    source: 'keychain', mask: 'sk-or-…abc', limits: { limit: 10, remaining: 9.5, reset: 'daily', usageToday: 0.5, expiresAt: '2026-12-16T17:01:00Z', credits: { total: 10, used: 2.5, left: 7.5 } },
   });
   vi.mocked(ipc.providerCalls).mockResolvedValue({ calls: [], spentToday: 0.12 });
   vi.mocked(ipc.onProviderCall).mockResolvedValue(() => {});
@@ -87,6 +87,7 @@ describe('UsageMeter', () => {
     expect(await within(panel).findByText('148K/200K')).toBeInTheDocument();
     expect(within(panel).getByText('256K/1M')).toBeInTheDocument();
     expect(within(panel).getByText('$0.500/$10.00')).toBeInTheDocument();
+    expect(within(panel).getByText('$7.50 left')).toBeInTheDocument();
     expect(within(panel).getByText('$0.120/$2.00')).toBeInTheDocument();
     expect(within(panel).getByText('48K/131K')).toBeInTheDocument();
     expect(within(panel).getByText('96 t/s')).toBeInTheDocument();

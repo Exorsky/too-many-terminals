@@ -127,6 +127,14 @@ the task and the model's rates per million tokens. Its spend shows in the
 OpenRouter chip (the key's spend), not in the calls' total. A local model
 costs nothing and needs none of this.
 
+## Balance
+
+With the key's limits (`GET /key`) the app asks `GET /credits` and shows what
+is left on the account, bought minus spent (`providers::key_limits`), in the
+usage panel's OpenRouter section (amber under $5, red under $1) and next to
+the key in Settings. An organization's non-admin key can't see the account's
+credits (403), so the line just isn't there.
+
 ## Which provider
 
 `providers.routing`, Settings › Providers › **Which provider**, for a model

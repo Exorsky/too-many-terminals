@@ -195,22 +195,29 @@ pub async fn endpoints(base_url: &str, id: &str) -> Result<Vec<Endpoint>, String
     Ok(parse_endpoints(&serde_json::from_str(&body).map_err(|e| e.to_string())?))
 }
 
-/// What a key may still spend, as OpenRouter's `GET /key` tells it.
+async fn get_data(base_url: &str, path: &str, key: &str) -> Option<Value> {
+    let body = client(Duration::from_secs(10)).ok()?.get(format!("{base_url}/{path}")).bearer_auth(key).send().await.ok()?.text().await.ok()?;
+    serde_json::from_str::<Value>(&body).ok()?.get("data").cloned()
+}
+
+/// The account's credits from `GET /credits`: bought and spent, in USD.
+/// None when the key may not see them (an organization's non-admin key gets
+/// a 403, which has no `data`).
+pub fn parse_credits(data: &Value) -> Option<Value> {
+    let total = data.get("total_credits")?.as_f64()?;
+    let used = data.get("total_usage")?.as_f64()?;
+    Some(json!({ "total": total, "used": used, "left": total - used }))
+}
+
+/// What a key may still spend, as OpenRouter's `GET /key` tells it, and what
+/// is left on the account (`GET /credits`), asked together.
 pub async fn key_limits(base_url: &str, key: &str) -> Option<Value> {
-    let body = client(Duration::from_secs(10))
-        .ok()?
-        .get(format!("{base_url}/key"))
-        .bearer_auth(key)
-        .send()
-        .await
-        .ok()?
-        .text()
-        .await
-        .ok()?;
-    let d = serde_json::from_str::<Value>(&body).ok()?.get("data")?.clone();
+    let (d, credits) = tokio::join!(get_data(base_url, "key", key), get_data(base_url, "credits", key));
+    let d = d?;
     Some(json!({
         "limit": d.get("limit"), "remaining": d.get("limit_remaining"), "reset": d.get("limit_reset"),
         "usageToday": d.get("usage_daily"), "expiresAt": d.get("expires_at"),
+        "credits": credits.as_ref().and_then(parse_credits),
     }))
 }
 
@@ -552,6 +559,13 @@ pub async fn send(base_url: &str, key: &str, body: &Value) -> Result<Value, Fail
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn credits_left_are_bought_minus_spent() {
+        let c = parse_credits(&json!({ "total_credits": 10.0, "total_usage": 2.5 })).unwrap();
+        assert_eq!(c, json!({ "total": 10.0, "used": 2.5, "left": 7.5 }));
+        assert!(parse_credits(&json!({ "error": "forbidden" })).is_none());
+    }
 
     fn catalog_json() -> Value {
         json!({ "data": [
