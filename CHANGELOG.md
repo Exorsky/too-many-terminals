@@ -11,6 +11,8 @@ listed here; see `git log` for the full history.
 
 ## [Unreleased]
 
+## [0.37.0] - 2026-12-17
+
 ### Added
 
 - **Agents can start a session on an OpenRouter model.** `tmt start --agent qwen
@@ -22,6 +24,11 @@ listed here; see `git log` for the full history.
 - **Which provider: balanced, cheapest or fastest.** Settings › Providers
   chooses how OpenRouter picks a provider for a model with none pinned, for
   agents' calls and sessions alike. Balanced is OpenRouter's own routing.
+
+### Fixed
+
+- Model calls under a session no longer vanish when the app restarts: today's
+  come back from the log as the session's total.
 
 ## [0.36.0] - 2026-12-15
 
@@ -916,7 +923,8 @@ listed here; see `git log` for the full history.
 - The transcript reader now renders pipe tables, nested/checkbox lists,
   italics, autolinks, and horizontal rules.
 
-[Unreleased]: https://github.com/Exorsky/too-many-terminals/compare/v0.36.0...HEAD
+[Unreleased]: https://github.com/Exorsky/too-many-terminals/compare/v0.37.0...HEAD
+[0.37.0]: https://github.com/Exorsky/too-many-terminals/compare/v0.36.0...v0.37.0
 [0.36.0]: https://github.com/Exorsky/too-many-terminals/compare/v0.35.0...v0.36.0
 [0.35.0]: https://github.com/Exorsky/too-many-terminals/compare/v0.34.1...v0.35.0
 [0.34.1]: https://github.com/Exorsky/too-many-terminals/compare/v0.34.0...v0.34.1
