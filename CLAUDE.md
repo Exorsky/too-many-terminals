@@ -13,8 +13,8 @@ Feature and architecture docs live in `docs/` — **keep them updated when featu
   left rail vs. a menu vs. a context menu
 - [docs/features/terminals.md](docs/features/terminals.md) — sidebar (folders, pinning, drag-reorder), tabs, PTY spawning per OS
 - [docs/features/panes.md](docs/features/panes.md) — the split-pane grid's history; panes now live inside each session tab (see session-workspace.md)
-- [docs/features/session-workspace.md](docs/features/session-workspace.md) — session tabs that own their splits, shortcuts, inspector, focus mode
-- [docs/features/file-explorer.md](docs/features/file-explorer.md) — file tree + CodeMirror editor docked to the right edge
+- [docs/features/session-workspace.md](docs/features/session-workspace.md) — session tabs that own their splits, the right side (Transcript/Changes/Files/Recap/Details), shortcuts, focus mode
+- [docs/features/file-explorer.md](docs/features/file-explorer.md) — file tree + CodeMirror editor, the right side's Files tab
 - [docs/features/markdown-preview.md](docs/features/markdown-preview.md) — the shared Markdown renderer: file-opening links, anchors, mermaid diagrams
 - [docs/features/home-screen.md](docs/features/home-screen.md) — idle Home: a metrics dashboard built from your session history
 - [docs/features/attention-inbox.md](docs/features/attention-inbox.md) — the session ledger: live counts that filter the list (waiting / running / just finished / pinned)
@@ -27,7 +27,7 @@ Feature and architecture docs live in `docs/` — **keep them updated when featu
 - [docs/features/session-history.md](docs/features/session-history.md) — past-session browsing/resume
 - [docs/features/vscode-handoff.md](docs/features/vscode-handoff.md) — hand a live session off to the VS Code Claude Code extension
 - [docs/features/session-transfer.md](docs/features/session-transfer.md) — export/import a session to hand a shift to another machine
-- [docs/features/recap.md](docs/features/recap.md) — the Recap section left of Split: what a session did, where it stands, its topics
+- [docs/features/recap.md](docs/features/recap.md) — the Recap line in the session strip and the right side's Recap tab: what a session did, where it stands, its topics
 - [docs/features/session-reader.md](docs/features/session-reader.md) — reading a past session as rendered Markdown
 - [docs/features/usage-meter.md](docs/features/usage-meter.md) — official 5h/7d rate-limit percentages
 - [docs/features/workspace-persistence.md](docs/features/workspace-persistence.md) — restoring folder/tabs across restarts

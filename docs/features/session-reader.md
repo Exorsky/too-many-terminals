@@ -3,23 +3,19 @@
 Reads a Claude Code session as a rendered document instead of resuming it in a
 terminal. Two surfaces, one shared body (`TranscriptDocument`):
 
-1. **In-place, via the tab strip** (primary). [`SessionControls`](#session-controls)
-   docks two independent controls to the trailing edge of the tab strip for a
-   readable Claude tab: **Preview** and **Split**. Preview toggles the active tab
-   between its live terminal and a full-pane rendered read of the same session —
-   it's an on/off switch, not a three-way mode. Split is its own layout choice
-   (a menu, not a toggle state): **Split right** or **Split down** puts the live
-   terminal and the markdown reader side by side or stacked, so you can watch the
-   session run and read it at once, and it runs independently of Preview — Preview
-   disables itself while Split is on, since the pane split already answers "what's
-   showing." A **draggable seam** between the two halves resizes the split
-   (`splitRatio` in `App`, clamped 25–75%; `splitDirection` picks which axis the
-   drag reads). Each half wears a mono label strip (`Terminal` / `Transcript`) and
-   the transcript sits on a lifted `card` surface so it stops blending into the
-   black terminal. Available for a Claude tab once its session id is known
-   (`tab.resumeSessionId`, set for resumed tabs and learned via
-   `claude-session-resolved` for fresh ones), and gated by the General settings
-   switch.
+1. **Beside the terminal, in the right side's Transcript tab** (primary).
+   Every session's [right side](session-workspace.md#the-right-side) has a
+   **Transcript** tab (`TranscriptView` in `RightSide.tsx`); the
+   **Transcript** button at the end of the session tab strip
+   ([`SessionControls`](#session-controls)) opens the right side on it, and
+   folds it again if it is already there. The terminal never gives way to the
+   transcript any more: before H2 step 1 the button swapped the pane for the
+   transcript (Preview) and a Split menu item put them side by side, with its
+   own seam. Now the transcript is always the right side's view, at the right
+   side's width. Readable for a Claude session once its session id is known
+   (`tab.resumeSessionId`, set for resumed sessions and learned via
+   `claude-session-resolved` for fresh ones); before that the tab says there is
+   no transcript yet.
 
    The markdown pane (`MarkdownPane`) owns its own header — turn count,
    Rendered/Raw, Copy all, Refresh — since those controls only ever act on it;
@@ -31,9 +27,8 @@ terminal. Two surfaces, one shared body (`TranscriptDocument`):
    quiet session doesn't re-render or flash; and re-reads keep the current turns
    visible instead of blanking to a loading state. It only tails the bottom while
    you're already there — scroll up to read history and it stays put until you
-   return to the end. In Split, the terminal half stays a real live process
-   (unlike full Preview, which needs none): it keeps a dormant tab awake and
-   still counts as "on screen" for notifications and auto-sleep.
+   return to the end. It reads only while its tab is on screen; the terminal
+   beside it stays a live process, as it always is on screen.
 2. **Full-pane overlay, via Session History** (`SessionReader`). A
    [history](session-history.md) row's `▤` action, or `Space`, opens a past
    session as an overlay with its own toolbar.
@@ -44,21 +39,20 @@ re-reads the still-growing file.
 
 ## Session controls
 
-`SessionControls` sits in `TabBar`'s `trailing` slot (not a second row — the tab
-strip is the only place a tab's identity needs to show; see
-[docs/design.md](../design.md)), visible whenever `showMarkdownToggle` is on and
-the active tab is a readable Claude session:
+`SessionControls` sits in the session tab strip's `trailing` slot (not a second
+row — the tab strip is the only place a tab's identity needs to show; see
+[docs/design.md](../design.md)):
 
-- **Preview** (`FileText` icon button) — toggles `terminal ⇄ markdown` for the
-  active tab. Disabled while Split is active.
-- **Split** (icon button + dropdown menu) — **Split right** / **Split down** set
-  the mode to `split` and pick `splitDirection`; **Unsplit** (shown only while
-  split) returns to `terminal`.
+- **Split** (dropdown) — shells only now: *Shell to the right* / *Shell below*.
+- **Transcript** (`FileText` icon + label) — opens the right side on its
+  Transcript tab, pressed while that tab is on screen. Shown for a readable
+  Claude session while *Settings › Interface › Transcript button*
+  (`showMarkdownToggle`) is on; the tab itself is always there.
+- **◨ Right side** — folds or restores the right side (⌘J; Ctrl+Shift+J on
+  Windows/Linux). Filled while open, hollow while folded.
 
-Per-tab mode is remembered in `App` (`mdTabs`, a `Map<tabId, 'markdown' |
-'split'>`; absent = terminal). `splitDirection` is a single window-level
-preference, not per-tab — like `splitRatio` always was, it's "how I like to look
-at things" rather than session state.
+Rendered/Raw (`mdView`) is a single window-level preference, not per session:
+it's "how I like to look at things" rather than session state.
 
 ## What it shows
 
@@ -114,8 +108,8 @@ filesystem, and turns are capped at `TRANSCRIPT_MAX_TURNS` as a guard.
 - `src/lib/transcript.ts` (+ tests) — turns → Markdown for Raw view and copy.
 - `src/lib/use-transcript.ts` — the fetch/reload hook, shared by both surfaces.
 - `src/components/TranscriptDocument.tsx` — the shared rendered/raw reading body.
-- `src/components/MarkdownPane.tsx` (+ tests) — the in-place scrolling pane
-  (Preview/Split); owns the open-at-bottom behaviour and its own header
+- `src/components/MarkdownPane.tsx` (+ tests) — the scrolling pane in the
+  right side's Transcript tab; owns the open-at-bottom behaviour and its own header
   (turn count, Rendered/Raw, Copy all, Refresh).
 - `src/components/FindBar.tsx` (+ tests) — Ctrl/Cmd+F find bar mounted in both
   readers.
@@ -125,12 +119,14 @@ filesystem, and turns are capped at `TRANSCRIPT_MAX_TURNS` as a guard.
 - `src/components/CodeBlock.tsx`, `src/components/Mermaid.tsx` — fenced code and
   `mermaid` diagrams.
 - `src/components/CopyButton.tsx` — copy-with-feedback button.
-- `src/components/SessionControls.tsx` (+ tests) — the Preview toggle and Split
-  menu docked to `TabBar`.
+- `src/components/RightSide.tsx` (+ tests) — `TranscriptView`: the reading and
+  live-follow behind the Transcript tab.
+- `src/components/SessionControls.tsx` (+ tests) — the Transcript button, the
+  Split menu and the right side's toggle.
 - `src/components/SessionReader.tsx` (+ tests) — the History overlay reader.
 - Triggers in `SessionHistoryPanel.tsx` (history rows) and `SessionControls`.
-  Wired in `App.tsx`: `mdTabs`/`mdView`/`mdReload`/`splitDirection` state,
-  `setTabMode`, `handleReadSession` (overlay).
+  Wired in `App.tsx`: `mdView` and `goTo` state, the right side's
+  `showRight('transcript')`, `readerTarget` (overlay).
 
 ## Follow-ups
 

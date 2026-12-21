@@ -11,7 +11,7 @@ job.
 | Surface | What |
 |---|---|
 | Session row (sidebar), second line | `⑂ branch ● ↑2 ↓1` after what Claude is doing / the project. Hidden in the compact list |
-| Session tab, inspector | the branch, via the row and the inspector's Branch line |
+| Session tab, Details | the branch, via the row and the right side's Details tab (Branch line) |
 | File explorer | A letter per changed file — M modified, A added, U untracked, R renamed, C conflict — and a dot on every folder with a change below it |
 
 `GitBranch` renders the label: the branch (or `detached abc1234`), a `●` when
@@ -26,9 +26,9 @@ tree lists what's on disk.
 
 ## Changes
 
-The right-edge explorer (pinned or peeked) gets a **Files | Changes** switch
-when the session on screen is in a repo; the Changes tab counts the changed
-files. `ChangesPanel` has three scopes:
+**Changes** is a tab of the session's
+[right side](session-workspace.md#the-right-side), beside Files; its label
+counts the changed files, and outside a repo it says so. `ChangesPanel` has three scopes:
 
 - **This session** — what changed since the session started: uncommitted
   files first (that's what still needs you), then the session's commits,

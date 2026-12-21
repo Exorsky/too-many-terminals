@@ -2,8 +2,9 @@
 
 With many sessions open it's easy to lose track of what each one did. The
 **Recap** section in the session tab strip, left of Split and Transcript and
-set off from them by a hairline, says it in one line, and in a few more when
-you click it, in a panel right of the session.
+set off from them by a hairline, says it in one line, and in a few more in
+the **Recap** tab of the session's
+[right side](session-workspace.md#the-right-side), where clicking it takes you.
 
 ## What you see
 
@@ -13,13 +14,15 @@ you click it, in a panel right of the session.
   with nothing to say yet has no section: the empty state is absence. An
   explained recap is only written when you open it, so the section is there
   from the first turn, and `+2` says its line is two turns old.
-- **The panel** opens right of the session and stays until you press Recap
-  again (or ✕): you read it and answer in the terminal beside it. Each session
-  remembers whether its panel is open, until the app closes; drag its edge to
-  resize. Focus mode hides the panel. Transcript is a separate button, and both can be up at once. Its
-  header says how many newer turns the recap lacks, with **Update** when the
-  agent isn't in the middle of a turn. A topic's `turns 4–5` opens the
-  transcript at the first of them, so you can see what a claim rests on.
+- **The Recap tab** is where the right side opens for a session seen for the
+  first time, and where the strip's Recap line takes you (pressed again while
+  it's in front, it folds the right side). You read it and answer in the
+  terminal beside it. The tab is always there; with recaps off in Settings it
+  says so, and with nothing to say yet it says that. Focus mode hides the right
+  side. Its top line says how many newer turns the recap lacks, with
+  **Update** when the agent isn't in the middle of a turn. A topic's
+  `turns 4–5` opens the right side's Transcript tab at the first of them, so
+  you can see what a claim rests on.
 - With **Detail: Explain** (the default) it is for
   answering the agent knowingly instead of just pressing Enter:
   - **Now** — where things stand, and what this is about for someone lost;
@@ -84,8 +87,9 @@ put in the terminal then would answer the prompt.
 
 ### When the model is called
 
-**Explain**: when you open the panel and turns happened since, and when you
-press Update. A panel left open isn't rewritten at a turn's end: it would
+**Explain**: when the Recap tab comes on screen and turns happened since, and
+when you press Update. Since the right side opens on Recap by default, that
+is when you first look at a session. A Recap tab left on screen isn't rewritten at a turn's end: it would
 change under you and cost a call each turn. The exception is a session with
 no explained recap yet, whose first is written as soon as no turn is running. Nothing else calls it, whatever Claude Code's own recap
 covers, since that one explains nothing. The rest of this section is **Short**.
@@ -100,7 +104,7 @@ the latest turn. The strip shows whichever of the two recaps is newer.
 
 The cheapest mode, "when you open the session or the recap", skips the call
 at a turn's end: the model runs when you switch to the session or open its
-panel, and only if the recap is behind. The line of the session you're
+Recap tab, and only if the recap is behind. The line of the session you're
 watching waits for that.
 
 A turn is a prompt you typed. Claude Code also records as user messages
@@ -168,8 +172,8 @@ Settings › General › **Recap**:
   `refresh_recap`.
 - `src/lib/recap.ts` — when to call the model (`needsRefresh`), which line the
   strip shows (`nowLine`), `useRecap`, the Ask questions (`askPrompt`).
-- `src/components/RecapSection.tsx` — the section and its panel (put in `App`'s column
-  right of the panes).
+- `src/components/RecapSection.tsx` — the strip's section, and the Recap tab's
+  body, portaled into the right side's Recap view (`recapSlot` in `App`).
 - Fork: `recap::brief_prompt` and the `topic_brief` command; `--fork-session`
   in `claude.rs`; `forkable` and `forkPrompt` in `src/lib/recap.ts`;
   `handleForkTopic` in `App.tsx`.

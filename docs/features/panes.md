@@ -39,8 +39,9 @@ which session you're in is the product.
 
 ## What survives
 
-- **Terminal ↔ transcript split.** The Preview/Split controls are untouched — that
-  is a split *within* a session, which fits the new model exactly.
+- **Terminal ↔ transcript split** survived this change as Preview/Split; since H2
+  step 1 the transcript is a tab of the session's
+  [right side](session-workspace.md#the-right-side) instead.
 - **Files tree ↔ editor split**, inside the Files tool.
 - `Seam.tsx`, the draggable hairline, now used by the sidebar and those two.
 

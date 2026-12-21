@@ -10,8 +10,8 @@ Three pieces, one source each:
 | Sidebar row | a muted pencil + count once a session has written outside the machine | PostToolUse hook, live; persisted as `writes` on the saved tab |
 | Sidebar row, waiting | `🔒 Permission · running api jira POST …` instead of a bare "needs you" | Notification hook + the PreToolUse summary just before it |
 | Desktop notification | the same words as the row | same |
-| Inspector › Activity | every write with its time, then reads / shell / edits counted | the transcript (`get_session_activity`) |
-| Inspector › Tokens | total tokens, cache-hit rate, turns | the transcript |
+| Details › Activity | every write with its time, then reads / shell / edits counted | the transcript (`get_session_activity`) |
+| Details › Tokens | total tokens, cache-hit rate, turns | the transcript |
 
 ## What counts as a write
 
@@ -64,7 +64,7 @@ a `/clear` it can say something the transcript doesn't. Whenever Activity reads
 the transcript, the badge takes the transcript's count (`writesSeen` — up or
 down), so the two agree.
 
-Activity reads the transcript once when the inspector shows the session, then
+Activity reads the transcript once when Details (the right side's tab) shows the session, then
 once each time a turn ends — not when a turn starts and not on each write, since
 the transcript is still growing then and the turn's end reads it whole.
 

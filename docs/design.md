@@ -299,14 +299,16 @@ came down to what kind of content is involved, not taste:
   for a sub-page. Choosing squares by *recent use*, not by "has sessions", is
   what lets it scale: in a real workspace of 26 projects 24 had open sessions,
   but only 5 were touched in three days. The title bar holds the one search
-  (⌘K, sessions and projects) and status (the usage meter); its corners toggle
-  the window's side panels — sidebar on the left, session details on the right.
+  (⌘K, sessions and projects) and status (the usage meter); its left corner
+  toggles the sidebar. The session's details moved into the right side, whose
+  toggle sits at the session strip's right end (H2 step 1).
 - **Everything you can do to one session** → **one menu, `SessionMenu`**,
   opened from the ▾ on the current tab, right-click on any tab or row, and ⋯ in
-  the details panel. It used to be three hand-kept copies — the row's ⋯, a ⋯ at
+  the right side's Details tab. It used to be three hand-kept copies — the row's ⋯, a ⋯ at
   the tab strip's end, and an Actions list in the inspector — in three
   different orders, with Pin and Edit in only one of them. The tab strip's
-  trailing end now carries only *view* controls (Split, Transcript), labelled.
+  trailing end now carries only *view* controls (Split, Transcript, the right
+  side's toggle), labelled.
 - *(Superseded)* **App-level destinations, next to a screen that isn't about them** → a
   **vertical rail** beside the content, not a band above or below it. The
   sidebar's Home / Search / History / Files / Settings / collapse squares live
@@ -460,7 +462,9 @@ recording the reasoning so a future pass doesn't re-litigate it from scratch:
 - **One identity, shown once.** The tab strip and the old session bar both
   rendered the active session's name/folder/status — the same information
   twice, stacked in two rows. The session bar is gone; the tab strip is enough.
-- **Terminal/Split/Markdown was one three-way switch; it's now two
+- *(Superseded by the right side, H2 step 1: the transcript is a tab of the
+  session's right side, and the Transcript button opens it there.)*
+  **Terminal/Split/Markdown was one three-way switch; it's now two
   independent controls.** `SessionControls` docks a **Preview** toggle
   (terminal ⇄ markdown, on/off) to the tab strip's trailing edge, plus a
   separate **Split** menu (**Split right** / **Split down**) that's its own

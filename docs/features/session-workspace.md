@@ -5,17 +5,17 @@
 > a tab has panes.
 
 ```
-┌──┬─ ◧ ─────────── [ Search sessions and projects…  ⌘K ] ──── Session ▬ 42%  Week ▬ 18% │ ◨ ┐
-│≡ │ api        3 ⊕ ⋯ │ + │ ● Fix alert noise ▾ [2] × │ ● VPN drops │ …   ⫴ Split ▾  🗎 Transcript │
-│⌂ ├──────────────────┼──────────────────────────────┬─────────────────────────────────────┤
-│──│ Now              │ Claude                     × │ Shell                             × │
-│FT│ ● Fix alert noise│                              │                                     │
-│AP│ ● VPN drops      │        T E R M I N A L       │          S H E L L                  │
-│⋯ │ › Yesterday   4  │                              │                                     │
-│+ │                  │                              │                                     │
-│☑ │                  │                              │                                     │
-│⚙ │                  │                              │                                     │
-└──┴──────────────────┴──────────────────────────────┴─────────────────────────────────────┘
+┌──┬─ ◧ ─────────── [ Search sessions and projects…  ⌘K ] ──── Session ▬ 42%  Week ▬ 18% ────┐
+│≡ │ api        3 ⊕ ⋯ │ + │ ● Fix alert noise ▾ × │ ● VPN … │ Recap · now… │ ⫴ Split ▾ 🗎 Transcript ◨ │
+│⌂ ├──────────────────┼────────────────────────────────────┬─────────────────────────────────┤
+│──│ Now              │                                    │ Transcript Changes Files ▣Recap Details │
+│FT│ ● Fix alert noise│                                    ├─────────────────────────────────┤
+│AP│ ● VPN drops      │         T E R M I N A L            │  Now  Raising alert thresholds  │
+│⋯ │ › Yesterday   4  │                                    │  Done …                         │
+│+ │                  │                                    │  Topics …                       │
+│☑ │                  │                                    │                                 │
+│⚙ │                  │                                    │                                 │
+└──┴──────────────────┴────────────────────────────────────┴─────────────────────────────────┘
 ```
 
 ## Tabs and splits
@@ -35,14 +35,13 @@ Switching tabs swaps the whole grid; switching back brings its splits back.
 - **Closing a tab** (×, or middle-click) takes it off the strip. The session
   keeps running in the sidebar; closing *the session* is the session menu's
   Close (▾ on the tab, or right-click it).
-- **One Split menu** at the strip's trailing end puts things beside the
+- **One Split menu** at the strip's trailing end puts shells beside the
   terminal: *Shell to the right* / *Shell below* (⌘D / ⌘⇧D on macOS,
-  Ctrl+Shift+D / Ctrl+Shift+Alt+D elsewhere — Ctrl+D is EOF) and the
-  transcript to the right or below. Files aren't in it: the file explorer
-  peeks in from the window's right edge. It replaced five look-alike icons, two of
-  them the same "columns" glyph meaning different things. **Transcript** (the
-  Markdown preview) stays a toggle beside it — it swaps the terminal for the transcript rather than
-  adding anything. A shell split opens a **new shell** in the session's cwd
+  Ctrl+Shift+D / Ctrl+Shift+Alt+D elsewhere — Ctrl+D is EOF). The transcript
+  isn't in it any more: it is a tab of [the right side](#the-right-side), and
+  the **Transcript** button beside Split opens the right side on it. The
+  menu and the 2×2 grid stay until step 2 of the H2 layout replaces them with
+  drag-to-split. A shell split opens a **new shell** in the session's cwd
   beside the focused pane. Each split is its
   own pty, numbered (`<id>::shell:1`, `:2`…; `nextShellNumber`), so a second
   split is a second shell, never the first one moved.
@@ -54,8 +53,8 @@ Switching tabs swaps the whole grid; switching back brings its splits back.
   for another session placed beside this one, that session.
 - **Another session beside this one** ("compare"): *Open beside current* in its
   session menu, or drag its sidebar row onto a pane's edge.
-- **The strip's trailing end is only about the view** — Split and Transcript,
-  labelled. What you can do *to* the session is its menu: the ▾ on the current
+- **The strip's trailing end is only about the view** — the Recap line, Split,
+  Transcript and the right side's toggle (◨), labelled or with a tooltip. What you can do *to* the session is its menu: the ▾ on the current
   tab, right-click on any tab (see
   [terminals.md](terminals.md#the-session-menu)).
 - **A file** opened from the explorer joins a pane already showing a file, else
@@ -81,39 +80,76 @@ notifications treat the sessions painted in the current grid as "on screen".
 | ⌘D / ⌘⇧D | Split right / down with a new shell |
 | ⌘1…⌘9 | Go to tab by position |
 | ⌘⇧U | Jump to the session that most recently started waiting on you |
-| ⌘I | Inspector |
+| ⌘I | The right side on Details (again: fold it) |
+| ⌘J | Fold or restore the right side (Ctrl+Shift+J on Windows/Linux: Ctrl+J is the terminal's line feed) |
 | ⌘, | Settings |
 | ⌘B | Hide the session list (the project rail stays) |
 | ⌘⇧F | Focus mode |
 
-## Inspector
+## The right side
 
-**Closed by default**; ⌘I or the ◨ in the title bar's right corner opens it —
-the window's right edge toggles the window's right panel, as the left corner
-toggles the sidebar. The terminal expands back the moment it closes.
+One column per session, right of the pane grid, holding the session's views
+as tabs: **Transcript · Changes · Files · Recap · Details**. One view at a
+time. It replaced three panels that could all be open at once (the Recap
+panel, the Inspector, the Files/Changes edge panel) and the Transcript toggle,
+which together could squeeze the agent to a third of the window. The agent
+keeps the left at full height; the right side never covers it unless you ask
+for a look (below). State lives in `src/lib/right-side.ts` (a pure reducer,
+tested on its own); the column is `RightSide.tsx`.
 
-Top to bottom (`SessionInspector.tsx`):
+**Each session remembers its own** tab, width and open/folded state, for the
+app's run (not across restarts yet). A session seen for the first time starts
+as *Settings › Interface › Right side open for new sessions* says, on Recap.
 
-- **Header** — status dot, the **name, editable in place** (it reads as text until
-  you hover or focus it; Enter saves, Escape reverts), **⋯** — the same session menu
-  the tab and the row open — and ×. There is no Actions list any more: it was a
-  third copy of that menu.
-- **One line of what it is** — agent · model · state · last used.
-- **Facts you copy now and then** — branch, project, folder, started, session id;
-  each copies on hover with one click. Short labels, one line each, truncated with
-  the full value in the tooltip, so a long worktree path no longer wraps into four.
-- **Tokens** on one line (total · cache · turns) and **Activity**: writes outside
-  the machine, with repeats folded into one row with a count — six
-  `publish_files` in a row are one thing you did (`groupWrites`). See
-  [session-activity.md](session-activity.md).
-- Linked To-Dos.
+**Tabs.** A 28px strip; the active tab is raised (the `raised` overlay), not
+orange — the accent on screen belongs to the focused terminal. Changes carries
+its count of changed files. There is no × on any tab: these five views always
+live here, and folding the whole side is the toggle's job. Below 340px the
+inactive tabs drop to their icon (with the name as tooltip), so six or more
+fit at 280px. The strip is a list (`RIGHT_TABS`), so step 2's Shell tab is one
+entry. The views stay mounted while the side is up, so the file tree keeps
+what you expanded when you look at Changes and come back.
 
-The task inspector in [To-Do](todo.md) is the same panel in a different mode — same
-width, same field rows, same "closed until asked".
+| Tab | What it is |
+|---|---|
+| Transcript | The session read as Markdown, following it live while on screen ([session-reader.md](session-reader.md)) |
+| Changes | The session's git changes ([git.md](git.md)); a file opens its diff in the grid |
+| Files | The tree and search, scoped to the session's folder ([file-explorer.md](file-explorer.md)); a file opens in the grid |
+| Recap | What the session did and where it stands ([recap.md](recap.md)) |
+| Details | Today's inspector: name, menu, facts, tokens, activity, To-Dos, model calls |
+
+**Width.** Drag its seam: at least 280px, and it stops where the agent would
+drop below 520px (about 64 columns). Drag the seam to the window edge (closer
+than 140px) and the side folds; the last width comes back with it.
+
+**Folded,** the side is an 8px strip at the window edge with a notch.
+Resting the pointer on it for 300ms, or clicking it, lays the right side
+**over** the terminal at its remembered width, without resizing anything —
+no rewrap for a quick look. The look leaves when focus does: Escape, or a
+click outside it (a menu opened from inside it doesn't count). Picking a
+tab inside the look keeps it a look; opening a file from it ends it. Dragging
+the strip leftwards pulls the side back open at that width.
+*Show the right side on hover* (Settings) turns the 300ms hover off; a click
+still works.
+
+**Ways in.** Each opens the right side on its tab, or folds it if that tab is
+already in front — the toggles these used to be:
+
+| | Opens |
+|---|---|
+| ◨ at the strip's right end, ⌘J | the side as it was (filled icon: open; hollow: folded) |
+| ⌘I | Details |
+| the Recap line in the strip | Recap |
+| the Transcript button | Transcript |
+| a topic's turn range in Recap | Transcript at that turn (opens; never folds) |
+| a `tmt ask` row under a session in the sidebar | Details |
+
+The title bar's ◨ (which opened the Inspector), the Files edge strip and its
+pin are gone: the session strip's toggle and the folded edge replace them.
 
 ## Focus mode
 
-⌘⇧F. Hides the title bar, the sidebar and the inspector; the session tab strip
+⌘⇧F. Hides the title bar, the sidebar and the right side; the session tab strip
 stays, without its trailing controls, because it is what still says which session
 you are in. Escape leaves (unless the
 terminal has focus, where Escape belongs to Claude Code as an interrupt).

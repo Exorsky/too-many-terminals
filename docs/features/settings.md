@@ -24,11 +24,19 @@ row in `GROUPS` and its own page, not more fields on a shared one.
 
 ## Interface
 
-Two switches, persisted in `settings.json`:
+Switches and one dropdown, persisted in `settings.json`:
 
-- **Show Markdown Preview** (`showMarkdownToggle`, default `true`, opt-out) —
-  gates [`SessionControls`](session-reader.md#session-controls), the
-  Preview/Split controls docked to the tab strip.
+- **Right side open for new sessions** (`rightSideOpen`, default `true`) — a
+  session seen for the first time shows its
+  [right side](session-workspace.md#the-right-side) beside the terminal;
+  off, it starts folded to the window edge. Each session then remembers its own.
+- **Show the right side on hover** (`rightSideHover`, default `true`) — resting
+  the pointer on the folded edge for 300ms lays the right side over the
+  terminal; off, only a click does.
+- **Transcript button** (`showMarkdownToggle`, default `true`, opt-out) — the
+  Transcript button in [`SessionControls`](session-reader.md#session-controls)
+  that opens the right side on its Transcript tab. The tab itself is always
+  there; there is no switch to bring back the old separate panels.
 - **Compact session list** (`compactList`, default `false`) — drops the
   sidebar's search field and status chips, leaving the session list under a 4px
   [spectrum](attention-inbox.md#the-compact-list). Not a second sidebar: it is

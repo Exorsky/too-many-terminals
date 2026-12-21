@@ -6,45 +6,45 @@
 > See [panes.md](panes.md).
 
 
-A file browser and editor at the right edge of the window, opened from the
-**Files** square in the [sidebar rail](terminals.md#the-rail-folders-and-navigation).
-Browse every open project's files, open one as a tab, and edit it in place.
+A file browser and editor for the session on screen: the **Files** tab of the
+session's [right side](session-workspace.md#the-right-side), beside the
+**Changes** tab ([git.md](git.md)). Browse the session's folder, open a file in
+the pane grid, and edit it in place.
 
-## Three states, not two
+## Where it lives
 
-`App.tsx` holds `filesMode: 'hidden' | 'peek' | 'pinned'` (default `pinned`).
+Files is one of the right side's five tabs (`FileExplorerPanel` in
+`RightSide`'s Files view), scoped to the session's own folder (`tab.cwd`), not
+to every open project. It used to be a panel of its own at the window's right
+edge with three states (hidden / peek / pinned), opened from an 8px edge strip
+or a rail square, with Files and Changes as a switch in its header. All of that
+went into the right side in H2 step 1:
 
-| | what it is | opened by | closed by |
-|---|---|---|---|
-| **hidden** | an 8px strip at the right edge (`FilesEdge`) | — | — |
-| **peek** | the panel laid **over** the terminal | hovering the strip (300ms), clicking it, focusing it | Escape, a click outside, **opening a file** |
-| **pinned** | docked beside the terminal, with the resize seam | the pin in the panel header, the rail's Files square | the same two, explicitly |
+| Before | Now |
+|---|---|
+| hidden: the 8px edge strip | the right side folded (⌘J, or its seam dragged to the window edge) |
+| peek: the panel laid over the terminal | the right side's hover look over the folded edge |
+| pinned: docked with a seam, the pin in the header | the right side open, its seam |
+| Files \| Changes switch in the header | two tabs of the right side |
 
-The rail's Files square still toggles **pinned ↔ hidden**, exactly as it did
-when this was a boolean, so the habit survives. Peeking is a separate gesture.
+### Why the look over the terminal exists
 
-### Why peek exists
-
-Not screen space — **the terminal's own reflow**. Docked, the panel is a flex
-sibling of `<main>`, so every open and every close narrows main, wakes the
+Not screen space — **the terminal's own reflow**. Docked, the right side is a
+flex sibling of the grid, so every open and every close narrows it, wakes the
 `ResizeObserver` in `Terminal.tsx`, and runs `fitAddon.fit()` → `pty_resize`:
-xterm rewraps every line it is showing, twice per visit. A peek is
-`position: absolute` over the terminal, so main never changes width and nothing
-rewraps.
+xterm rewraps every line it is showing. The look is `position: absolute` over
+the grid, so nothing rewraps.
 
-### Peek closes on focus, never on the pointer
+### The look closes on focus, never on the pointer
 
-This is the one thing that would be easy to get wrong. Reaching a file deep in
-the tree walks the cursor past the panel's edges, and a `mouseleave` rule would
-cancel the errand halfway through. That is the line between a hover menu and a
-tool window — JetBrains calls the same mode
+Reaching a file deep in the tree walks the cursor past the panel's edges, and a
+`mouseleave` rule would cancel the errand halfway through. That is the line
+between a hover menu and a tool window — JetBrains calls the same mode
 [Dock Unpinned](https://www.jetbrains.com/help/idea/viewing-modes.html) and
-hides it the same way.
+hides it the same way: Escape or a click outside. Opening a file closes the
+look by itself: look, take, gone.
 
-Opening a file closes a peek by itself: look, take, gone. Pinning is what you
-do when you want the panel to stay.
-
-### The strip is visible
+### The edge strip is visible
 
 Eight pixels with a notch that grows under the cursor, not a bare hot zone. An
 invisible edge doesn't announce itself, and when the window isn't flush against
@@ -52,10 +52,7 @@ the screen the pointer misses it and the feature reads as broken — the
 complaint [Arc's auto-hidden sidebar](https://resources.arc.net/hc/en-us/articles/25619487530519-How-Do-You-Hide-the-Sidebar)
 collects. Hover waits **300ms** (the right edge is on the way to a scrollbar or
 a window button, so crossing it isn't a request); click and focus don't wait.
-
-There is no resize seam while peeking — the width you drag in the docked mode
-is the width the overlay uses. Neither the mode nor the width is persisted, the
-same as before this change: the app starts docked.
+The hover can be switched off in *Settings › Interface*.
 
 ## Keeping up with the disk
 
@@ -136,7 +133,7 @@ excluded from the sidebar's per-project session list and from the command palett
   the item selected — reveal rather than open, so a file and a folder behave the
   same and you land on *where it is*. `ipc.revealInFileManager`, the opener
   plugin's `revealItemInDir`, allowed by `opener:default`.
-- **Tree.** One lazily-loaded tree per open project folder. A directory fetches
+- **Tree.** One lazily-loaded tree for the session's folder. A directory fetches
   its own children (`list_dir`) the first time it's expanded — opening a
   project with a large `node_modules` never walks it up front. Collapsing a
   directory drops its cached listing, so the next expand re-fetches instead of
@@ -145,7 +142,7 @@ excluded from the sidebar's per-project session list and from the command palett
   Everything starts collapsed, including the project root row itself —
   nothing auto-expands.
 - **Find files.** Typing in the search box switches the panel to a flat,
-  breadth-first filename search across every open project (`src/lib/file-search.ts`),
+  breadth-first filename search across the session's folder (`src/lib/file-search.ts`),
   skipping the usual noisy directories (`node_modules`, `.git`, `dist`, …) and
   capped at 4000 scanned entries / 200 matches so a huge or pathological tree
   can't hang the UI. This is a filename search, not a content search — there's
@@ -183,8 +180,8 @@ excluded from the sidebar's per-project session list and from the command palett
   [markdown-preview.md](markdown-preview.md).
 - Files over 4 MB or that aren't valid UTF-8 are refused (read *and* write)
   with a message instead of being opened.
-- **Panel width** is drag-resizable from its left edge (200–480px), the same
-  pattern as the terminal/markdown split seam in `App.tsx`.
+- **Width** is the right side's: drag its seam (280px up to where the agent
+  would drop below 520px), per session.
 
 ## Files
 
@@ -202,8 +199,10 @@ excluded from the sidebar's per-project session list and from the command palett
 - `src/lib/tabs.ts` (+ test) — `tabBarTabs(tabs, openIds)`: resolves the opened
   ids against the live tab list, dropping ids whose tab is gone. `moveId`: the
   strip's drag-reorder splice.
-- `src/components/FileExplorerPanel.tsx` (+ test) — the panel: header, search
-  box, and per-project trees or search results.
+- `src/components/FileExplorerPanel.tsx` (+ test) — the Files tab's body: search
+  box, and the folder's tree or search results.
+- `src/components/RightSide.tsx` (+ test) — the right side, its folded edge
+  (`RightEdge`) and the hover look's dismissal rules live in `App.tsx`.
 - `src/components/Sidebar.tsx` — the folder-tree toggle button in the expanded
   header row, next to Search; the collapsed rail has its own copy.
 - `src/components/Editor.tsx` (+ test) — the CodeMirror 6 instance: creates once
