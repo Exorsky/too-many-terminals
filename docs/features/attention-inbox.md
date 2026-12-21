@@ -33,6 +33,8 @@ three of them are deliberately quiet:
 |---|---|---|
 | `running` | green (`--success`) | Claude is working |
 | `attention` | yellow (`--warning`) | it's asking you something |
+| `watching` | amber, still | turn over, background shells or agents still running |
+| `limited` | amber ring, hollow | a rate or usage limit stopped it until the reset |
 | `idle` | very faint grey | alive, nothing happening |
 | `muted` | barely-there grey | asleep, exited, archived, or never started |
 

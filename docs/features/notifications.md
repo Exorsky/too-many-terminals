@@ -23,12 +23,13 @@ tab's live state from the hooks (see
    arrives (session start, or workspace restore) is skipped so relaunching
    doesn't fire a burst.
 
-Two transitions notify:
+Three transitions notify:
 
 | transition | notification |
 | --- | --- |
 | → `requires_response` | *"<tab name> — <what it is asking>"*, e.g. "Permission · running git push", falling back to "Needs your input" ([session-activity.md](session-activity.md#what-a-waiting-session-is-asking)) |
-| `working` → `idle` | *"<tab name> — Finished"* |
+| `working` or `watching` → `idle` | *"<tab name> — Finished"* — after the last background task, not at the turn's end ([tab-status-and-naming.md](tab-status-and-naming.md#background-work-watching)) |
+| → `limited` | *"<tab name> — resets 15:40"*, or the error when the reset time isn't known |
 
 Shell tabs never emit hook status, so they never notify.
 

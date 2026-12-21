@@ -11,6 +11,11 @@ listed here; see `git log` for the full history.
 
 ## [Unreleased]
 
+### Added
+
+- A session whose turn ended while background shells or agents keep running shows as **watching** (amber, still) with what still runs, instead of finished; "Finished" and `tmt wait` come when the last of them ends. Settings › Sessions.
+- A turn stopped by a rate or usage limit shows as **limited** with when the limit resets, instead of "needs you". Settings › Sessions.
+
 ## [0.37.0] - 2026-12-17
 
 ### Added

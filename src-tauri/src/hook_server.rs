@@ -66,13 +66,20 @@ struct ReadyPayload {
 fn turn_of(msg: &HookMessage, actions: &[RoutedAction]) -> Option<Turn> {
     match msg.event.as_str() {
         "tab:prompt" | "tab:status:working" => Some(Turn::Started),
+        // Background tasks still running: the work isn't done, so `wait`
+        // keeps waiting — a finished task wakes the agent for another turn.
+        "tab:status:idle" if is_status(actions, "watching") => Some(Turn::Started),
         "tab:status:idle" => Some(Turn::Stopped),
-        "tab:status:input" => actions.iter().find_map(|a| match a {
-            RoutedAction::Status { status: "requires_response", detail, .. } => Some(Turn::Asking(detail.clone())),
+        "tab:status:input" | "tab:status:limited" => actions.iter().find_map(|a| match a {
+            RoutedAction::Status { status: "requires_response" | "limited", detail, .. } => Some(Turn::Asking(detail.clone())),
             _ => None,
         }),
         _ => None,
     }
+}
+
+fn is_status(actions: &[RoutedAction], wanted: &str) -> bool {
+    actions.iter().any(|a| matches!(a, RoutedAction::Status { status, .. } if *status == wanted))
 }
 
 /// Pure routing logic (no I/O) — figures out what a raw hook message means.
@@ -87,7 +94,16 @@ fn route_message(msg: &HookMessage) -> Vec<RoutedAction> {
             status: "working",
             detail: msg.data.clone(),
         }],
-        "tab:status:idle" => vec![RoutedAction::Status { tab_id: msg.tab_id.clone(), status: "idle", detail: None }],
+        // `data` names background tasks still running (`hooks::watching_detail`).
+        "tab:status:idle" => {
+            let background = msg.data.clone().filter(|d| !d.trim().is_empty());
+            let status = if background.is_some() { "watching" } else { "idle" };
+            vec![RoutedAction::Status { tab_id: msg.tab_id.clone(), status, detail: background }]
+        }
+        // A rate or usage limit stopped the turn; `data` is the error.
+        "tab:status:limited" => {
+            vec![RoutedAction::Status { tab_id: msg.tab_id.clone(), status: "limited", detail: msg.data.clone() }]
+        }
         // Claude Code's Notification hook fires both for genuine permission/
         // input requests AND as an idle nudge ("Claude is waiting for your
         // input") ~60s after a turn ends, even when Claude asked nothing. Only
@@ -750,7 +766,13 @@ mod tests {
         assert_eq!(turn("tab:prompt", None), Some(Turn::Started));
         assert_eq!(turn("tab:status:working", Some("reading a.rs")), Some(Turn::Started));
         assert_eq!(turn("tab:status:idle", None), Some(Turn::Stopped));
+        // A Stop with background tasks still running: `wait` keeps waiting.
+        assert_eq!(turn("tab:status:idle", Some("1 shell")), Some(Turn::Started));
         assert_eq!(turn("tab:status:input", Some("Allow Bash?")), Some(Turn::Asking(Some("Allow Bash?".into()))));
+        assert_eq!(
+            turn("tab:status:limited", Some("API error: rate_limit")),
+            Some(Turn::Asking(Some("API error: rate_limit".into()))),
+        );
         // The idle nudge and SessionStart's idle are not the end of a turn.
         assert_eq!(turn("tab:status:input", Some("Claude is waiting for your input")), None);
         assert_eq!(turn("tab:ready", Some(r#"{"sessionId":"s"}"#)), None);
@@ -775,6 +797,24 @@ mod tests {
     fn stop_maps_to_idle() {
         let actions = route_message(&msg("t1", "tab:status:idle", None));
         assert_eq!(actions, vec![RoutedAction::Status { tab_id: "t1".into(), status: "idle", detail: None }]);
+    }
+
+    #[test]
+    fn stop_with_background_work_maps_to_watching() {
+        let actions = route_message(&msg("t1", "tab:status:idle", Some("1 shell · 2 agents")));
+        assert_eq!(
+            actions,
+            vec![RoutedAction::Status { tab_id: "t1".into(), status: "watching", detail: Some("1 shell · 2 agents".into()) }],
+        );
+    }
+
+    #[test]
+    fn a_limit_maps_to_limited() {
+        let actions = route_message(&msg("t1", "tab:status:limited", Some("API error: rate_limit")));
+        assert_eq!(
+            actions,
+            vec![RoutedAction::Status { tab_id: "t1".into(), status: "limited", detail: Some("API error: rate_limit".into()) }],
+        );
     }
 
     #[test]

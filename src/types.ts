@@ -40,7 +40,9 @@ export type SessionMode = 'terminal' | 'markdown' | 'split';
 /** Live state of a Claude tab, learned from Claude Code's own hooks
  *  (SessionStart/PreToolUse/Stop/Notification). Meaningless for shell tabs,
  *  which never emit hook events. */
-export type TabStatus = 'new' | 'working' | 'idle' | 'requires_response';
+/** `watching`: the turn is over but background shells or agents still run.
+ *  `limited`: a rate or usage limit stopped the turn. See tab-status-and-naming.md. */
+export type TabStatus = 'new' | 'working' | 'idle' | 'requires_response' | 'watching' | 'limited';
 
 export interface Tab {
   id: string;
@@ -367,6 +369,12 @@ export interface AppSettings {
   /** Use the summary Claude Code writes into the transcript when you come
    *  back. Free: nothing is called. */
   recapUseAwaySummary: boolean;
+  /** A turn that ended with background shells or agents still running shows
+   *  as "watching", not idle, and `tmt wait` waits for them. */
+  watchingStatus: boolean;
+  /** A turn stopped by a rate or usage limit shows as "limited", not as
+   *  needing you. */
+  limitedStatus: boolean;
   /** When to write our own recap, when a turn ends. */
   recapOwn: RecapOwn;
   /** How much our recap says. */

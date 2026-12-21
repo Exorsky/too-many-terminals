@@ -8,7 +8,7 @@
  * and another way in the header is exactly the noise the redesign removes.
  * See docs/design.md, Status vocabulary.
  */
-import type { AgentId, Tab, SavedTab } from '@/types';
+import type { AgentId, Tab, SavedTab, SessionUsageStats } from '@/types';
 
 /** Placeholder every fresh Claude session starts with, until the auto-namer or
  *  the user gives it a real one. Not a name, so it never becomes a session's. */
@@ -40,6 +40,10 @@ export function isUnnamed(name: string): boolean {
  *  - `running`   — Claude is working (green, and the only thing that moves)
  *  - `attention` — it's asking you something (yellow, a ring so it reads at a
  *                  glance in a list where most rows are quiet)
+ *  - `watching`  — the turn is over, background shells or agents still run
+ *                  (amber like running, but still: no turn is live)
+ *  - `limited`   — a rate or usage limit stopped it until the window resets
+ *                  (an amber ring: waiting, but not on you)
  *  - `idle`      — alive, nothing happening (a dim filled dot)
  *  - `asleep`    — restored or auto-slept; no process, resumes on click (hollow)
  *  - `muted`     — exited or archived (barely there)
@@ -49,7 +53,7 @@ export function isUnnamed(name: string): boolean {
  *  is how the first cut ended up showing twenty identical grey dots and no
  *  status at all.
  */
-export type SessionState = 'running' | 'attention' | 'idle' | 'asleep' | 'muted';
+export type SessionState = 'running' | 'attention' | 'watching' | 'limited' | 'idle' | 'asleep' | 'muted';
 
 export function sessionState(tab: Tab): SessionState {
   if (tab.exited || tab.archived) return 'muted';
@@ -62,6 +66,8 @@ export function sessionState(tab: Tab): SessionState {
   switch (tab.status) {
     case 'working': return 'running';
     case 'requires_response': return 'attention';
+    case 'watching': return 'watching';
+    case 'limited': return 'limited';
     case 'idle': return 'idle';
     // A session that has started but not yet reported in. Not "asleep" — its
     // process is coming up — and not idle either.
@@ -91,6 +97,12 @@ export const STATE_DOT: Record<SessionState, string> = {
   idle: 'bg-success',
   running: 'bg-warning animate-pulse',
   attention: 'bg-attention ring-2 ring-attention/30',
+  // Busy like `running`, but no turn is live, so it doesn't move: only a
+  // live turn animates.
+  watching: 'bg-warning',
+  // Hollow: nothing runs until the limit resets. Amber, not grey: it will
+  // carry on by itself, which a closed session won't.
+  limited: 'border-2 border-warning bg-transparent',
   // A session with no live process behind it gets no colour at all — colour
   // here means "a process is doing something", and a hollow ring says there
   // is nothing to report. Drawn off `muted-foreground` rather than `border`:
@@ -103,6 +115,8 @@ export const STATE_DOT: Record<SessionState, string> = {
 export const STATE_LABEL: Record<SessionState, string> = {
   running: 'running',
   attention: 'needs you',
+  watching: 'watching — background tasks running',
+  limited: 'limited — waits for the usage limit to reset',
   idle: 'idle',
   asleep: 'asleep — click to resume',
   muted: 'closed',
@@ -359,7 +373,23 @@ export function familyGroups<T extends { id: string; parentId?: string }>(
 export function sessionGroup(tab: Tab, lastUsedAt: number | undefined, now: number): SessionGroup {
   if (tab.pinned) return 'now';
   const state = sessionState(tab);
-  if (state === 'running' || state === 'attention') return 'now';
+  if (state === 'running' || state === 'attention' || state === 'watching') return 'now';
   const age = ageBucket(recencyOf(tab, lastUsedAt), now);
   return age === 'month' || age === 'older' ? 'earlier' : age;
+}
+
+/** A limited session's second line: when the limit lifts, read off the
+ *  usage meter's windows that are full — the later reset when both are.
+ *  Falls back to the error itself when no window is full (a per-minute rate
+ *  limit the meter doesn't show). */
+export function limitedDetail(detail: string | undefined, usage: SessionUsageStats | null, now: number): string | undefined {
+  const full = [usage?.session, usage?.week]
+    .filter((w) => w && w.percent >= 100)
+    .map((w) => Date.parse(w!.resetsAtIso))
+    .filter((t) => t > now);
+  if (full.length === 0) return detail;
+  const at = new Date(Math.max(...full));
+  const time = at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const sameDay = at.toDateString() === new Date(now).toDateString();
+  return `resets ${sameDay ? time : `${at.toLocaleDateString([], { weekday: 'short' })} ${time}`}`;
 }

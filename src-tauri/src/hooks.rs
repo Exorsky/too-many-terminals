@@ -401,10 +401,17 @@ pub fn run_hook_client(event_arg: &str) {
         "post-tool-use" => {
             write_from_payload(&payload).map(|label| json!({ "tabId": tab_id, "event": "tab:write", "data": label }))
         }
-        "stop" => Some(json!({ "tabId": tab_id, "event": "tab:status:idle", "data": null })),
+        // `data` names the background tasks still running ("1 shell · 2
+        // agents"): the turn is over, the work isn't. Null when none are.
+        "stop" => Some(json!({ "tabId": tab_id, "event": "tab:status:idle", "data": watching_detail(&payload) })),
         // The turn ended on an API error and the agent waits for a retry:
-        // that's waiting on you, with the error as the question.
-        "stop-failure" => Some(json!({ "tabId": tab_id, "event": "tab:status:input", "data": stop_failure_text(&payload) })),
+        // that's waiting on you, with the error as the question — unless it's
+        // a rate or usage limit, which nothing you type lifts before it resets.
+        "stop-failure" => {
+            let limited = is_limit(&payload) && settings().limited_status;
+            let event = if limited { "tab:status:limited" } else { "tab:status:input" };
+            Some(json!({ "tabId": tab_id, "event": event, "data": stop_failure_text(&payload) }))
+        }
         // Forward the Notification's `message` so the server can tell a real
         // permission/input request from Claude Code's idle "waiting for your
         // input" nudge (fired ~60s after a turn ends, even when nothing was
@@ -465,6 +472,108 @@ fn asks_for_input(payload: &Value) -> bool {
         Some(kind) => matches!(kind, "permission_prompt" | "elicitation_dialog"),
         None => true,
     }
+}
+
+fn settings() -> crate::settings::AppSettings {
+    crate::workspace::config_dir().map(|d| crate::settings::load_settings(&d)).unwrap_or_default()
+}
+
+/// Whether a StopFailure is a rate or usage limit. `rate_limit` is the error
+/// type; the 5-hour and weekly caps say "You've reached your … limit".
+fn is_limit(payload: &Value) -> bool {
+    let field = |k| payload.get(k).and_then(Value::as_str).unwrap_or_default().to_lowercase();
+    field("error").contains("rate_limit") || field("error_details").contains("reached your")
+}
+
+/// The background tasks a Stop leaves running, as words — `None` when there
+/// are none or the setting is off.
+fn watching_detail(payload: &Value) -> Option<String> {
+    if !settings().watching_status {
+        return None;
+    }
+    let text = fs::read_to_string(payload.get("transcript_path")?.as_str()?).ok()?;
+    let (shells, agents) = open_background(&text);
+    background_label(shells, agents)
+}
+
+fn background_label(shells: usize, agents: usize) -> Option<String> {
+    let count = |n: usize, one: &str| match n {
+        0 => None,
+        1 => Some(format!("1 {one}")),
+        n => Some(format!("{n} {one}s")),
+    };
+    let parts: Vec<String> = [count(shells, "shell"), count(agents, "agent")].into_iter().flatten().collect();
+    (!parts.is_empty()).then(|| parts.join(" · "))
+}
+
+/// Background tasks a Claude Code transcript leaves running: (shells,
+/// agents). A launch is the tool result's id — `backgroundTaskId` for a Bash
+/// run in the background, `taskId` + `timeoutMs` for a Monitor, `agentId` with
+/// status `async_launched` for an agent. A `<task-notification>` with a final
+/// `<status>` closes every `<task-id>` it names (one notice can close several,
+/// e.g. the shells a previous process left behind); a notice without a status
+/// is a Monitor event, and the task goes on. `TaskStop` / `KillShell` close too.
+/// Notices are read off the raw line: the same text sits in a string, a text
+/// block or an attachment's `prompt`, depending on how it was delivered.
+pub(crate) fn open_background(transcript: &str) -> (usize, usize) {
+    use std::collections::HashSet;
+    const MARKS: [&str; 6] = ["backgroundTaskId", "async_launched", "timeoutMs", "<task-notification>", "TaskStop", "KillShell"];
+    let (mut shells, mut agents, mut closed) = (HashSet::new(), HashSet::new(), HashSet::new());
+    for line in transcript.lines() {
+        // Most lines are none of these: skip them without parsing.
+        if !MARKS.iter().any(|m| line.contains(m)) {
+            continue;
+        }
+        let Ok(record) = serde_json::from_str::<Value>(line) else { continue };
+        let result = &record["toolUseResult"];
+        let id = |k: &str| result.get(k).and_then(Value::as_str).map(str::to_string);
+        if let Some(task) = id("backgroundTaskId") {
+            shells.insert(task);
+        }
+        if let (Some(task), true) = (id("taskId"), result.get("timeoutMs").is_some()) {
+            shells.insert(task);
+        }
+        if let (Some(agent), Some("async_launched")) = (id("agentId"), result.get("status").and_then(Value::as_str)) {
+            agents.insert(agent);
+        }
+        let content = &record["message"]["content"];
+        if let Some(blocks) = content.as_array() {
+            for block in blocks {
+                let input = &block["input"];
+                match block["name"].as_str() {
+                    Some("TaskStop") => closed.extend(input["task_id"].as_str().map(str::to_string)),
+                    Some("KillShell") => closed.extend(input["shell_id"].as_str().map(str::to_string)),
+                    _ => {}
+                }
+            }
+        }
+        // A notice is written where it was delivered — a user message, a
+        // `queued_command` attachment mid-turn, a `queue-operation` while it
+        // waited — and any of them means the task has ended. The agent's own
+        // words may quote one; those don't count.
+        if record["type"].as_str() == Some("assistant") {
+            continue;
+        }
+        for notice in line.split("<task-notification>").skip(1) {
+            let notice = notice.split("</task-notification>").next().unwrap_or_default();
+            if !has_final_status(notice) {
+                continue;
+            }
+            for part in notice.split("<task-id>").skip(1) {
+                closed.extend(part.split("</task-id>").next().map(str::to_string));
+            }
+        }
+    }
+    let open = |ids: &HashSet<String>| ids.iter().filter(|id| !closed.contains(*id)).count();
+    (open(&shells), open(&agents))
+}
+
+/// A notice's `<status>` is final unless it says the task is still running.
+fn has_final_status(text: &str) -> bool {
+    text.split("<status>")
+        .nth(1)
+        .and_then(|rest| rest.split("</status>").next())
+        .is_some_and(|status| status.trim() != "running")
 }
 
 /// What a StopFailure says: `error_details` (the server's own words, e.g.
@@ -862,5 +971,81 @@ mod tests {
     fn uninstall_is_a_noop_when_file_is_missing() {
         let tmp = tempfile::tempdir().unwrap();
         assert!(uninstall_hooks(tmp.path()).is_ok());
+    }
+
+    // Records shaped as Claude Code 2.1 writes them, trimmed to what's read.
+    const SHELL: &str = r#"{"type":"user","message":{"content":[{"type":"tool_result","content":"Command running in background with ID: b1"}]},"toolUseResult":{"backgroundTaskId":"b1"}}"#;
+    const MONITOR: &str = r#"{"type":"user","message":{"content":[{"type":"tool_result","content":"Monitor started"}]},"toolUseResult":{"persistent":false,"taskId":"m1","timeoutMs":300000}}"#;
+    const AGENT: &str = r#"{"type":"user","message":{"content":[{"type":"tool_result","content":"Async agent launched"}]},"toolUseResult":{"isAsync":true,"status":"async_launched","agentId":"a1"}}"#;
+    const DONE_B1: &str = r#"{"type":"user","message":{"content":"<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>"}}"#;
+
+    fn transcript(lines: &[&str]) -> String {
+        lines.join("\n")
+    }
+
+    #[test]
+    fn counts_background_launches() {
+        assert_eq!(open_background(&transcript(&[SHELL, MONITOR, AGENT])), (2, 1));
+    }
+
+    #[test]
+    fn a_final_notice_closes_its_task() {
+        assert_eq!(open_background(&transcript(&[SHELL, AGENT, DONE_B1])), (0, 1));
+    }
+
+    #[test]
+    fn a_notice_without_a_status_is_a_monitor_event_not_the_end() {
+        let event = r#"{"type":"user","message":{"content":"<task-notification>\n<task-id>m1</task-id>\n<event>restart: 40%</event>\n</task-notification>"}}"#;
+        assert_eq!(open_background(&transcript(&[MONITOR, event])), (1, 0));
+    }
+
+    #[test]
+    fn one_notice_can_close_several_tasks() {
+        let second = SHELL.replace("b1", "b2");
+        let orphans = r#"{"type":"user","message":{"content":"<task-notification>\n<task-id>b1</task-id>\n<task-id>b2</task-id>\n<status>stopped</status>\n</task-notification>"}}"#;
+        assert_eq!(open_background(&transcript(&[SHELL, &second, orphans])), (0, 0));
+    }
+
+    #[test]
+    fn task_stop_closes_a_task() {
+        let stop = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"TaskStop","input":{"task_id":"b1"}}]}}"#;
+        assert_eq!(open_background(&transcript(&[SHELL, stop])), (0, 0));
+    }
+
+    #[test]
+    fn a_queued_or_attached_notice_closes_its_task_too() {
+        // Queued while the agent was busy: the task has ended all the same.
+        let queued = r#"{"type":"queue-operation","operation":"enqueue","content":"<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n</task-notification>"}"#;
+        assert_eq!(open_background(&transcript(&[SHELL, queued])), (0, 0));
+        let attached = r#"{"type":"attachment","attachment":{"type":"queued_command","prompt":"<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n</task-notification>"}}"#;
+        assert_eq!(open_background(&transcript(&[AGENT, attached])), (0, 0));
+    }
+
+    #[test]
+    fn the_agent_quoting_a_notice_closes_nothing() {
+        let quote = r#"{"type":"assistant","message":{"content":[{"type":"text","text":"<task-notification><task-id>b1</task-id><status>completed</status></task-notification>"}]}}"#;
+        assert_eq!(open_background(&transcript(&[SHELL, quote])), (1, 0));
+    }
+
+    #[test]
+    fn a_foreground_agent_is_not_background_work() {
+        let agent = r#"{"type":"user","message":{"content":[]},"toolUseResult":{"status":"completed","agentId":"a9"}}"#;
+        assert_eq!(open_background(agent), (0, 0));
+    }
+
+    #[test]
+    fn background_label_reads_like_the_footer() {
+        assert_eq!(background_label(1, 2).as_deref(), Some("1 shell · 2 agents"));
+        assert_eq!(background_label(3, 0).as_deref(), Some("3 shells"));
+        assert_eq!(background_label(0, 1).as_deref(), Some("1 agent"));
+        assert_eq!(background_label(0, 0), None);
+    }
+
+    #[test]
+    fn limits_are_told_from_other_api_errors() {
+        assert!(is_limit(&json!({ "error": "rate_limit" })));
+        assert!(is_limit(&json!({ "error": "unknown", "error_details": "You've reached your usage limit" })));
+        assert!(!is_limit(&json!({ "error": "server_error", "error_details": "RAM low" })));
+        assert!(!is_limit(&json!({})));
     }
 }

@@ -489,6 +489,18 @@ function SessionsCategory() {
         checked={settings.agentControl}
         onChange={(v) => patchSettings({ agentControl: v })}
       />
+      <SettingRow
+        title="Show background work as watching"
+        description="A session whose turn ended while shells or agents it started keep running shows an amber dot and what still runs, not idle. Finished is notified, and tmt wait returns, when the last of them ends. Applies from the next turn's end."
+        checked={settings.watchingStatus}
+        onChange={(v) => patchSettings({ watchingStatus: v })}
+      />
+      <SettingRow
+        title="Show usage limits as limited"
+        description="A turn stopped by a rate or usage limit shows a hollow amber dot and when the limit resets, instead of asking for you."
+        checked={settings.limitedStatus}
+        onChange={(v) => patchSettings({ limitedStatus: v })}
+      />
       <ChoiceRow
         title="Auto-sleep idle sessions"
         description="Free the process of an idle Claude session left off-screen this long. It stays in the sidebar and resumes right where it left off when you open it again."

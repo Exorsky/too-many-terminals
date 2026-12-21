@@ -119,6 +119,23 @@ describe('tabsReducer', () => {
     expect(state.tabs[0].justFinished).toBe(false);
   });
 
+  it('the last background task ending counts as just finished', () => {
+    let state = stateWith('a');
+    state = tabsReducer(state, { type: 'status', tabId: 'a', status: 'working' });
+    state = tabsReducer(state, { type: 'status', tabId: 'a', status: 'watching', detail: '1 shell' });
+    expect(state.tabs[0].justFinished).toBe(false);
+    expect(state.tabs[0].statusDetail).toBe('1 shell');
+    state = tabsReducer(state, { type: 'status', tabId: 'a', status: 'idle' });
+    expect(state.tabs[0].justFinished).toBe(true);
+    expect(state.tabs[0].statusDetail).toBeUndefined();
+  });
+
+  it('a limit keeps its error as the detail', () => {
+    let state = stateWith('a');
+    state = tabsReducer(state, { type: 'status', tabId: 'a', status: 'limited', detail: 'API error: rate_limit' });
+    expect(state.tabs[0].statusDetail).toBe('API error: rate_limit');
+  });
+
   it('only working -> idle counts as just finished', () => {
     let state = stateWith('a');
     state = tabsReducer(state, { type: 'status', tabId: 'a', status: 'idle' });

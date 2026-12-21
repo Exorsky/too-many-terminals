@@ -47,11 +47,17 @@ button.
 
 ## Sessions
 
-One switch and two dropdowns:
+Three switches and two dropdowns:
 
 - **Let agents use the app** (`agentControl`, default `true`) — agents are told
   about `tmt` and may list sessions, read recaps, keep To-Dos and open sessions.
   See [agent-control.md](agent-control.md).
+- **Show background work as watching** (`watchingStatus`, default `true`) — a
+  turn that ends with background shells or agents still running shows as
+  `watching`, and Finished / `tmt wait` come when the last one ends.
+- **Show usage limits as limited** (`limitedStatus`, default `true`) — a turn
+  stopped by a limit shows as `limited` with the reset time, not as needing you.
+  Both: [tab-status-and-naming.md](tab-status-and-naming.md#background-work-watching).
 
 - **Auto-sleep idle sessions** (`autoSleepMinutes`, default `15`) — how long
   an idle, off-screen Claude session may run before its process is freed.

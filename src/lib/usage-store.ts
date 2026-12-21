@@ -20,6 +20,12 @@ function fetchNow() {
     .catch(() => {});
 }
 
+/** The last read, without subscribing — for a caption that only needs it
+ *  when it renders (a limited session's reset time). */
+export function latestUsage(): SessionUsageStats | null {
+  return latest;
+}
+
 /** The latest usage read; starts polling with the first reader and stops with the last. */
 export function useUsageStats(): SessionUsageStats | null {
   const { usageRefreshSeconds } = useSettings();

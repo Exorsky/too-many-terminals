@@ -13,6 +13,8 @@ const STATUS_TERMS: Record<TabStatus, string> = {
   working: 'working running busy',
   idle: 'done idle finished',
   requires_response: 'needs input waiting attention',
+  watching: 'watching background working busy',
+  limited: 'limited rate limit usage',
   new: 'new',
 };
 

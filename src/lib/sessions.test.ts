@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  ageBucket, bySessionOrder, compactAge, learnSessionNames, sessionGroup, matchesQuery, recencyOf, restoreTab,
+  ageBucket, bySessionOrder, compactAge, learnSessionNames, limitedDetail, sessionGroup, matchesQuery, recencyOf, restoreTab,
   STATE_DOT,
   sessionState, shellPtyId, toSavedTab,
 } from './sessions';
@@ -247,5 +247,46 @@ describe('sessionGroup', () => {
 
   it('does not call a dormant session live', () => {
     expect(sessionGroup(tab({ status: 'working', dormant: true }), on(1), now)).toBe('earlier');
+  });
+});
+
+describe('watching and limited', () => {
+  it('a turn over with background work still running is watching, and stays in "now"', () => {
+    const t = tab({ status: 'watching', statusDetail: '1 shell' });
+    expect(sessionState(t)).toBe('watching');
+    expect(sessionGroup(t, undefined, Date.now())).toBe('now');
+    // Busy, but no turn is live: only `running` moves.
+    expect(STATE_DOT.watching).not.toContain('animate');
+  });
+
+  it('a limit-stopped session is limited, not asking for you', () => {
+    expect(sessionState(tab({ status: 'limited' }))).toBe('limited');
+  });
+
+  it('limitedDetail tells when the full window resets', () => {
+    const now = Date.parse('2026-12-21T10:00:00');
+    const usage = {
+      available: true, fromCache: false, fetchedAtMs: now,
+      session: { percent: 100, resetsAtIso: '2026-12-21T15:40:00' },
+      week: { percent: 40, resetsAtIso: '2026-12-24T09:00:00' },
+    };
+    const time = new Date('2026-12-21T15:40:00').toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    expect(limitedDetail('API error: rate_limit', usage, now)).toBe(`resets ${time}`);
+  });
+
+  it('limitedDetail names the day when the reset is not today', () => {
+    const now = Date.parse('2026-12-21T10:00:00');
+    const usage = {
+      available: true, fromCache: false, fetchedAtMs: now,
+      session: { percent: 100, resetsAtIso: '2026-12-21T15:40:00' },
+      week: { percent: 100, resetsAtIso: '2026-12-24T09:00:00' },
+    };
+    expect(limitedDetail(undefined, usage, now)).toMatch(/^resets \S+ /);
+  });
+
+  it('limitedDetail falls back to the error when no window is full', () => {
+    const usage = { available: true, fromCache: false, fetchedAtMs: 0, session: { percent: 60, resetsAtIso: '2026-12-21T15:40:00' }, week: null };
+    expect(limitedDetail('API error: rate_limit', usage, 0)).toBe('API error: rate_limit');
+    expect(limitedDetail('API error: rate_limit', null, 0)).toBe('API error: rate_limit');
   });
 });
