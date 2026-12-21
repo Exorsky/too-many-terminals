@@ -11,6 +11,13 @@ listed here; see `git log` for the full history.
 
 ## [Unreleased]
 
+## [0.37.1] - 2026-12-21
+
+### Added
+
+- A session whose turn ended while background shells or agents keep running shows as **watching** (amber, still) with what still runs, instead of finished; "Finished" and `tmt wait` come when the last of them ends. Settings › Sessions.
+- A turn stopped by a rate or usage limit shows as **limited** with when the limit resets, instead of "needs you". Settings › Sessions.
+
 ## [0.37.0] - 2026-12-17
 
 ### Added
@@ -923,7 +930,8 @@ listed here; see `git log` for the full history.
 - The transcript reader now renders pipe tables, nested/checkbox lists,
   italics, autolinks, and horizontal rules.
 
-[Unreleased]: https://github.com/Exorsky/too-many-terminals/compare/v0.37.0...HEAD
+[Unreleased]: https://github.com/Exorsky/too-many-terminals/compare/v0.37.1...HEAD
+[0.37.1]: https://github.com/Exorsky/too-many-terminals/compare/v0.37.0...v0.37.1
 [0.37.0]: https://github.com/Exorsky/too-many-terminals/compare/v0.36.0...v0.37.0
 [0.36.0]: https://github.com/Exorsky/too-many-terminals/compare/v0.35.0...v0.36.0
 [0.35.0]: https://github.com/Exorsky/too-many-terminals/compare/v0.34.1...v0.35.0

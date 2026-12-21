@@ -252,6 +252,8 @@ One place defines what a session's live state looks like —
 | `working` | `Loader2`, spinning | `warning` | Claude is mid-turn |
 | `idle` | `CheckCircle2` | `success` | Finished, nothing pending |
 | `requires_response` | `MessageCircle`, pulsing | `attention` | Blocked on you — the only state allowed to chase you (see the strip below) |
+| `watching` | amber dot, no pulse | `warning` | Turn over, background shells or agents still run — busy, but no live turn, so it doesn't move |
+| `limited` | hollow amber ring | `warning` | A rate or usage limit stopped it; it carries on after the reset, not on you |
 | `new` | `Circle` | muted | Just spawned, no status yet |
 
 **Which agent** (Claude or Qwen) is not a colour either: `AgentTag` is a

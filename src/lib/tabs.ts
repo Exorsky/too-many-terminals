@@ -270,12 +270,14 @@ export function tabsReducer(state: TabsState, action: TabsAction): TabsState {
     case 'status': {
       const now = Date.now();
       return patch(action.tabId, (t) => {
-        // Only a working -> idle transition counts as "just finished" — idle is
-        // Claude's resting state after any turn, so reaching it from anywhere
-        // else (new, requires_response) isn't a completion signal.
-        const justFinished = action.status === 'idle' && t.status === 'working';
-        // The detail means "doing" while working and "asking" while waiting.
-        const statusDetail = action.status === 'working'
+        // Only work ending counts as "just finished" — idle is Claude's resting
+        // state after any turn, so reaching it from anywhere else (new,
+        // requires_response) isn't a completion signal. Work ends at the turn,
+        // or after it, when the last background task does (`watching`).
+        const justFinished = action.status === 'idle' && (t.status === 'working' || t.status === 'watching');
+        // The detail means "doing" while working, what still runs while
+        // watching, the error while limited, and "asking" while waiting.
+        const statusDetail = action.status === 'working' || action.status === 'watching' || action.status === 'limited'
           ? action.detail
           : action.status === 'requires_response'
             ? askDetail(action.detail, t.status === 'working' ? t.statusDetail : undefined)

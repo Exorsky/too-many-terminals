@@ -31,6 +31,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   pinnedProjects: [],
   recapEnabled: true,
   recapUseAwaySummary: true,
+  watchingStatus: true,
+  limitedStatus: true,
   recapOwn: 'missing',
   recapDetail: 'explain',
   recapModel: 'sonnet',

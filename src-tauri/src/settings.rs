@@ -58,6 +58,13 @@ pub struct AppSettings {
     /// Use the summary Claude Code writes into the transcript when you come
     /// back. Free: nothing is called. Defaults to true.
     pub recap_use_away_summary: bool,
+    /// A session whose turn ended with background shells or agents still
+    /// running shows as "watching", not idle, and `tmt wait` waits for them.
+    /// Defaults to true.
+    pub watching_status: bool,
+    /// A turn stopped by a rate or usage limit shows as "limited", not as
+    /// needing you. Defaults to true.
+    pub limited_status: bool,
     /// When we write our own recap at the end of a turn: "missing" (only
     /// where Claude Code's is missing or old), "onOpen" (only when the session
     /// or its recap is opened — the cheapest), "always" or "never".
@@ -141,6 +148,8 @@ impl Default for AppSettings {
             pinned_projects: Vec::new(),
             recap_enabled: true,
             recap_use_away_summary: true,
+            watching_status: true,
+            limited_status: true,
             recap_own: "missing".to_string(),
             recap_detail: "explain".to_string(),
             recap_model: "sonnet".to_string(),
@@ -237,6 +246,8 @@ mod tests {
         // An old file predates the recap keys — they load with their defaults.
         assert!(settings.recap_enabled);
         assert!(settings.recap_use_away_summary);
+        assert!(settings.watching_status);
+        assert!(settings.limited_status);
         assert_eq!(settings.recap_own, "missing");
         assert_eq!(settings.recap_detail, "explain");
         assert_eq!(settings.recap_model, "sonnet");

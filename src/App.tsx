@@ -36,8 +36,9 @@ import {
   visibleSessionIds, type Edge, type Pane, type PaneContent,
 } from '@/lib/panes';
 import {
-  agentOf, bySessionOrder, learnSessionNames, restoreTab, shellPtyId, toSavedTab, UNNAMED_QWEN, UNNAMED_SESSION,
+  agentOf, bySessionOrder, learnSessionNames, limitedDetail, restoreTab, shellPtyId, toSavedTab, UNNAMED_QWEN, UNNAMED_SESSION,
 } from '@/lib/sessions';
+import { latestUsage } from '@/lib/usage-store';
 import { getSettings, patchSettings, useSettings } from '@/lib/settings-store';
 import { forkPrompt, isUnresolvedCopy, recapKey, type ForkMode } from '@/lib/recap';
 import { agentNote, answerCli, startRefusal, staysAwake } from '@/lib/agent-cli';
@@ -370,7 +371,10 @@ export default function App() {
       const asking = askDetail(detail, tab?.status === 'working' ? tab.statusDetail : undefined);
       void ipc.notify(name, asking ?? 'Needs your input');
     }
-    else if (status === 'idle' && prev === 'working') void ipc.notify(name, 'Finished');
+    // Finished means the work is done: at the turn's end, or when the last
+    // background task ends after it (`watching`).
+    else if (status === 'idle' && (prev === 'working' || prev === 'watching')) void ipc.notify(name, 'Finished');
+    else if (status === 'limited') void ipc.notify(name, limitedDetail(detail, latestUsage(), Date.now()) ?? 'Usage limit reached');
   }, []);
 
   useEffect(() => {

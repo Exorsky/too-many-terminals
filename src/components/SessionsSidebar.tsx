@@ -6,8 +6,9 @@ import { TAB_MIME } from '@/lib/dnd';
 import { useSettings } from '@/lib/settings-store';
 import {
   agentOf, bySessionOrder, familyGroups, nestChildren, rowDetail, compactAge, recencyOf, sessionGroup, sessionState, STATE_DOT, STATE_LABEL,
-  type SessionGroup,
+  limitedDetail, type SessionGroup,
 } from '@/lib/sessions';
+import { latestUsage } from '@/lib/usage-store';
 import { cn, folderName } from '@/lib/utils';
 import type { SessionHistoryEntry, Tab } from '@/types';
 import IssueChip, { useIssueName } from './IssueChip';
@@ -100,7 +101,9 @@ function SessionRow({
   // One second line at most: what Claude is doing (or asking) beats where it lives.
   const asking = tab.status === 'requires_response' ? tab.statusDetail : undefined;
   const detail = rowDetail(
-    tab.status === 'working' ? tab.statusDetail : asking,
+    tab.status === 'working' || tab.status === 'watching'
+      ? tab.statusDetail
+      : tab.status === 'limited' ? limitedDetail(tab.statusDetail, latestUsage(), now) : asking,
     parentName,
     showProject && tab.projectDir ? folderName(tab.projectDir) : undefined,
   );

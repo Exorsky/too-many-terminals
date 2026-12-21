@@ -5,8 +5,8 @@ import * as ipc from '@/lib/ipc';
 import { resetSettingsForTest, DEFAULT_SETTINGS } from '@/lib/settings-store';
 
 /** Fields added after these fixtures were written. */
-const { agentControl, newTabPosition, pathLinksEnabled, jiraEnabled, jiraBaseUrl, jiraProjectKeys, jiraTokenVar, recapEnabled, recapUseAwaySummary, recapOwn, recapDetail, recapModel, recapLanguage, recapTopics, providers } = DEFAULT_SETTINGS;
-const NEW_DEFAULTS = { agentControl, newTabPosition, pathLinksEnabled, jiraEnabled, jiraBaseUrl, jiraProjectKeys, jiraTokenVar, recapEnabled, recapUseAwaySummary, recapOwn, recapDetail, recapModel, recapLanguage, recapTopics, providers };
+const { agentControl, newTabPosition, pathLinksEnabled, jiraEnabled, jiraBaseUrl, jiraProjectKeys, jiraTokenVar, recapEnabled, recapUseAwaySummary, watchingStatus, limitedStatus, recapOwn, recapDetail, recapModel, recapLanguage, recapTopics, providers } = DEFAULT_SETTINGS;
+const NEW_DEFAULTS = { agentControl, newTabPosition, pathLinksEnabled, jiraEnabled, jiraBaseUrl, jiraProjectKeys, jiraTokenVar, recapEnabled, recapUseAwaySummary, watchingStatus, limitedStatus, recapOwn, recapDetail, recapModel, recapLanguage, recapTopics, providers };
 import SettingsView from './SettingsView';
 
 vi.mock('@/lib/ipc');
@@ -64,6 +64,15 @@ describe('SettingsView', () => {
     await userEvent.click(screen.getByText('Sessions'));
     await userEvent.click(screen.getByRole('switch', { name: 'Let agents use the app' }));
     expect(ipc.saveSettings).toHaveBeenCalledWith(expect.objectContaining({ agentControl: false }));
+  });
+
+  it('turns the watching and limited states off from the Sessions category', async () => {
+    render(<SettingsView />);
+    await userEvent.click(screen.getByText('Sessions'));
+    await userEvent.click(screen.getByRole('switch', { name: 'Show background work as watching' }));
+    expect(ipc.saveSettings).toHaveBeenCalledWith(expect.objectContaining({ watchingStatus: false }));
+    await userEvent.click(screen.getByRole('switch', { name: 'Show usage limits as limited' }));
+    expect(ipc.saveSettings).toHaveBeenCalledWith(expect.objectContaining({ limitedStatus: false }));
   });
 
   it('changing the auto-sleep threshold persists it from the Sessions category', async () => {

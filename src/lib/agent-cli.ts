@@ -98,7 +98,7 @@ function sessionRow(tab: Tab, caller: Tab, seen: number): Reply {
     ...(seen ? { lastActive: toLocalInput(seen) } : {}),
     ...(tab.id === caller.id ? { you: true } : {}),
     ...(openedBy(caller, tab) ? { openedByYou: true } : {}),
-    ...(state === 'running' && tab.statusDetail ? { doing: tab.statusDetail } : {}),
+    ...((state === 'running' || state === 'watching' || state === 'limited') && tab.statusDetail ? { doing: tab.statusDetail } : {}),
     ...(state === 'attention' && tab.statusDetail ? { asking: tab.statusDetail } : {}),
     ...(tab.worktree ? { branch: tab.worktree.branch } : {}),
     ...(tab.archived ? { archived: true } : {}),
@@ -108,6 +108,7 @@ function sessionRow(tab: Tab, caller: Tab, seen: number): Reply {
 /** `sessionState` in words that stand on their own, away from a dot. */
 const STATE_WORD = {
   running: 'working', attention: 'needs the person', idle: 'idle', asleep: 'asleep', muted: 'closed',
+  watching: 'turn over, background tasks still running', limited: 'stopped by a usage limit',
 } as const;
 
 /** Enough for the backend to find a session's transcript and recap. */
