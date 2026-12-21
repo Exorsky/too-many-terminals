@@ -14,6 +14,7 @@ listed here; see `git log` for the full history.
 ### Fixed
 
 - New Session no longer offers **Own branch** for a project folder that isn't in a git repo (it was ticked whenever another session was live there, and starting failed with git's "not a git repository"); `tmt start --branch` there now answers "<folder> is not a git repository".
+- The project page (going into a project whose sessions aren't on screen) takes clicks again: New Claude session, Shell, Open folder and the sessions to pick up did nothing while a terminal was open underneath.
 
 ## [0.37.1] - 2026-12-21
 

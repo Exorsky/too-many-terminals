@@ -1483,9 +1483,16 @@ export default function App() {
               <HomeScreen projects={projects} onAddProject={handleAddProject} onOpenSession={handleResumeSession} />
             </div>
           )}
+          {/* `isolate`: the grid is its own stacking context. xterm's layers
+              carry their own z-index (the WebGL link canvas is z-index 2,
+              terminal-sized, transparent); without this they compete with
+              everything laid over the main area and win against a z-auto
+              view such as the project page, which then shows but can't be
+              clicked. */}
           <div
             ref={gridRef}
-            className={cn('absolute inset-0 grid', !onGrid && 'hidden')}
+            data-pane-grid
+            className={cn('absolute inset-0 grid isolate', !onGrid && 'hidden')}
             style={{
               gridTemplateColumns: `${layout.colFrac}fr ${1 - layout.colFrac}fr`,
               gridTemplateRows: `${layout.rowFrac}fr ${1 - layout.rowFrac}fr`,
