@@ -27,7 +27,7 @@ function renderInspector() {
   render(
     <SessionInspector
       session={tab} projects={[]} linkedTasks={[]} actions={actions}
-      onClose={vi.fn()} onOpenTask={vi.fn()} onWritesSeen={vi.fn()}
+      onOpenTask={vi.fn()} onWritesSeen={vi.fn()}
     />,
   );
 }

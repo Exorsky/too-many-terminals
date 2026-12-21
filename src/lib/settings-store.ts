@@ -16,6 +16,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
   selectedThemeId: 'charcoal-orange',
   customThemes: [],
   showMarkdownToggle: true,
+  rightSideOpen: true,
+  rightSideHover: true,
   notificationsEnabled: true,
   autoSleepMinutes: 15,
   agentControl: true,

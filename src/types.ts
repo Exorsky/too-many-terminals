@@ -35,7 +35,6 @@ export type RecapDetail = 'short' | 'explain';
 /** How a tab is being shown: the terminal alone, its transcript alone, or both
  *  side by side. Lives here rather than on SessionControls because App and
  *  PaneView both have to agree on it — see `sessionModeOf` in lib/tabs.ts. */
-export type SessionMode = 'terminal' | 'markdown' | 'split';
 
 /** Live state of a Claude tab, learned from Claude Code's own hooks
  *  (SessionStart/PreToolUse/Stop/Notification). Meaningless for shell tabs,
@@ -323,8 +322,15 @@ export interface AppSettings {
   selectedThemeId: string;
   /** Custom themes as raw JSON; validated by sanitizeCustomThemes on load. */
   customThemes: unknown[];
-  /** Show the Markdown Preview / Split controls docked to the tab strip. */
+  /** Show the Transcript button in the session tab strip, which opens the
+   *  right side on its Transcript tab. The tab itself is always there. */
   showMarkdownToggle: boolean;
+  /** A session seen for the first time shows its right side open; off, it
+   *  starts folded to the window edge. Each session then remembers its own. */
+  rightSideOpen: boolean;
+  /** Hovering the folded right edge shows the right side over the terminal;
+   *  off, only a click on the edge does. */
+  rightSideHover: boolean;
   /** Fire a desktop notification when an unfocused session needs input or finishes. */
   notificationsEnabled: boolean;
   /** Minutes an idle, off-screen Claude session may stay running before it's

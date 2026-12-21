@@ -1,4 +1,4 @@
-import type { NewTabPosition, SessionMode, Tab, TabStatus } from '@/types';
+import type { NewTabPosition, Tab, TabStatus } from '@/types';
 import {
   activateInPane, addToPane, addToWorkspace, closeContent, closePane,
   focusPane, isEmptyLayout, nextShellNumber, removeSession, resizeSeam, sessionContent,
@@ -102,23 +102,6 @@ function withLayout(state: TabsState, fn: (layout: Layout) => Layout): TabsState
   const next = fn(currentLayout(state));
   if (state.current && isEmptyLayout(next)) return hideSessions(state, [state.current]);
   return { ...state, layouts: { ...state.layouts, [key]: next } };
-}
-
-/** How a session's Claude tool is being shown.
- *
- *  A stored mode only applies while the transcript can actually be read: a
- *  Claude session with a transcript, and the setting switched on. Anything
- *  else is a plain terminal, whatever was stored earlier — the alternative is
- *  a pane marked `markdown` with nothing to render in it. */
-export function sessionModeOf(
-  tab: Tab | null | undefined,
-  modes: Map<string, SessionMode>,
-  showMarkdownToggle: boolean,
-): SessionMode {
-  if (!tab) return 'terminal';
-  const readable = tab.kind === 'claude' && !!tab.resumeSessionId;
-  if (!showMarkdownToggle || !readable) return 'terminal';
-  return modes.get(tab.id) ?? 'terminal';
 }
 
 export type TabsAction =

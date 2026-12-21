@@ -4,7 +4,8 @@ import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/re
 vi.mock('@/lib/ipc');
 
 import * as ipc from '@/lib/ipc';
-import RecapSection from './RecapSection';
+import { useState, type ComponentProps } from 'react';
+import RecapSectionImpl from './RecapSection';
 import type { RecapPrefs } from '@/lib/recap';
 import type { Recap, SessionRecap, Tab } from '@/types';
 
@@ -26,10 +27,18 @@ const recap: Recap = {
   turns: 6, model: 'Haiku', at: '',
 };
 
-// An open panel is remembered per session: shut it, so tests start alike.
+// The app's right side: remembers per session whether its Recap tab is up,
+// and the tab's body exists only while it is.
+const openIn = new Set<string>();
+function RecapSection(props: Omit<ComponentProps<typeof RecapSectionImpl>, 'open' | 'onToggle'>) {
+  const id = props.tab?.id ?? '';
+  const [open, setOpen] = useState(openIn.has(id));
+  const toggle = () => setOpen((o) => { openIn[o ? 'delete' : 'add'](id); return !o; });
+  return <RecapSectionImpl {...props} open={open} onToggle={toggle} slot={open ? props.slot : null} />;
+}
+
 afterEach(() => {
-  const close = screen.queryByRole('button', { name: 'Close recap' });
-  if (close) fireEvent.click(close);
+  openIn.clear();
   cleanup();
 });
 beforeEach(() => {
@@ -224,7 +233,7 @@ describe('RecapSection', () => {
         fireEvent.click(await screen.findByRole('button', { name: /Recap/ }));
         expect(await screen.findByText('A read-only tool.')).toBeTruthy();
         expect(screen.queryByRole('button', { name: /^Ask about/ })).toBeNull();
-        fireEvent.click(screen.getByRole('button', { name: 'Close recap' }));
+        fireEvent.click(screen.getByRole('button', { name: /Recap/ }));
         cleanup();
       }
     });

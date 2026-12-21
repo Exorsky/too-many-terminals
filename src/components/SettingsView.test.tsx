@@ -5,8 +5,8 @@ import * as ipc from '@/lib/ipc';
 import { resetSettingsForTest, DEFAULT_SETTINGS } from '@/lib/settings-store';
 
 /** Fields added after these fixtures were written. */
-const { agentControl, newTabPosition, pathLinksEnabled, jiraEnabled, jiraBaseUrl, jiraProjectKeys, jiraTokenVar, recapEnabled, recapUseAwaySummary, watchingStatus, limitedStatus, recapOwn, recapDetail, recapModel, recapLanguage, recapTopics, providers } = DEFAULT_SETTINGS;
-const NEW_DEFAULTS = { agentControl, newTabPosition, pathLinksEnabled, jiraEnabled, jiraBaseUrl, jiraProjectKeys, jiraTokenVar, recapEnabled, recapUseAwaySummary, watchingStatus, limitedStatus, recapOwn, recapDetail, recapModel, recapLanguage, recapTopics, providers };
+const { agentControl, newTabPosition, pathLinksEnabled, jiraEnabled, jiraBaseUrl, jiraProjectKeys, jiraTokenVar, recapEnabled, recapUseAwaySummary, watchingStatus, limitedStatus, recapOwn, recapDetail, recapModel, recapLanguage, recapTopics, providers, rightSideOpen, rightSideHover } = DEFAULT_SETTINGS;
+const NEW_DEFAULTS = { agentControl, newTabPosition, pathLinksEnabled, jiraEnabled, jiraBaseUrl, jiraProjectKeys, jiraTokenVar, recapEnabled, recapUseAwaySummary, watchingStatus, limitedStatus, recapOwn, recapDetail, recapModel, recapLanguage, recapTopics, providers, rightSideOpen, rightSideHover };
 import SettingsView from './SettingsView';
 
 vi.mock('@/lib/ipc');
@@ -26,15 +26,21 @@ afterEach(() => {
 });
 
 describe('SettingsView', () => {
-  it('shows the Interface category with the Markdown Preview preference by default', () => {
+  it('opens on Interface, with the right side\'s options and the Transcript button', () => {
     render(<SettingsView />);
-    expect(screen.getByText('Show Markdown Preview')).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Right side open for new sessions' })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Show the right side on hover' })).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Transcript button' })).toBeInTheDocument();
   });
 
-  it('toggling the preference persists it', async () => {
+  it('toggling them persists each', async () => {
     render(<SettingsView />);
-    await userEvent.click(screen.getByRole('switch', { name: 'Show Markdown Preview' }));
+    await userEvent.click(screen.getByRole('switch', { name: 'Transcript button' }));
     expect(ipc.saveSettings).toHaveBeenCalledWith(expect.objectContaining({ showMarkdownToggle: false }));
+    await userEvent.click(screen.getByRole('switch', { name: 'Right side open for new sessions' }));
+    expect(ipc.saveSettings).toHaveBeenCalledWith(expect.objectContaining({ rightSideOpen: false }));
+    await userEvent.click(screen.getByRole('switch', { name: 'Show the right side on hover' }));
+    expect(ipc.saveSettings).toHaveBeenCalledWith(expect.objectContaining({ rightSideHover: false }));
   });
 
   it('toggles the notification preference from the Notifications category', async () => {

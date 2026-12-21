@@ -13,10 +13,16 @@ use serde::{Deserialize, Serialize};
 pub struct AppSettings {
     pub selected_theme_id: String,
     pub custom_themes: Vec<serde_json::Value>,
-    /// Show the Markdown Preview / Split controls docked to the tab strip.
-    /// Missing in older settings files → filled from `Default` (true), so
-    /// it's opt-out, not opt-in.
+    /// Show the Transcript button in the session tab strip, which opens the
+    /// right side on its Transcript tab. Missing in older settings files →
+    /// filled from `Default` (true), so it's opt-out, not opt-in.
     pub show_markdown_toggle: bool,
+    /// A session seen for the first time shows its right side open; false
+    /// starts it folded to the window edge. Defaults to true.
+    pub right_side_open: bool,
+    /// Hovering the folded right edge shows the right side over the
+    /// terminal; false leaves that to a click. Defaults to true.
+    pub right_side_hover: bool,
     /// Fire a desktop notification when an unfocused Claude session needs input
     /// or finishes. Defaults to true (opt-out) so it works out of the box.
     pub notifications_enabled: bool,
@@ -133,6 +139,8 @@ impl Default for AppSettings {
             selected_theme_id: "charcoal-orange".to_string(),
             custom_themes: Vec::new(),
             show_markdown_toggle: true,
+            right_side_open: true,
+            right_side_hover: true,
             notifications_enabled: true,
             auto_sleep_minutes: 15,
             agent_control: true,
@@ -218,6 +226,8 @@ mod tests {
                 "colors": { "background": "#101010", "primary": "#ffcc00" }
             })],
             show_markdown_toggle: true,
+            right_side_open: false,
+            right_side_hover: false,
             notifications_enabled: false,
             auto_sleep_minutes: 30,
             usage_refresh_seconds: 15,
@@ -239,6 +249,8 @@ mod tests {
         let settings = load_settings(tmp.path());
         assert_eq!(settings.selected_theme_id, "amber");
         assert!(settings.show_markdown_toggle);
+        assert!(settings.right_side_open);
+        assert!(settings.right_side_hover);
         assert!(settings.notifications_enabled);
         assert_eq!(settings.auto_sleep_minutes, 15);
         assert!(settings.agent_control);

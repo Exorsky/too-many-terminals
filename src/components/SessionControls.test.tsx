@@ -6,72 +6,48 @@ import SessionControls from './SessionControls';
 function renderControls(overrides: Partial<React.ComponentProps<typeof SessionControls>> = {}) {
   const props = {
     canRead: true,
+    transcriptShown: false,
+    onTranscript: vi.fn(),
     onSplitShell: vi.fn(),
-    mode: 'terminal' as const,
-    splitDirection: 'right' as const,
-    onSetMode: vi.fn(),
-    onSetSplitDirection: vi.fn(),
+    rightOpen: true,
+    onToggleRight: vi.fn(),
     ...overrides,
   };
   render(<SessionControls {...props} />);
   return props;
 }
 
-const previewButton = () => screen.getByRole('button', { name: 'Transcript' });
 const splitButton = () => screen.getByRole('button', { name: 'Split' });
 
 afterEach(cleanup);
 
 describe('SessionControls', () => {
-  it('flips Preview on and back off', async () => {
+  it('Transcript opens the right side on it, and says when it is shown', async () => {
     const props = renderControls();
-    await userEvent.click(previewButton());
-    expect(props.onSetMode).toHaveBeenCalledWith('markdown');
+    const button = screen.getByRole('button', { name: 'Transcript' });
+    expect(button).toHaveAttribute('aria-pressed', 'false');
+    await userEvent.click(button);
+    expect(props.onTranscript).toHaveBeenCalled();
+    cleanup();
+    renderControls({ transcriptShown: true });
+    expect(screen.getByRole('button', { name: 'Transcript' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('flips Preview back to terminal once it is on', async () => {
-    const props = renderControls({ mode: 'markdown' });
-    await userEvent.click(previewButton());
-    expect(props.onSetMode).toHaveBeenCalledWith('terminal');
+  it('the right-side toggle sits last and reports its state', async () => {
+    const props = renderControls({ rightOpen: false });
+    const toggle = screen.getByRole('button', { name: 'Right side' });
+    expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    expect(toggle.title).toMatch(/Right side/);
+    const buttons = screen.getAllByRole('button');
+    expect(buttons[buttons.length - 1]).toBe(toggle);
+    await userEvent.click(toggle);
+    expect(props.onToggleRight).toHaveBeenCalled();
   });
 
-  it('disables Preview while Split is active', () => {
-    renderControls({ mode: 'split' });
-    expect(previewButton()).toBeDisabled();
-  });
-
-  it('opens the layout menu and picks a direction', async () => {
-    const props = renderControls();
-    await userEvent.click(splitButton());
-    await userEvent.click(await screen.findByText('Transcript to the right'));
-    expect(props.onSetMode).toHaveBeenCalledWith('split');
-    expect(props.onSetSplitDirection).toHaveBeenCalledWith('right');
-  });
-
-  it('splits down from the same menu', async () => {
+  it('the Split menu offers only shells now', async () => {
     const props = renderControls();
     await userEvent.click(splitButton());
-    await userEvent.click(await screen.findByText('Transcript below'));
-    expect(props.onSetMode).toHaveBeenCalledWith('split');
-    expect(props.onSetSplitDirection).toHaveBeenCalledWith('down');
-  });
-
-  it('hides Close transcript while not split', async () => {
-    renderControls();
-    await userEvent.click(splitButton());
-    expect(screen.queryByText('Close transcript')).not.toBeInTheDocument();
-  });
-
-  it('closes the transcript back to terminal', async () => {
-    const props = renderControls({ mode: 'split' });
-    await userEvent.click(splitButton());
-    await userEvent.click(await screen.findByText('Close transcript'));
-    expect(props.onSetMode).toHaveBeenCalledWith('terminal');
-  });
-
-  it('opens a new shell beside, right or below, from the same menu', async () => {
-    const props = renderControls();
-    await userEvent.click(splitButton());
+    expect(screen.queryByText('Transcript to the right')).toBeNull();
     await userEvent.click(await screen.findByText('Shell to the right'));
     expect(props.onSplitShell).toHaveBeenCalledWith('right');
     await userEvent.click(splitButton());
@@ -79,11 +55,8 @@ describe('SessionControls', () => {
     expect(props.onSplitShell).toHaveBeenCalledWith('bottom');
   });
 
-  it('without a transcript, offers only shells and no Preview', async () => {
+  it('without a transcript, no Transcript button', () => {
     renderControls({ canRead: false });
     expect(screen.queryByRole('button', { name: 'Transcript' })).toBeNull();
-    await userEvent.click(splitButton());
-    expect(await screen.findByText('Shell to the right')).toBeInTheDocument();
-    expect(screen.queryByText('Transcript to the right')).toBeNull();
   });
 });

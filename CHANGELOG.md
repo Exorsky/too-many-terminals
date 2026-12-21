@@ -11,6 +11,15 @@ listed here; see `git log` for the full history.
 
 ## [Unreleased]
 
+### Changed
+
+- **One right side per session.** Recap, the Inspector (now **Details**), Files, Changes and the Transcript are tabs of one resizable column right of the terminal, one at a time, instead of three panels and a toggle that could all be open at once. Each session remembers its tab, width and whether it's open. ⌘J (Ctrl+Shift+J on Windows/Linux) or the toggle at the session strip's right end folds it to an 8px edge; hovering or clicking the edge shows it over the terminal without resizing it. ⌘I, the Recap line and the Transcript button open their tab. Settings › Interface: open for new sessions, show on hover.
+- The Transcript no longer replaces the terminal or splits it: it opens in the right side. The Split menu offers shells only.
+
+### Removed
+
+- The separate Inspector, Recap and Files panels, the Files edge strip and pin, and the title bar's Session details button.
+
 ### Fixed
 
 - New Session no longer offers **Own branch** for a project folder that isn't in a git repo (it was ticked whenever another session was live there, and starting failed with git's "not a git repository"); `tmt start --branch` there now answers "<folder> is not a git repository".

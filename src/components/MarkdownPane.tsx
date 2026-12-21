@@ -80,7 +80,7 @@ export default function MarkdownPane({
   return (
     <div className={cn('relative flex flex-col min-w-0 min-h-0', className)}>
       <FindBar scrollRef={scrollRef} />
-      <div className="flex items-center gap-2.5 h-7 px-2.5 shrink-0 border-b border-border">
+      <div className="flex items-center gap-2.5 h-7 px-2.5 shrink-0 min-w-0 overflow-hidden border-b border-border">
         {label && (
           <span className="flex items-center gap-1.5">
             <FileText size={12} className="text-cyan shrink-0" />

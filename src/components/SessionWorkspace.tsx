@@ -1,21 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { SquareTerminal } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { shellPtyId } from '@/lib/sessions';
-import { transcriptToMarkdown } from '@/lib/transcript';
 import { useDragValue } from '@/lib/use-drag-value';
-import { useTranscript } from '@/lib/use-transcript';
-import { cn, hasSelectionIn } from '@/lib/utils';
-import type { SessionMode, SessionTool, Tab } from '@/types';
+import type { SessionTool, Tab } from '@/types';
 import FileExplorerPanel from './FileExplorerPanel';
 import FileViewer from './FileViewer';
-import MarkdownPane from './MarkdownPane';
 import Seam from './Seam';
-import { type MarkdownView, type SplitDirection } from './SessionControls';
 import Terminal from './Terminal';
-
-/** How often an on-screen transcript re-reads while its session is live, so
- *  new turns show up as Claude answers. */
-const LIVE_FOLLOW_MS = 1200;
 
 export interface SessionWorkspaceProps {
   session: Tab;
@@ -30,16 +20,6 @@ export interface SessionWorkspaceProps {
    *  one takes your next keystroke matters more than anything else the chrome
    *  could say — so an unfocused pane dims and gives up the accent rule. */
   paneFocused?: boolean;
-  /** Per-session terminal/markdown/split, owned by App so it survives a
-   *  switch away and back. */
-  mode: SessionMode;
-  splitDirection: SplitDirection;
-  mdView: MarkdownView;
-  onSetMdView: (view: MarkdownView) => void;
-  showMarkdownToggle: boolean;
-  /** The turn the transcript should show, when a recap's topic asked for one. */
-  goTo?: { turn: number };
-  onWent?: () => void;
   onInterrupt: () => void;
   /** Spawns this session's shell pty on first use of the Shell tool. */
   onNeedShell: () => void;
@@ -64,13 +44,9 @@ function toolsFor(session: Tab): SessionTool[] {
  *  pane on chrome instead of three.
  *  See docs/features/session-workspace.md. */
 export default function SessionWorkspace({
-  session, tool, shellN, active, paneFocused = true, mode, splitDirection,
-  mdView, onSetMdView, showMarkdownToggle, goTo, onWent, onInterrupt, onNeedShell,
+  session, tool, shellN, active, paneFocused = true, onInterrupt, onNeedShell,
 }: SessionWorkspaceProps) {
-  const rootRef = useRef<HTMLDivElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
-  const [ratio, setRatio] = useState(0.5);
-  const [mdReload, setMdReload] = useState(0);
   /** The file the Files tool currently has open, as a synthetic file tab —
    *  `FileViewer` wants a `Tab`, and this is the one place a file is ever one.
    *  Local to the workspace on purpose: an open file is a view of a session,
@@ -85,11 +61,6 @@ export default function SessionWorkspace({
   // A shell session has no Claude tool; landing on one would show an empty box.
   const current = tools.includes(tool) ? tool : tools[0];
 
-  const canRead = showMarkdownToggle && session.kind === 'claude' && !!session.resumeSessionId;
-  const effectiveMode: SessionMode = canRead ? mode : 'terminal';
-  const mdReading = effectiveMode === 'markdown' || effectiveMode === 'split';
-  const mdFull = effectiveMode === 'markdown';
-  const splitActive = effectiveMode === 'split';
   const onClaude = current === 'claude';
 
   // A shell session's own pane *is* its pty; only a derived shell needs one.
@@ -100,18 +71,6 @@ export default function SessionWorkspace({
     onNeedShell();
   }, [current, shellId, session.id, onNeedShell]);
 
-  const [draggingSeam, startSeam] = useDragValue(
-    (e) => {
-      const row = rowRef.current;
-      if (!row) return null;
-      const r = row.getBoundingClientRect();
-      return splitDirection === 'right'
-        ? (e.clientX - r.left) / r.width
-        : (e.clientY - r.top) / r.height;
-    },
-    (v) => setRatio(Math.min(0.75, Math.max(0.25, v))),
-  );
-
   const [draggingTree, startTreeSeam] = useDragValue(
     (e) => {
       const row = rowRef.current;
@@ -120,28 +79,6 @@ export default function SessionWorkspace({
     },
     (w) => setFilesTreeWidth(Math.min(460, Math.max(180, w))),
   );
-
-  const reading = onClaude && mdReading && active;
-  const { turns, error } = useTranscript(
-    reading ? session.cwd : null,
-    reading ? session.resumeSessionId : null,
-    mdReload,
-  );
-  const fullMarkdown = useMemo(() => (turns ? transcriptToMarkdown(turns) : ''), [turns]);
-
-  // Live-follow: while a transcript is on screen, re-read it on a steady tick
-  // so new turns appear as Claude answers — including plain-text replies,
-  // which never flip the session to `working`.
-  useEffect(() => {
-    if (!reading || session.exited) return;
-    const timer = setInterval(() => {
-      // Never re-read out from under someone who is selecting text: WebKit
-      // drops the selection the moment the nodes under it are replaced.
-      if (hasSelectionIn(rootRef.current)) return;
-      setMdReload((k) => k + 1);
-    }, LIVE_FOLLOW_MS);
-    return () => clearInterval(timer);
-  }, [reading, session.id, session.exited]);
 
   // A file left open in the Files tool belongs to the session it was opened
   // from; switching sessions must not carry it across.
@@ -167,7 +104,7 @@ export default function SessionWorkspace({
   };
 
   return (
-    <div ref={rootRef} className="relative flex flex-col flex-1 min-w-0 min-h-0 bg-background">
+    <div className="relative flex flex-col flex-1 min-w-0 min-h-0 bg-background">
       {/* One pane renders ONE tool. It used to render all three and hide two,
           which was cheaper on tool switches but made "Claude here, its shell
           next door" impossible: both panes would mount a <Terminal> for the
@@ -175,69 +112,16 @@ export default function SessionWorkspace({
           switch anyway — an xterm instance lives in `terminalCache`, outside
           React, and is re-attached on the way back. */}
       <div ref={rowRef} className="relative flex-1 min-h-0">
-        {onClaude && (
-        <div
-          className={cn(
-            'absolute inset-0 flex',
-            splitActive && splitDirection === 'down' && 'flex-col',
-          )}
-        >
-          <div
-            className={cn('relative flex flex-col min-w-0', mdFull ? 'hidden' : splitActive ? 'shrink-0' : 'flex-1')}
-            style={splitActive
-              ? (splitDirection === 'right' ? { width: `${ratio * 100}%` } : { height: `${ratio * 100}%` })
-              : undefined}
-          >
-            {splitActive && (
-              <div className="flex items-center gap-1.5 h-7 px-3 shrink-0 border-b border-border bg-card">
-                <SquareTerminal size={12} className="text-muted-foreground shrink-0" />
-                <span className="text-[11px] tracking-[0.12em] uppercase text-muted-foreground">Terminal</span>
-              </div>
-            )}
-            <div className="relative flex-1 min-h-0">
-              {session.kind === 'claude' && (
-                <Terminal
-                  tabId={session.id}
-                  isVisible={active && onClaude && !mdFull}
-                  focused={live && onClaude}
-                  onInterrupt={onInterrupt}
-                  cwd={session.cwd}
-                />
-              )}
-            </div>
-          </div>
-
-          {splitActive && (
-            <Seam
-              orientation={splitDirection === 'right' ? 'vertical' : 'horizontal'}
-              dragging={draggingSeam}
-              onStart={startSeam}
-              shadow
-              className="relative shrink-0"
-            />
-          )}
-
-          {mdReading && (
-            <MarkdownPane
-              turns={turns}
-              error={error}
-              view={mdView}
-              onSetView={onSetMdView}
-              onRefresh={() => setMdReload((k) => k + 1)}
-              turnsCount={turns ? turns.length : null}
-              markdownText={fullMarkdown}
-              label={splitActive ? 'Transcript' : undefined}
-              fill={splitActive}
+        {onClaude && session.kind === 'claude' && (
+          <div className="absolute inset-0">
+            <Terminal
+              tabId={session.id}
+              isVisible={active}
+              focused={live}
+              onInterrupt={onInterrupt}
               cwd={session.cwd}
-              goTo={goTo}
-              onWent={onWent}
-              className={splitActive ? 'flex-1 bg-card' : 'flex-1'}
             />
-          )}
-          {draggingSeam && (
-            <div className={cn('fixed inset-0 z-50', splitDirection === 'right' ? 'cursor-col-resize' : 'cursor-row-resize')} />
-          )}
-        </div>
+          </div>
         )}
 
         {/* Shell — a second pty in the same directory. Spawned on first visit,

@@ -150,6 +150,12 @@ function painted(): string[] {
     .map((n) => (n as HTMLElement).getAttribute('data-testid')!.replace('term-', ''));
 }
 
+/** The right side is up on its Details tab. */
+function detailsShown(): boolean {
+  const panel = document.querySelector('[data-session-inspector]')?.closest('[role="tabpanel"]') as HTMLElement | null;
+  return !!panel && !panel.hidden;
+}
+
 async function ready() {
   await waitFor(() => expect(document.querySelectorAll('[data-session-row]').length).toBe(3));
 }
@@ -205,15 +211,46 @@ describe('information architecture', () => {
     expect(ipc.killPty).not.toHaveBeenCalled();
   });
 
-  it('keeps the inspector closed until asked', async () => {
+  it('opens the right side on Recap; ⌘I moves it to Details, ⌘J folds it and back', async () => {
     render(<App />);
     await ready();
     fireEvent.click(sessionRow('Alpha'));
     await waitFor(() => expect(painted()).toEqual(['tab-alpha']));
-    expect(document.querySelector('[data-session-inspector]')).toBeNull();
+    expect(screen.getByRole('tab', { name: 'Recap' })).toHaveAttribute('aria-selected', 'true');
+    expect(detailsShown()).toBe(false);
 
-    fireEvent.click(screen.getByLabelText('Session details'));
-    await waitFor(() => expect(document.querySelector('[data-session-inspector]')).not.toBeNull());
+    fireEvent.keyDown(window, { key: 'i', metaKey: true });
+    await waitFor(() => expect(detailsShown()).toBe(true));
+    expect(screen.getByLabelText('Right side')).toHaveAttribute('aria-pressed', 'true');
+
+    // ⌘I again folds it: Details was already in front.
+    fireEvent.keyDown(window, { key: 'i', metaKey: true });
+    await waitFor(() => expect(document.querySelector('[data-right-side]')).toBeNull());
+    expect(screen.getByLabelText('Show the right side')).toBeInTheDocument();
+    expect(screen.getByLabelText('Right side')).toHaveAttribute('aria-pressed', 'false');
+    // The terminal kept the screen the whole time.
+    expect(painted()).toEqual(['tab-alpha']);
+
+    // jsdom isn't a Mac: there the key is Ctrl+Shift+J (Ctrl+J is the terminal's).
+    fireEvent.keyDown(window, { key: 'J', ctrlKey: true, shiftKey: true });
+    await waitFor(() => expect(detailsShown()).toBe(true));
+    fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
+    expect(detailsShown()).toBe(true);
+  });
+
+  it('each session remembers its own right side', async () => {
+    render(<App />);
+    await ready();
+    fireEvent.click(sessionRow('Alpha'));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Files' }));
+    fireEvent.click(sessionRow('Beta'));
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Recap' })).toHaveAttribute('aria-selected', 'true'));
+    await userEvent.click(screen.getByLabelText('Right side'));
+    await waitFor(() => expect(document.querySelector('[data-right-side]')).toBeNull());
+    fireEvent.click(sessionRow('Alpha'));
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Files' })).toHaveAttribute('aria-selected', 'true'));
+    fireEvent.click(sessionRow('Beta'));
+    await waitFor(() => expect(document.querySelector('[data-right-side]')).toBeNull());
   });
 });
 
@@ -303,7 +340,7 @@ describe('navigation', () => {
     const fromTab = await items();
     fireEvent.contextMenu(sessionRow('Alpha'));
     const fromRow = await items();
-    fireEvent.click(screen.getByLabelText('Session details'));
+    fireEvent.click(screen.getByRole('tab', { name: 'Details' }));
     await openMenu(screen.getByLabelText('Session actions'));
     const fromInspector = await items();
 
@@ -312,12 +349,12 @@ describe('navigation', () => {
     expect(fromInspector).toEqual(fromTab);
   });
 
-  it('⌘⇧F hides the sidebar and the inspector, leaving the terminal', async () => {
+  it('⌘⇧F hides the sidebar and the right side, leaving the terminal', async () => {
     render(<App />);
     await ready();
     fireEvent.click(sessionRow('Alpha'));
-    fireEvent.click(screen.getByLabelText('Session details'));
-    await waitFor(() => expect(document.querySelector('[data-session-inspector]')).not.toBeNull());
+    fireEvent.keyDown(window, { key: 'i', metaKey: true });
+    await waitFor(() => expect(detailsShown()).toBe(true));
 
     fireEvent.keyDown(window, { key: 'F', metaKey: true, shiftKey: true });
 
@@ -763,21 +800,19 @@ describe('the pane grid', () => {
   });
 });
 
-describe('the inspector', () => {
-  it('sits beside the terminal, not under it', async () => {
-    // It used to be a sibling of the pane grid *inside* main, and the grid is
-    // `absolute inset-0` — so the grid painted straight over it.
+describe('the right side', () => {
+  it('sits beside the pane grid, not under it', async () => {
+    // The grid is `absolute inset-0`: anything placed inside its box is
+    // painted over. The right side shares a row with the grid's box instead.
     render(<App />);
     await ready();
     fireEvent.click(sessionRow('Alpha'));
     await waitFor(() => expect(painted()).toEqual(['tab-alpha']));
-    fireEvent.click(screen.getByLabelText('Session details'));
-
-    const inspector = await waitFor(() =>
-      document.querySelector('[data-session-inspector]') as HTMLElement);
-    expect(inspector.closest('[data-terminal-area]')).toBeNull();
-    // And it shares a row with the terminal area rather than overlapping it.
-    expect(inspector.previousElementSibling).toHaveAttribute('data-terminal-area');
+    const side = await waitFor(() => document.querySelector('[data-right-side]') as HTMLElement);
+    const grid = document.querySelector('[data-pane-grid]')!;
+    expect(grid.contains(side)).toBe(false);
+    // Its column and the grid's box are siblings in one row.
+    expect(side.parentElement!.parentElement).toBe(grid.parentElement!.parentElement);
   });
 });
 
@@ -928,14 +963,17 @@ describe('the file explorer', () => {
   it('Show in Finder works from a peeked panel', async () => {
     render(<App />);
     await ready();
-    await userEvent.click(screen.getByLabelText('Show files'));
+    fireEvent.click(sessionRow('Alpha'));
+    await userEvent.click(await screen.findByLabelText('Right side'));
+    await userEvent.click(await screen.findByLabelText('Show the right side'));
     const panel = await waitFor(() => {
-      const el = document.querySelector('[data-files-panel]');
-      if (!el) throw new Error('no files panel');
+      const el = document.querySelector('[data-right-side-peek]');
+      if (!el) throw new Error('no peek');
       return el as HTMLElement;
     });
+    await userEvent.click(within(panel).getByRole('tab', { name: 'Files' }));
 
-    fireEvent.contextMenu(within(panel).getByText('proj'));
+    fireEvent.contextMenu(within(within(panel).getByRole('tabpanel', { name: 'Files' })).getByText('proj'));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Show in Finder' }));
 
     expect(ipc.revealInFileManager).toHaveBeenCalledWith('/proj');
@@ -1109,7 +1147,7 @@ describe('the recap panel', () => {
     render(<App />);
     await ready();
     fireEvent.click(sessionRow('Alpha'));
-    await userEvent.click(await screen.findByRole('button', { name: /^Recap/ }));
+    // The right side opens on Recap by default.
     await userEvent.click(await screen.findByRole('button', { name: 'turn 2' }));
     await waitFor(() => expect(shown.filter(Boolean)).toEqual(['2']));
     const transcript = screen.getByRole('button', { name: 'Transcript' });
@@ -1122,13 +1160,13 @@ describe('the recap panel', () => {
     expect(shown.filter(Boolean)).toEqual(['2']);
 
     vi.mocked(ipc.writeToPty).mockClear();
-    await userEvent.click(screen.getByRole('button', { name: 'Ask about Why this way' }));
-    expect(transcript.getAttribute('aria-pressed')).toBe('false');
+    await userEvent.click(screen.getByRole('tab', { name: 'Recap' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Ask about Why this way' }));
+    // The transcript never stood in the terminal's place: it is still there.
+    expect(painted()).toEqual(['tab-alpha']);
     const typed = vi.mocked(ipc.writeToPty).mock.calls.map((c) => c[1]).join('');
     expect(typed).toContain('/btw Why this way');
     expect(typed).not.toMatch(/\r|\n/);
-    // Left open it would still be, for the next test's Alpha.
-    await userEvent.click(screen.getByRole('button', { name: 'Close recap' }));
   });
 });
 
@@ -1147,7 +1185,6 @@ describe('fork a recap topic', () => {
     render(<App />);
     await ready();
     fireEvent.click(sessionRow('Alpha'));
-    await userEvent.click(await screen.findByRole('button', { name: /^Recap/ }));
     await openMenu(await screen.findByRole('button', { name: 'Fork Old thread' }));
     await userEvent.click(await screen.findByText('With the whole session'));
 

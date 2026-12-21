@@ -259,8 +259,20 @@ function InterfaceCategory() {
         What shows around the terminal itself.
       </div>
       <SettingRow
-        title="Show Markdown Preview"
-        description="The Preview/Split controls docked to the tab strip for a readable Claude session."
+        title="Right side open for new sessions"
+        description="A session you open for the first time shows its right side (Transcript, Changes, Files, Recap, Details) beside the terminal. Off, it starts folded to the window edge. Each session then remembers its own, and ⌘J folds or restores it."
+        checked={settings.rightSideOpen}
+        onChange={(v) => patchSettings({ rightSideOpen: v })}
+      />
+      <SettingRow
+        title="Show the right side on hover"
+        description="Resting the pointer on the folded edge lays the right side over the terminal for a look, without resizing it. Off, only a click on the edge does."
+        checked={settings.rightSideHover}
+        onChange={(v) => patchSettings({ rightSideHover: v })}
+      />
+      <SettingRow
+        title="Transcript button"
+        description="A Transcript button in the session tab strip that opens the right side on its Transcript tab. The tab itself is always there."
         checked={settings.showMarkdownToggle}
         onChange={(v) => patchSettings({ showMarkdownToggle: v })}
       />

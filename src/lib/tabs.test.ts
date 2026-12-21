@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  activeTabId, askDetail, currentLayout, initialTabsState, sessionModeOf, tabsReducer, type TabsState,
+  activeTabId, askDetail, currentLayout, initialTabsState, tabsReducer, type TabsState,
 } from './tabs';
 import { activeContent, contentKey, findPane, panesOf, sessionContent, visibleSessionIds, type Layout } from './panes';
 
@@ -13,7 +13,7 @@ function viewKeys(layout: Layout): string[] {
 function onScreen(state: TabsState): string[] {
   return viewKeys(currentLayout(state));
 }
-import type { SessionMode, Tab } from '@/types';
+import type { Tab } from '@/types';
 
 function makeTab(id: string, overrides: Partial<Tab> = {}): Tab {
   return {
@@ -211,34 +211,6 @@ describe('tabsReducer', () => {
     expect(state.tabs[0]).toMatchObject({ dormant: true, exited: false });
     state = tabsReducer(state, { type: 'wake', tabId: 'a' });
     expect(state.tabs[0].dormant).toBe(false);
-  });
-});
-
-describe('sessionModeOf', () => {
-  const modes = new Map<string, SessionMode>([['a', 'split']]);
-
-  it('is terminal for a session with no transcript to read', () => {
-    const tab = makeTab('a', { kind: 'claude', resumeSessionId: null });
-    expect(sessionModeOf(tab, modes, true)).toBe('terminal');
-  });
-
-  it('is terminal when the preference is off, whatever was stored', () => {
-    const tab = makeTab('a', { kind: 'claude', resumeSessionId: 'sess' });
-    expect(sessionModeOf(tab, modes, false)).toBe('terminal');
-  });
-
-  it('returns the stored mode for a readable session', () => {
-    const tab = makeTab('a', { kind: 'claude', resumeSessionId: 'sess' });
-    expect(sessionModeOf(tab, modes, true)).toBe('split');
-  });
-
-  it('defaults to terminal for a readable session with nothing stored', () => {
-    const tab = makeTab('b', { kind: 'claude', resumeSessionId: 'sess' });
-    expect(sessionModeOf(tab, modes, true)).toBe('terminal');
-  });
-
-  it('is terminal for nothing at all', () => {
-    expect(sessionModeOf(null, modes, true)).toBe('terminal');
   });
 });
 

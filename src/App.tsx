@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { BarChart3, PanelLeft, PanelRight, Search } from 'lucide-react';
+import { BarChart3, PanelLeft, Search } from 'lucide-react';
 import CommandPalette from '@/components/CommandPalette';
-import FileExplorerPanel, { FilesEdge } from '@/components/FileExplorerPanel';
+import FileExplorerPanel from '@/components/FileExplorerPanel';
+import ChangesPanel from '@/components/ChangesPanel';
+import RightSide, { RightEdge, TranscriptView } from '@/components/RightSide';
 import HomeScreen from '@/components/HomeScreen';
 import PaneFile from '@/components/PaneFile';
 import PaneTabs from '@/components/PaneTabs';
@@ -10,7 +12,7 @@ import IssueCard from '@/components/IssueCard';
 import PathCard from '@/components/PathCard';
 import JiraView from '@/components/JiraView';
 import DiffView from '@/components/DiffView';
-import { refreshGit } from '@/lib/git';
+import { refreshGit, useGitStatus } from '@/lib/git';
 import { jiraOn } from '@/lib/jira';
 import UsageMeter from '@/components/UsageMeter';
 import PaneDropZones from '@/components/PaneDropZones';
@@ -27,7 +29,7 @@ import SettingsView, { type SettingsCategory } from '@/components/SettingsView';
 import TaskInspector from '@/components/TaskInspector';
 import TodoView from '@/components/TodoView';
 import RecapSection from '@/components/RecapSection';
-import SessionControls, { type MarkdownView, type SessionMode, type SplitDirection } from '@/components/SessionControls';
+import SessionControls, { type MarkdownView } from '@/components/SessionControls';
 import { disposeTerminal, focusTerminal, terminalCache, trimScrollback, writeToTerminal } from '@/components/terminalCache';
 import * as ipc from '@/lib/ipc';
 import { isPaneDrag, FILE_MIME, TAB_MIME, VIEW_MIME, type FileDragPayload, type ViewDragPayload } from '@/lib/dnd';
@@ -43,7 +45,8 @@ import { getSettings, patchSettings, useSettings } from '@/lib/settings-store';
 import { forkPrompt, isUnresolvedCopy, recapKey, type ForkMode } from '@/lib/recap';
 import { agentNote, answerCli, startRefusal, staysAwake } from '@/lib/agent-cli';
 import { addTask, linkSession, loadTasks, updateTask, useTasks } from '@/lib/tasks';
-import { activeTabId, askDetail, currentLayout, initialTabsState, sessionModeOf, tabsReducer } from '@/lib/tabs';
+import { activeTabId, askDetail, currentLayout, initialTabsState, tabsReducer } from '@/lib/tabs';
+import { AGENT_MIN_WIDTH, MIN_WIDTH, rightSideOf, rightSideReducer, type RightSideAction, type RightSides, type RightTab } from '@/lib/right-side';
 import { useDragValue } from '@/lib/use-drag-value';
 import { cn, folderName, ICON_BUTTON } from '@/lib/utils';
 import { projectHue } from '@/types';
@@ -207,15 +210,18 @@ export default function App() {
   const newDefaultDirRef = useRef<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState(268);
-  const [inspectorOpen, setInspectorOpen] = useState(false);
-  // Three states, not two. `peek` lays the explorer over the grid instead of
-  // beside it, which is the whole point: docking it is a layout change, so
-  // every open and close resizes every terminal on screen. An overlay costs
-  // none of that — and peeking is what you do to grab one file and go.
-  const [filesMode, setFilesMode] = useState<'hidden' | 'peek' | 'pinned'>('hidden');
-  const [filesWidth, setFilesWidth] = useState(260);
-  const filesPanelRef = useRef<HTMLDivElement>(null);
-  const filesPinned = filesMode === 'pinned';
+  // The right side, per session: which tab, how wide, open or folded. See
+  // lib/right-side.ts. `peek` is the hover look over a folded one: laid over
+  // the grid, so no terminal rewraps for a quick look, and gone with focus.
+  const [rightSides, setRightSides] = useState<RightSides>({});
+  const [peek, setPeek] = useState(false);
+  const rightRowRef = useRef<HTMLDivElement>(null);
+  const rightDefaultRef = useRef(settings.rightSideOpen);
+  rightDefaultRef.current = settings.rightSideOpen;
+  const rightSide = useCallback(
+    (action: RightSideAction) => setRightSides((m) => rightSideReducer(m, action, rightDefaultRef.current)),
+    [],
+  );
   const [focusMode, setFocusMode] = useState(false);
   // The logbook (HomeScreen's usage dashboard) as a tab of its own, opened from
   // the usage meter. Not a session, so it lives here rather than in the tabs
@@ -226,22 +232,11 @@ export default function App() {
   const [historyKey, setHistoryKey] = useState(0);
 
   // --- per-session view state ---------------------------------------------
-  // Which tool is showing is a property of the *pane*, not of the session —
-  // that is what lets one pane show Claude while another shows the same
-  // session's shell. It lives in `state.layout`.
-  const [mdTabs, setMdTabs] = useState<Map<string, SessionMode>>(new Map());
-  const setSessionMode = (tabId: string, mode: SessionMode) => setMdTabs((prev) => {
-    const next = new Map(prev);
-    if (mode === 'terminal') next.delete(tabId);
-    else next.set(tabId, mode);
-    return next;
-  });
   /** The turn a recap's topic asked the transcript to show. */
   const [goTo, setGoTo] = useState<{ tabId: string; turn: number } | null>(null);
-  /** The column right of the session, where its Recap panel goes. */
+  /** The right side's Recap tab, where RecapSection puts the recap. */
   const [recapSlot, setRecapSlot] = useState<HTMLElement | null>(null);
   const [mdView, setMdView] = useState<MarkdownView>('rendered');
-  const [splitDirection, setSplitDirection] = useState<SplitDirection>('right');
 
   useEffect(() => {
     ipc.listShells().then(setShellOptions).catch(() => {});
@@ -833,15 +828,10 @@ export default function App() {
     pendingPromptRef.current.delete(tabId);
     submitPromptRef.current.delete(tabId);
     killShells(tabId);
-    setMdTabs((prev) => {
-      if (!prev.has(tabId)) return prev;
-      const next = new Map(prev);
-      next.delete(tabId);
-      return next;
-    });
+    rightSide({ type: 'forget', id: tabId });
     dispatch({ type: 'close', tabId });
     if (tab?.worktree && tab.projectDir) void dropWorktree(tab.projectDir, tab.worktree);
-  }, [dispatch, state.tabs, killShells, dropWorktree]);
+  }, [dispatch, state.tabs, killShells, dropWorktree, rightSide]);
 
   /** Archiving frees the process and takes the session out of the list. It
    *  keeps its transcript, its name and its place in the workspace file, so
@@ -980,18 +970,16 @@ export default function App() {
   // --- visibility, waking, auto-sleep -------------------------------------
 
   /** Every session with a live terminal on screen — one per pane, not just the
-   *  focused one. A session reading its transcript full-screen is excluded: its
-   *  terminal is hidden and needs no live process behind it. */
+   *  focused one. */
   const visible = useMemo(() => {
     if (!onSessions || onLogbook) return new Set<string>();
     const ids = visibleSessionIds(layout);
     for (const id of ids) {
       const tab = state.tabs.find((t) => t.id === id);
-      if (!tab || tab.archived) { ids.delete(id); continue; }
-      if (sessionModeOf(tab, mdTabs, settings.showMarkdownToggle) === 'markdown') ids.delete(id);
+      if (!tab || tab.archived) ids.delete(id);
     }
     return ids;
-  }, [onSessions, onLogbook, layout, state.tabs, mdTabs, settings.showMarkdownToggle]);
+  }, [onSessions, onLogbook, layout, state.tabs]);
   visibleTabIdsRef.current = visible;
 
   useEffect(() => {
@@ -1037,6 +1025,8 @@ export default function App() {
    *  'settings', 'waiting' (the session that most recently started waiting
    *  on you — cmux's "jump to latest unread"), or a session id. */
   const keyNavRef = useRef<(target: string) => void>(() => {});
+  /** ⌘I and ⌘J act on the session on screen. */
+  const rightKeyRef = useRef<(key: 'i' | 'j') => void>(() => {});
   keyNavRef.current = (target) => {
     if (target === 'settings') { setShowSettings(true); setShowArchive(false); setReaderTarget(null); return; }
     if (target === 'waiting') {
@@ -1066,7 +1056,9 @@ export default function App() {
       // memory outlives a release note.
       else if (key === 'k' || (key === 'p' && e.shiftKey)) { e.preventDefault(); setPaletteOpen((v) => !v); }
       else if (key === 'b' && !e.shiftKey) { e.preventDefault(); setSidebarOpen((v) => !v); }
-      else if (key === 'i' && !e.shiftKey) { e.preventDefault(); setInspectorOpen((v) => !v); }
+      else if (key === 'i' && !e.shiftKey) { e.preventDefault(); rightKeyRef.current('i'); }
+      // ⌘J; elsewhere Ctrl+J is a line feed the terminal needs, so Ctrl+Shift+J.
+      else if (key === 'j' && (IS_MAC ? e.metaKey && !e.shiftKey : e.shiftKey)) { e.preventDefault(); rightKeyRef.current('j'); }
       else if (key === 'f' && e.shiftKey) { e.preventDefault(); setFocusMode((v) => !v); }
       // Terminal-standard splits. On macOS ⌘ never reaches the pty; elsewhere
       // Ctrl+D is EOF, so the split lives on Ctrl+Shift+D instead.
@@ -1105,18 +1097,17 @@ export default function App() {
   // the pointer leaving. Reaching a file deep in the tree walks the cursor past
   // the panel's edges, and a mouseleave rule would cancel the errand halfway.
   useEffect(() => {
-    if (filesMode !== 'peek') return;
-    // A menu opened from the tree (Show in Finder) is portaled outside the
-    // panel. Treating a click on it as "outside" unmounted the tree — and the
-    // menu with it — before the item could fire; Escape in it closed the whole
-    // panel instead of just the menu.
+    if (!peek) return;
+    // A menu opened from inside (Show in Finder, the session menu) is portaled
+    // outside the panel: a click on it isn't "outside", and Escape in it
+    // closes only the menu.
     const menuOpen = () => document.querySelector('[role="menu"]') !== null;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !menuOpen()) setFilesMode('hidden'); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !menuOpen()) setPeek(false); };
     const onDown = (e: PointerEvent) => {
       const target = e.target as Element | null;
-      if (target?.closest('[data-files-panel]') || target?.closest('[data-files-edge]')) return;
+      if (target?.closest('[data-right-side-peek]') || target?.closest('[data-right-edge]')) return;
       if (target?.closest('[role="menu"]')) return;
-      setFilesMode('hidden');
+      setPeek(false);
     };
     document.addEventListener('keydown', onKey);
     // Capture, so a click that opens something else still dismisses first.
@@ -1125,15 +1116,21 @@ export default function App() {
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('pointerdown', onDown, true);
     };
-  }, [filesMode]);
+  }, [peek]);
+  // The look belongs to the session it was taken at.
+  useEffect(() => { setPeek(false); }, [currentTabId]);
 
-  const [draggingFilesSeam, startFilesSeam] = useDragValue(
-    (e) => {
-      const panel = filesPanelRef.current;
-      if (!panel) return null;
-      return panel.getBoundingClientRect().right - e.clientX;
+  /** Seam drags count from the window's right edge; a drag from the folded
+   *  edge counts the same way and opens the side once it is wide enough. */
+  const seamDragRef = useRef(false);
+  const [draggingRight, startRightDrag] = useDragValue(
+    (e) => (rightRowRef.current ? rightRowRef.current.getBoundingClientRect().right - e.clientX : null),
+    (width) => {
+      if (!currentTabId) return;
+      const room = rightRowRef.current?.clientWidth ?? window.innerWidth;
+      setPeek(false);
+      rightSide({ type: 'resize', id: currentTabId, width, max: room - AGENT_MIN_WIDTH });
     },
-    (width) => setFilesWidth(Math.min(480, Math.max(200, width))),
   );
 
   const [draggingSidebar, startSidebarSeam] = useDragValue(
@@ -1175,7 +1172,7 @@ export default function App() {
    *  no room, so there is nothing to check for here. */
   const handleDropView = useCallback((content: PaneContent, paneId: string, zone: Edge | 'center') => {
     setDrag(null);
-    setFilesMode((m) => (m === 'peek' ? 'hidden' : m));
+    setPeek(false);
     const pane = findPane(layout, paneId);
     // Splitting a pane off the very thing it is showing would empty it and
     // collapse it right back — the same pane, a new id, and its terminal
@@ -1192,7 +1189,8 @@ export default function App() {
     setView('sessions');
     setShowSettings(false);
     setShowArchive(false);
-    setFilesMode((m) => (m === 'peek' ? 'hidden' : m));
+    // Look, take, gone: opening a file from a peek ends the peek.
+    setPeek(false);
     dispatch({ type: 'addToWorkspace', content });
   }, [dispatch]);
 
@@ -1230,8 +1228,7 @@ export default function App() {
     }
     return out;
   }, [state.open, state.layouts]);
-  const activeCanRead = settings.showMarkdownToggle && activeTab?.kind === 'claude' && !!activeTab.resumeSessionId;
-  const activeMode = sessionModeOf(activeTab, mdTabs, settings.showMarkdownToggle);
+  const activeCanRead = activeTab?.kind === 'claude' && !!activeTab.resumeSessionId;
 
   /** Close one view. A split's shell is *gone* when its pane closes — like
    *  closing a split in any terminal — while Claude, Files or another
@@ -1267,8 +1264,27 @@ export default function App() {
     library: () => { setShowArchive((v) => !v); setShowSettings(false); setView('sessions'); },
     settings: () => { setSettingsCategory(undefined); setShowSettings((v) => !v); setShowArchive(false); setView('sessions'); },
   };
-  const inspectorShown = inspectorOpen && !focusMode && activeTab !== null && onSessions;
+  // --- the right side -------------------------------------------------------
+  const side = activeTab ? rightSideOf(rightSides, activeTab.id, settings.rightSideOpen) : null;
+  /** There is a right side to show: a session on the grid, outside focus mode. */
+  const rightShown = onGrid && !focusMode && !!activeTab && !!side;
+  const rightUp = rightShown && (side!.open || peek);
+  const tabUp = (tab: RightTab) => rightUp && side!.tab === tab;
+  /** An entry point: the right side on its tab, or folded if already there. */
+  const showRight = (tab: RightTab) => {
+    if (!activeTab) return;
+    setPeek(false);
+    rightSide({ type: 'toggleTab', id: activeTab.id, tab });
+  };
+  const toggleRight = () => {
+    if (!activeTab) return;
+    setPeek(false);
+    rightSide({ type: 'toggle', id: activeTab.id });
+  };
+  rightKeyRef.current = (key) => { if (rightShown) (key === 'i' ? showRight('details') : toggleRight()); };
+  const activeGit = useGitStatus(rightShown ? activeTab!.cwd : null);
   const pinnedProjects = settings.pinnedProjects ?? [];
+
 
   /** Everything a session can have done to it — one object, handed to the
    *  sidebar row, the tab and the inspector, which all open the same menu. */
@@ -1299,6 +1315,51 @@ export default function App() {
     importSession: (dir) => { void handleImportSession(dir); },
     remove: (dir) => { void handleRemoveProject(dir); },
   };
+
+  const rightPanel = activeTab && side && (
+    <RightSide
+      tab={side.tab}
+      width={side.width}
+      onSelect={(tab) => rightSide({ type: 'select', id: activeTab.id, tab })}
+      badges={{
+        changes: activeGit && activeGit.files.length > 0
+          ? <span className="font-mono text-[10.5px] tabular-nums text-muted-foreground">{activeGit.files.length}</span>
+          : null,
+      }}
+      views={{
+        transcript: (
+          <TranscriptView
+            session={activeTab}
+            visible={tabUp('transcript')}
+            view={mdView}
+            onSetView={setMdView}
+            goTo={goTo?.tabId === activeTab.id ? goTo : undefined}
+            onWent={() => setGoTo(null)}
+          />
+        ),
+        changes: <ChangesPanel session={activeTab} onOpenDiff={(dir, path, commit) => addToWorkspace({ kind: 'diff', dir, path, commit })} />,
+        files: (
+          <FileExplorerPanel
+            projects={[activeTab.cwd]}
+            activePath={activeFilePath}
+            onOpenFile={(dir, path) => addToWorkspace({ kind: 'file', dir, path })}
+          />
+        ),
+        recap: <div ref={setRecapSlot} className="flex flex-col flex-1 min-h-0" />,
+        details: (
+          <SessionInspector
+            session={activeTab}
+            projects={projects}
+            lastUsedAt={activeTab.resumeSessionId ? lastUsed.get(activeTab.resumeSessionId) : undefined}
+            linkedTasks={linkedTasks}
+            actions={sessionActions}
+            onOpenTask={(taskId) => { setSelectedTaskId(taskId); setView('todo'); }}
+            onWritesSeen={(count) => dispatch({ type: 'writesSeen', tabId: activeTab.id, count })}
+          />
+        ),
+      }}
+    />
+  );
 
   return (
     <div className="relative flex flex-col h-screen bg-background text-foreground">
@@ -1343,23 +1404,6 @@ export default function App() {
               onOpenLogbook={() => { nav.sessions(); setProjectHome(false); setLogbookOpen(true); setOnLogbook(true); }}
               onOpenProviders={() => { setSettingsCategory('providers'); setShowSettings(true); setShowArchive(false); setView('sessions'); }}
             />
-            {/* The window's right edge toggles the window's right panel, as
-                the left corner toggles the left one. */}
-            {onSessions && activeTab && (
-              <>
-                <span className="w-px h-4 bg-border" aria-hidden="true" />
-                <button
-                  type="button"
-                  aria-label="Session details"
-                  aria-pressed={inspectorShown}
-                  title="Session details  ⌘I"
-                  className={cn(ICON_BUTTON, 'w-7 h-7', inspectorShown && 'bg-selected text-foreground')}
-                  onClick={() => setInspectorOpen((v) => !v)}
-                >
-                  <PanelRight size={15} />
-                </button>
-              </>
-            )}
           </div>
         </header>
       )}
@@ -1400,7 +1444,7 @@ export default function App() {
                 projectActions={projectActions}
                 onOpenNewSession={() => setNewOpen(true)}
                 onSelect={handleSelect}
-                onOpenCalls={(id) => { handleSelect(id); setInspectorOpen(true); }}
+                onOpenCalls={(id) => { handleSelect(id); rightSide({ type: 'show', id, tab: 'details' }); }}
                 modelCalls={approvals.size ? [...modelCalls, ...[...approvals.values()].map((ap): CallRow => ({
                   id: ap.requestId, tabId: ap.tabId, name: ap.name, state: 'waiting', makesImages: false, startedAt: Date.now(), cost: ap.estimate,
                 }))] : modelCalls}
@@ -1443,36 +1487,35 @@ export default function App() {
                 <>
                   <RecapSection
                     key={activeTab.id} tab={activeTab} prefs={settings} slot={recapSlot}
+                    open={tabUp('recap')} onToggle={() => showRight('recap')}
                     onFork={(topic, mode) => handleForkTopic(activeTab, topic, mode)}
                     forks={recapForks} onOpenFork={handleSelect}
                     onAsk={(text) => {
                       // The question goes to the terminal: bring it back if
-                      // another view or the transcript stands in its place.
+                      // another view stands in its place.
                       dispatch({ type: 'addToWorkspace', content: sessionContent(activeTab.id) });
-                      if (activeMode === 'markdown') setSessionMode(activeTab.id, 'terminal');
                       deliverPrompt(activeTab, text);
                       focusTerminal(activeTab.id);
                     }}
                     onOpenTurn={activeCanRead && activeTab.agent !== 'qwen' ? (turn) => {
-                      if (activeMode === 'terminal') setSessionMode(activeTab.id, 'markdown');
-                      dispatch({ type: 'addToWorkspace', content: sessionContent(activeTab.id) });
+                      rightSide({ type: 'show', id: activeTab.id, tab: 'transcript' });
                       setMdView('rendered');
                       setGoTo({ tabId: activeTab.id, turn });
                     } : undefined}
                   />
                   <SessionControls
-                    canRead={!!activeCanRead}
-                    mode={activeMode}
-                    splitDirection={splitDirection}
-                    onSetMode={(mode) => setSessionMode(activeTab.id, mode)}
-                    onSetSplitDirection={setSplitDirection}
+                    canRead={!!activeCanRead && settings.showMarkdownToggle}
+                    transcriptShown={tabUp('transcript')}
+                    onTranscript={() => showRight('transcript')}
                     onSplitShell={(edge) => dispatch({ type: 'splitShell', edge })}
+                    rightOpen={!!side?.open}
+                    onToggleRight={toggleRight}
                   />
                 </>
               )}
             />
           )}
-          <div className="flex flex-1 min-h-0">
+          <div ref={rightRowRef} className="relative flex flex-1 min-h-0">
           <div className="relative flex-1 min-w-0">
           {/* The current tab's panes. A tab is a session; its splits live here,
               and switching tabs swaps the whole layout. Drag a pane's header
@@ -1581,13 +1624,6 @@ export default function App() {
                                     shellN={content.n}
                                     active={onGrid && shown}
                                     paneFocused={focused}
-                                    mode={sessionModeOf(session, mdTabs, settings.showMarkdownToggle)}
-                                    splitDirection={splitDirection}
-                                    mdView={mdView}
-                                    onSetMdView={setMdView}
-                                    showMarkdownToggle={settings.showMarkdownToggle}
-                                    goTo={goTo?.tabId === session.id ? goTo : undefined}
-                                    onWent={() => setGoTo(null)}
                                     onInterrupt={() => dispatch({ type: 'interrupt', tabId: session.id })}
                                     onNeedShell={() => startShell(session, content.n)}
                                   />
@@ -1645,7 +1681,41 @@ export default function App() {
             )}
           </div>
           </div>
-          <div ref={setRecapSlot} className={cn('flex shrink-0 min-h-0', !onGrid && 'hidden')} />
+          {/* The right side: docked beside the grid, or folded to an 8px
+              edge that shows it over the grid on hover. One element either
+              way, so a view keeps its state from the look to the dock. */}
+          {rightShown && (side!.open ? (
+            <>
+              <Seam
+                orientation="vertical"
+                dragging={draggingRight}
+                onStart={() => { seamDragRef.current = true; startRightDrag(); }}
+                className="relative shrink-0"
+              />
+              {/* A window narrowed after the drag still leaves the agent its room. */}
+              <div
+                style={{ width: side!.width, maxWidth: `max(${MIN_WIDTH}px, calc(100% - ${AGENT_MIN_WIDTH}px))` }}
+                className="flex shrink-0 min-w-0 min-h-0"
+              >
+                {rightPanel}
+              </div>
+            </>
+          ) : (
+            <RightEdge
+              onPeek={() => setPeek(true)}
+              hover={settings.rightSideHover}
+              onDragStart={() => { seamDragRef.current = false; startRightDrag(); }}
+            />
+          ))}
+          {rightShown && !side!.open && peek && (
+            <div
+              data-right-side-peek
+              style={{ width: side!.width }}
+              className="absolute right-0 top-0 bottom-0 z-40 flex border-l border-border bg-card shadow-[-18px_0_34px_-18px_rgba(0,0,0,0.9)]"
+            >
+              {rightPanel}
+            </div>
+          )}
           </div>
 
           {view === 'jira' && jiraActive && !overlaysUp && (
@@ -1725,69 +1795,9 @@ export default function App() {
           )}
         </main>
 
-        {inspectorShown && activeTab && (
-          <SessionInspector
-            session={activeTab}
-            projects={projects}
-            lastUsedAt={activeTab.resumeSessionId ? lastUsed.get(activeTab.resumeSessionId) : undefined}
-            linkedTasks={linkedTasks}
-            actions={sessionActions}
-            onClose={() => setInspectorOpen(false)}
-            onOpenTask={(taskId) => { setSelectedTaskId(taskId); setView('todo'); }}
-            onWritesSeen={(count) => dispatch({ type: 'writesSeen', tabId: activeTab.id, count })}
-          />
-        )}
-        {/* The file explorer, back on the right edge where it was. Docked it
-            takes a column; peeked it lays over the grid, which is the mode
-            that matters — you come here to grab one file and drag it into a
-            pane, and the terminal must not rewrap for that. */}
-        {!filesPinned && onSessions && <FilesEdge onPeek={() => setFilesMode('peek')} />}
-        {filesPinned && (
-          <>
-            <Seam
-              orientation="vertical"
-              dragging={draggingFilesSeam}
-              onStart={startFilesSeam}
-              className="relative shrink-0"
-            />
-            <div
-              ref={filesPanelRef}
-              data-files-panel
-              style={{ width: filesWidth }}
-              className="shrink-0 border-l border-border overflow-hidden"
-            >
-              <FileExplorerPanel
-                projects={projects}
-                activePath={activeFilePath}
-                onOpenFile={(dir, path) => addToWorkspace({ kind: 'file', dir, path })}
-                pinned
-                onTogglePin={() => setFilesMode('peek')}
-                session={onSessions ? activeTab : null}
-                onOpenDiff={(dir, path, commit) => addToWorkspace({ kind: 'diff', dir, path, commit })}
-              />
-            </div>
-          </>
-        )}
       </div>
 
-      {filesMode === 'peek' && (
-        <div
-          data-files-panel
-          style={{ width: filesWidth }}
-          className="absolute right-0 top-0 bottom-0 z-40 border-l border-border bg-card overflow-hidden shadow-[-18px_0_34px_-18px_rgba(0,0,0,0.9)]"
-        >
-          <FileExplorerPanel
-            projects={projects}
-            activePath={activeFilePath}
-            onOpenFile={(dir, path) => addToWorkspace({ kind: 'file', dir, path })}
-            pinned={false}
-            onTogglePin={() => setFilesMode('pinned')}
-            session={onSessions ? activeTab : null}
-            onOpenDiff={(dir, path, commit) => addToWorkspace({ kind: 'diff', dir, path, commit })}
-          />
-        </div>
-      )}
-      {draggingFilesSeam && <div className="fixed inset-0 z-50 cursor-col-resize" />}
+      {draggingRight && (side?.open || seamDragRef.current) && <div className="fixed inset-0 z-50 cursor-col-resize" />}
       {draggingSidebar && <div className="fixed inset-0 z-50 cursor-col-resize" />}
       <CommandPalette
         open={paletteOpen}
