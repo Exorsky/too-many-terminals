@@ -6,6 +6,7 @@ import { cn, folderName } from '@/lib/utils';
 import { fetchIssue, issuePrompt, jiraOn, parseIssueInput, sessionsForIssue } from '@/lib/jira';
 import { compactAge, recencyOf } from '@/lib/sessions';
 import { useSettings } from '@/lib/settings-store';
+import { useGitStatus } from '@/lib/git';
 import type { NewSessionKind } from './SessionsSidebar';
 import type { AgentId } from '@/types';
 import * as ipc from '@/lib/ipc';
@@ -154,6 +155,10 @@ export default function NewSessionDialog({
     t.kind === 'claude' && t.projectDir === dir && !t.archived && !t.exited && !t.dormant);
   useEffect(() => { setOwnBranch(liveHere); }, [liveHere, open]);
   const agentKind = kind !== 'shell';
+  // A worktree needs a repo: outside one the option isn't there to tick, and a
+  // tick carried over from liveHere never asks for one.
+  const inRepo = useGitStatus(dir) !== null;
+  const branchable = agentKind && dir !== null && inRepo;
   const qwenBlocked = agentKind && agent === 'qwen' && !model;
 
   // A folder added from here is the one you meant to start in.
@@ -183,7 +188,7 @@ export default function NewSessionDialog({
     const picked: NewSessionAgent = {
       agent,
       ...(agent === 'qwen' && model ? { model } : {}),
-      worktree: agentKind && dir !== null && ownBranch,
+      worktree: branchable && ownBranch,
     };
     if (agentKind) rememberAgent(agent, picked.model);
     let out: Promise<unknown> | void;
@@ -318,7 +323,7 @@ export default function NewSessionDialog({
             </div>
           )}
 
-          {agentKind && dir !== null && (
+          {branchable && (
             <label className="flex items-start gap-2 text-[12.5px] text-dim cursor-pointer">
               <input type="checkbox" checked={ownBranch} onChange={(e) => setOwnBranch(e.target.checked)} className="mt-[3px]" />
               <span>
@@ -394,7 +399,7 @@ export default function NewSessionDialog({
             />
           </label>
           <div className="font-mono text-[11px] text-muted-foreground truncate" title={dir ?? undefined}>
-            {dir && agentKind && ownBranch ? `~/.tmt/worktrees/${folderName(dir)}/<new>` : dir ?? '~/.tmt/scratch/<new>'}
+            {branchable && ownBranch ? `~/.tmt/worktrees/${folderName(dir)}/<new>` : dir ?? '~/.tmt/scratch/<new>'}
           </div>
         </div>
       </div>

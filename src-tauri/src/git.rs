@@ -49,16 +49,19 @@ pub(crate) fn git(dir: &Path) -> Command {
     command
 }
 
+/// The root of the repo `dir` is in, or `None` when it isn't in one (or git
+/// isn't installed).
+pub fn toplevel(dir: &Path) -> Option<String> {
+    let top = git(dir).args(["rev-parse", "--show-toplevel"]).output().ok()?;
+    top.status.success().then(|| String::from_utf8_lossy(&top.stdout).trim().to_string())
+}
+
 /// Git status of the repo `dir` is in, or `None` when it isn't in one (or git
 /// isn't installed). `GIT_OPTIONAL_LOCKS=0`: a status that refreshes the index
 /// would take `index.lock` and could make Claude's own `git commit` in the
 /// same folder fail — reading must never get in the way of the session.
 pub fn status(dir: &Path) -> Option<GitStatus> {
-    let top = git(dir).args(["rev-parse", "--show-toplevel"]).output().ok()?;
-    if !top.status.success() {
-        return None;
-    }
-    let root = String::from_utf8_lossy(&top.stdout).trim().to_string();
+    let root = toplevel(dir)?;
     let out = git(dir)
         .args(["status", "--porcelain=v2", "--branch", "-z", "--untracked-files=normal"])
         .output()
