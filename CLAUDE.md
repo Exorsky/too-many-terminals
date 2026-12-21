@@ -49,6 +49,7 @@ Feature and architecture docs live in `docs/` — **keep them updated when featu
 
 ## Conventions
 
+- **Branches:** `main` holds released code only. New work branches off the open `release/X.Y` (currently `release/0.38`, check `git branch -r --list 'origin/release/*'`) and merges back into it with `--no-ff`; never branch off or commit to `main`. Several updates ship together: the release is cut on `release/X.Y`, merged into `main` and tagged there. See [docs/development.md](docs/development.md#branches-features-gather-in-a-release-branch).
 - **Conventional commits** (`feat:`, `fix:`, `docs:`, `test:`, `chore:`, `build:`); scope by area (`pty`, `ui`, `tabs`, `history`, `usage`).
 - **SemVer** `Major.Minor.Patch`. The version source of truth is `src-tauri/tauri.conf.json`; keep `package.json` and `src-tauri/Cargo.toml` in sync when bumping (see docs/development.md).
 - **`CHANGELOG.md`** — every user-facing `feat`/`fix` gets a line under `## [Unreleased]` (Added/Changed/Fixed) when it's committed, not deferred to release time. Cutting a release retitles `[Unreleased]` to the new version + date and opens a fresh empty `[Unreleased]` above it — never skip this step when bumping the version.
