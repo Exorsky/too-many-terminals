@@ -39,7 +39,10 @@ In **All sessions** a row's second line names its project; inside one project it
 
 If none of a project's sessions is on screen when you pick it, the main area shows the
 project's page (`ProjectHome.tsx`): New Claude session / Shell / Open folder and the three
-most recent sessions to pick up. It goes away as soon as a session opens.
+most recent sessions to pick up. It goes away as soon as a session opens. The open
+session's panes stay mounted underneath, so the pane grid is its own stacking context
+(`isolate`): xterm's layers carry z-indexes of their own, and without it its transparent link
+canvas sat over the page and took every click.
 
 This replaced "going into" a project: the sidebar switched to a mode with a tinted header in
 the project's colour, a 2px stripe, `‹ All`, its own ⋯, the folder path and a filter, while

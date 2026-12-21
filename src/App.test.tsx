@@ -518,6 +518,37 @@ describe('grouped by day', () => {
     expect(sessionRow('Loose thought')).toBeInTheDocument();
   });
 
+  /** Open the Inbox session, then go into `/proj`: the project page shows over
+   *  that session's terminal, which stays mounted underneath. */
+  async function projectPageOverTerminal(): Promise<HTMLElement> {
+    render(<App />);
+    await ready();
+    fireEvent.click(sessionRow('Loose thought'));
+    await waitFor(() => expect(painted()).toEqual(['tab-loose']));
+    await userEvent.click(document.querySelector('[data-rail-project]')!);
+    return screen.getByRole('heading', { name: 'proj' }).closest('main > div') as HTMLElement;
+  }
+
+  it('the project page over a live terminal takes clicks: the pane grid is its own stacking context', async () => {
+    const home = await projectPageOverTerminal();
+    // xterm's link canvas is z-index 2 and terminal-sized. jsdom can't
+    // hit-test, so check the guard itself: the grid holding the terminal
+    // isolates those z-indexes, and the project page is outside it.
+    const grid = document.querySelector('[data-pane-grid]') as HTMLElement;
+    expect(grid).toContainElement(screen.getByTestId('term-tab-loose'));
+    expect(grid).toHaveClass('isolate');
+    expect(grid).not.toContainElement(home);
+
+    await userEvent.click(within(home).getByRole('button', { name: /Alpha/ }));
+    await waitFor(() => expect(currentSessionTab()).toBe('Alpha'));
+  });
+
+  it('New Claude session on the project page starts one in that project', async () => {
+    const home = await projectPageOverTerminal();
+    await userEvent.click(within(home).getByRole('button', { name: /New Claude session/ }));
+    await waitFor(() => expect(ipc.spawnPty).toHaveBeenCalledWith(expect.objectContaining({ kind: 'claude', cwd: '/proj' })));
+  });
+
   it('⌘N inside a project offers that project first', async () => {
     render(<App />);
     await ready();

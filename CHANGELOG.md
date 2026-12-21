@@ -11,6 +11,10 @@ listed here; see `git log` for the full history.
 
 ## [Unreleased]
 
+### Fixed
+
+- The project page (going into a project whose sessions aren't on screen) takes clicks again: New Claude session, Shell, Open folder and the sessions to pick up did nothing while a terminal was open underneath.
+
 ## [0.37.1] - 2026-12-21
 
 ### Added
