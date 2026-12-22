@@ -59,7 +59,9 @@ shells work without either.
   its server from the ones in your `~/.qwen/settings.json` — one that isn't answering can't
   be picked. Once a Qwen session exists, a small **C** or **Q** tags every session in the
   list and in the command palette.
-- **A tab is a session.** Split it right or down to open a native shell next to the agent:
+- **A session is one row of tabs:** Claude, Transcript, Shell, Changes, Files, Recap and
+  Details. Drag them to any side of each other to see several at once. The session's
+  native shells split inside the Shell tab:
   PowerShell or CMD on Windows, Zsh or Bash on macOS, Bash, Zsh or Fish on Linux.
 - **Read a session like a document.** The transcript renders beside the live terminal and
   follows along as the agent answers. It has Markdown with mermaid diagrams, a find bar and
@@ -89,8 +91,8 @@ shells work without either.
   has diffs and a branch graph.
 
 ### Jira, built in
-- **Issue keys are links everywhere.** A key like `PROJ-4821` links in session names and
-  tabs, the title-bar breadcrumb, terminal output and transcripts. Hover it for a card with
+- **Issue keys are links everywhere.** A key like `PROJ-4821` links in session names,
+  the title bar, terminal output and transcripts. Hover it for a card with
   the status, assignee, priority, dates and the sessions that already mention it.
 - **My issues.** Your open issues, grouped In progress and To do, with a marker when someone
   else wrote the latest comment.

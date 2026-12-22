@@ -1,6 +1,4 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
-import { AlignLeft, Braces, FileText, RefreshCw } from 'lucide-react';
-import type { MarkdownView } from './SessionControls';
 import type { TranscriptTurn } from '@/types';
 import { cn } from '@/lib/utils';
 import CopyButton from './CopyButton';
@@ -11,15 +9,9 @@ import TranscriptStates from './TranscriptStates';
 interface MarkdownPaneProps {
   turns: TranscriptTurn[] | null;
   error: string | null;
-  view: MarkdownView;
-  onSetView: (view: MarkdownView) => void;
-  onRefresh: () => void;
-  turnsCount: number | null;
+  /** The whole conversation, for "Copy all". */
   markdownText: string;
-  /** Mono pane-label shown at the header's leading edge (Split mode only —
-   *  Full mode is unambiguous, so it stays off). */
-  label?: string;
-  /** Fill the pane width instead of a centered reading measure (Split mode). */
+  /** Fill the pane width instead of a centered reading measure. */
   fill?: boolean;
   /** The session's directory, so paths in replies resolve and link. */
   cwd?: string;
@@ -30,15 +22,12 @@ interface MarkdownPaneProps {
   className?: string;
 }
 
-/** The scrolling markdown pane shown for a readable Claude tab — full-width in
- *  Markdown mode, one half of the split in Split mode. Owns its own header
- *  (turn count, Rendered/Raw, copy, refresh) since these controls only ever
- *  act on this pane — they used to live in the global session bar, now
- *  removed (see docs/design.md). Opens scrolled to the bottom so the newest
- *  turns of a (live, ever-growing) session are what you land on; re-anchors
- *  to the bottom whenever the transcript reloads. */
+/** A session's transcript, scrolling. No header of its own: the tab or the
+ *  view's header already names it, it follows the session by itself, and
+ *  "Copy all" shows in the corner on hover. Opens at the bottom, so the newest
+ *  turns are what you land on, and stays there as it grows. */
 export default function MarkdownPane({
-  turns, error, view, onSetView, onRefresh, turnsCount, markdownText, label, fill = false, cwd, goTo, onWent, className,
+  turns, error, markdownText, fill = false, cwd, goTo, onWent, className,
 }: MarkdownPaneProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   // Whether to keep the view pinned to the bottom. Starts true (open at bottom);
@@ -78,49 +67,21 @@ export default function MarkdownPane({
   }, [goTo, turns]);
 
   return (
-    <div className={cn('relative flex flex-col min-w-0 min-h-0', className)}>
+    <div className={cn('group/pane relative flex flex-col min-w-0 min-h-0', className)}>
       <FindBar scrollRef={scrollRef} />
-      <div className="flex items-center gap-2.5 h-7 px-2.5 shrink-0 border-b border-border">
-        {label && (
-          <span className="flex items-center gap-1.5">
-            <FileText size={12} className="text-cyan shrink-0" />
-            <span className="font-mono text-[11px] tracking-[0.12em] uppercase text-muted-foreground">{label}</span>
-          </span>
-        )}
-        {turnsCount !== null && (
-          <span className="font-mono text-[11px] text-muted-foreground font-mono tabular-nums">{turnsCount} turns</span>
-        )}
-        <span className="flex-1" />
-        <div className="flex items-center gap-0.5 p-0.5 rounded-md border border-border bg-background">
-          {(['rendered', 'raw'] as MarkdownView[]).map((v) => (
-            <button
-              key={v}
-              onClick={() => onSetView(v)}
-              className={cn(
-                'inline-flex items-center gap-1.5 text-[12px] px-2 py-1 rounded-[5px] cursor-pointer font-inherit transition-colors',
-                view === v
-                  ? (v === 'rendered' ? 'bg-secondary text-cyan' : 'bg-secondary text-foreground')
-                  : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              {v === 'rendered' ? <AlignLeft size={12} /> : <Braces size={12} />}
-              {v === 'rendered' ? 'Rendered' : 'Raw'}
-            </button>
-          ))}
-        </div>
-        <CopyButton text={markdownText} label="Copy all" />
-        <button
-          onClick={onRefresh}
-          title="Re-read (a live session keeps growing)"
-          className="flex items-center justify-center w-[26px] h-[30px] rounded-md text-muted-foreground hover:text-foreground hover:bg-selected cursor-pointer bg-card border border-border"
-        >
-          <RefreshCw size={12} />
-        </button>
-      </div>
       <div ref={scrollRef} data-testid="transcript-scroll" className="flex-1 min-h-0 overflow-y-auto scrollbar-thin">
         <TranscriptStates turns={turns} error={error} />
-        {turns && turns.length > 0 && <TranscriptDocument turns={turns} view={view} fill={fill} cwd={cwd} />}
+        {turns && turns.length > 0 && <TranscriptDocument turns={turns} fill={fill} cwd={cwd} />}
       </div>
+      {/* Bottom right: a turn's own Copy is at its top right. */}
+      {turns && turns.length > 0 && (
+        <CopyButton
+          text={markdownText}
+          label={`Copy all ${turns.length} turns`}
+          iconOnly
+          className="absolute right-4 bottom-3 opacity-0 group-hover/pane:opacity-100 focus-visible:opacity-100"
+        />
+      )}
     </div>
   );
 }

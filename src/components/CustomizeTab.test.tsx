@@ -5,8 +5,8 @@ import * as ipc from '@/lib/ipc';
 import { resetSettingsForTest, DEFAULT_SETTINGS } from '@/lib/settings-store';
 
 /** Fields added after these fixtures were written. */
-const { agentControl, newTabPosition, pathLinksEnabled, jiraEnabled, jiraBaseUrl, jiraProjectKeys, jiraTokenVar, recapEnabled, recapUseAwaySummary, watchingStatus, limitedStatus, recapOwn, recapDetail, recapModel, recapLanguage, recapTopics, providers } = DEFAULT_SETTINGS;
-const NEW_DEFAULTS = { agentControl, newTabPosition, pathLinksEnabled, jiraEnabled, jiraBaseUrl, jiraProjectKeys, jiraTokenVar, recapEnabled, recapUseAwaySummary, watchingStatus, limitedStatus, recapOwn, recapDetail, recapModel, recapLanguage, recapTopics, providers };
+const { agentControl, pathLinksEnabled, jiraEnabled, jiraBaseUrl, jiraProjectKeys, jiraTokenVar, recapEnabled, recapUseAwaySummary, watchingStatus, limitedStatus, recapOwn, recapDetail, recapModel, recapLanguage, recapTopics, providers, newSessionKeepsView, claudeBar } = DEFAULT_SETTINGS;
+const NEW_DEFAULTS = { agentControl, pathLinksEnabled, jiraEnabled, jiraBaseUrl, jiraProjectKeys, jiraTokenVar, recapEnabled, recapUseAwaySummary, watchingStatus, limitedStatus, recapOwn, recapDetail, recapModel, recapLanguage, recapTopics, providers, newSessionKeepsView, claudeBar };
 import CustomizeTab from './CustomizeTab';
 import ConfirmDialog from './ConfirmDialog';
 
@@ -15,7 +15,7 @@ vi.mock('@/lib/ipc');
 beforeEach(() => {
   resetSettingsForTest();
   vi.mocked(ipc.loadSettings).mockResolvedValue({
-    selectedThemeId: 'default', customThemes: [], showMarkdownToggle: true, notificationsEnabled: true, autoSleepMinutes: 15, usageRefreshSeconds: 60, compactList: false, ...NEW_DEFAULTS,
+    selectedThemeId: 'default', customThemes: [], notificationsEnabled: true, autoSleepMinutes: 15, usageRefreshSeconds: 60, compactList: false, ...NEW_DEFAULTS,
   });
   vi.mocked(ipc.saveSettings).mockResolvedValue(undefined);
 });
@@ -65,7 +65,7 @@ describe('CustomizeTab', () => {
     vi.mocked(ipc.loadSettings).mockResolvedValue({
       selectedThemeId: 'my-theme',
       customThemes: [{ id: 'my-theme', name: 'My Theme', colors: {} }],
-      showMarkdownToggle: true, notificationsEnabled: true, autoSleepMinutes: 15, usageRefreshSeconds: 60, compactList: false, ...NEW_DEFAULTS,
+      notificationsEnabled: true, autoSleepMinutes: 15, usageRefreshSeconds: 60, compactList: false, ...NEW_DEFAULTS,
     });
     render(<CustomizeTab />);
     expect(await screen.findByText('My Theme')).toBeInTheDocument();
@@ -114,7 +114,7 @@ describe('CustomizeTab', () => {
     vi.mocked(ipc.loadSettings).mockResolvedValue({
       selectedThemeId: 'my-theme',
       customThemes: [{ id: 'my-theme', name: 'My Theme', colors: {} }],
-      showMarkdownToggle: true, notificationsEnabled: true, autoSleepMinutes: 15, usageRefreshSeconds: 60, compactList: false, ...NEW_DEFAULTS,
+      notificationsEnabled: true, autoSleepMinutes: 15, usageRefreshSeconds: 60, compactList: false, ...NEW_DEFAULTS,
     });
     render(<><CustomizeTab /><ConfirmDialog /></>);
     await userEvent.click(await screen.findByLabelText('Delete My Theme'));

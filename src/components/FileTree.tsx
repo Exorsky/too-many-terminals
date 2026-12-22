@@ -1,6 +1,5 @@
-import { createContext, useContext, useEffect, useState, type DragEvent, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import { ChevronRight, File, Folder, FolderOpen } from 'lucide-react';
-import { FILE_MIME } from '@/lib/dnd';
 import { cn } from '@/lib/utils';
 import * as ipc from '@/lib/ipc';
 import type { DirEntry } from '@/lib/ipc';
@@ -20,21 +19,6 @@ import {
 function sameListing(a: DirEntry[], b: DirEntry[]): boolean {
   return a.length === b.length
     && a.every((entry, i) => entry.path === b[i].path && entry.isDir === b[i].isDir);
-}
-
-/** Marks a file row as draggable onto the workspace. Directories aren't
- *  draggable — there is nothing to open. The payload carries the project
- *  folder as well as the path, because the pane that receives it has no way
- *  to work out which project a path belongs to. */
-function fileDragProps(rootDir: string, path: string, isDir: boolean) {
-  if (isDir) return {};
-  return {
-    draggable: true,
-    onDragStart: (e: DragEvent) => {
-      e.dataTransfer.effectAllowed = 'move';
-      e.dataTransfer.setData(FILE_MIME, JSON.stringify({ dir: rootDir, path }));
-    },
-  };
 }
 
 /** Right-click → Show in Finder, for any row naming a file or folder on disk.
@@ -101,7 +85,6 @@ function Node({ entry, depth, rootDir, defaultOpen, activePath, onOpen }: NodePr
           entry.path === activePath && 'text-foreground bg-selected',
         )}
         style={{ paddingLeft: 6 + depth * 12 }}
-        {...fileDragProps(rootDir, entry.path, entry.isDir)}
         onClick={() => {
           if (!entry.isDir) { onOpen(entry.path); return; }
           setOpen((v) => {

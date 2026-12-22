@@ -16,14 +16,6 @@ export interface SessionWorktree {
  *  See docs/architecture.md. */
 export type AppView = 'sessions' | 'todo' | 'jira';
 
-/** The tools that belong to the session you're in. Not sessions-as-tabs: one
- *  session owns a Claude process, a shell in the same directory, and a view of
- *  its files. See docs/features/session-workspace.md. */
-export type SessionTool = 'claude' | 'shell' | 'files';
-
-/** Where a newly opened session tab lands on the strip. */
-export type NewTabPosition = 'start' | 'afterCurrent';
-
 /** When we write a recap of our own: only where Claude Code's is missing or
  *  old, after every turn, or never. */
 export type RecapOwn = 'missing' | 'onOpen' | 'always' | 'never';
@@ -31,11 +23,6 @@ export type RecapOwn = 'missing' | 'onOpen' | 'always' | 'never';
 /** 'short' says where the session stands; 'explain' how it works, what is
  *  proven and what each choice does — written when the recap is opened. */
 export type RecapDetail = 'short' | 'explain';
-
-/** How a tab is being shown: the terminal alone, its transcript alone, or both
- *  side by side. Lives here rather than on SessionControls because App and
- *  PaneView both have to agree on it — see `sessionModeOf` in lib/tabs.ts. */
-export type SessionMode = 'terminal' | 'markdown' | 'split';
 
 /** Live state of a Claude tab, learned from Claude Code's own hooks
  *  (SessionStart/PreToolUse/Stop/Notification). Meaningless for shell tabs,
@@ -262,6 +249,9 @@ export interface SavedTab {
   worktree?: SessionWorktree;
   parentId?: string;
   fork?: TabFork;
+  /** Which of its tabs were up, and where: an `Arrangement`, checked on load
+   *  (lib/session-view.ts). Absent in older files. */
+  view?: unknown;
 }
 
 /** Where a forked session came from. `copy`: it starts as a copy of the
@@ -323,8 +313,11 @@ export interface AppSettings {
   selectedThemeId: string;
   /** Custom themes as raw JSON; validated by sanitizeCustomThemes on load. */
   customThemes: unknown[];
-  /** Show the Markdown Preview / Split controls docked to the tab strip. */
-  showMarkdownToggle: boolean;
+  /** A new session starts with the tabs laid out as you last had them; off,
+   *  always with Claude alone. */
+  newSessionKeepsView: boolean;
+  /** While Claude is off screen and needs you, a bar shows what it asks. */
+  claudeBar: boolean;
   /** Fire a desktop notification when an unfocused session needs input or finishes. */
   notificationsEnabled: boolean;
   /** Minutes an idle, off-screen Claude session may stay running before it's
@@ -339,9 +332,6 @@ export interface AppSettings {
   /** Hide the session list's secondary line (project, activity, elapsed),
    *  leaving one name per row. For someone who knows their sessions by name. */
   compactList: boolean;
-  /** Where a newly opened session tab lands: the left edge (newest first) or
-   *  right after the current tab, as most terminals do. */
-  newTabPosition: NewTabPosition;
   /** File and folder paths in terminals and transcripts link to a hover card.
    *  On by default: it reads only the local disk. */
   pathLinksEnabled: boolean;
@@ -363,7 +353,7 @@ export interface AppSettings {
   jiraPromptTemplates?: Record<string, string>;
   /** Project directories pinned to the project rail, in the user's order. */
   pinnedProjects?: string[];
-  /** Show the recap section in the tab strip, left of Split. Off: no section,
+  /** Show the recap: its line in the tab strip and its tab. Off: no recaps,
    *  no model calls. */
   recapEnabled: boolean;
   /** Use the summary Claude Code writes into the transcript when you come

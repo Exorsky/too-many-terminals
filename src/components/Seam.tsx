@@ -6,21 +6,21 @@ interface SeamProps {
   /** From `useDragValue` — turns the grip primary while the drag is live. */
   dragging: boolean;
   onStart: () => void;
-  /** Absolute placement, for a seam floating over the pane grid. */
+  /** Absolute placement, for a seam floating over the views. */
   style?: CSSProperties;
   /** Must carry a position: `relative` for a seam in flex flow, `absolute` for
-   *  one placed over the grid. The hit area and grip are positioned against it. */
+   *  one placed over the views. The hit area and grip are positioned against it. */
   className?: string;
   /** A soft edge away from the line, for a seam against a raised surface. */
   shadow?: boolean;
 }
 
-/** The 1px drag handle between two panes: a hairline you can actually grab,
+/** The 1px drag handle between two views: a hairline you can actually grab,
  *  because the visible line carries a ±6px invisible hit area and a centred grip
  *  pill that lights up on hover and goes `primary` while dragging.
  *
- *  One component for all three seams — the two between grid panes and the file
- *  explorer's — which were previously the same markup copy-pasted. */
+ *  One component for every seam: between two views, two shells, a list and its
+ *  reader, and the sidebar's. */
 export default function Seam({ orientation, dragging, onStart, style, className, shadow }: SeamProps) {
   const vertical = orientation === 'vertical';
   return (

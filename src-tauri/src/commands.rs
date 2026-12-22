@@ -319,6 +319,11 @@ pub fn pty_resize(
 }
 
 #[tauri::command]
+pub fn pty_busy(ptys: State<'_, PtyManager>, tab_id: String) -> bool {
+    ptys.busy(&tab_id)
+}
+
+#[tauri::command]
 pub fn pty_kill(ptys: State<'_, PtyManager>, tab_id: String) {
     ptys.kill(&tab_id);
 }

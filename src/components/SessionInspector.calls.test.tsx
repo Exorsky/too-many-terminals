@@ -14,7 +14,7 @@ const tab: Tab = {
 };
 
 const actions: SessionActions = {
-  rename: vi.fn(), setProject: vi.fn(), togglePin: vi.fn(), createTask: vi.fn(), openBeside: vi.fn(),
+  rename: vi.fn(), setProject: vi.fn(), togglePin: vi.fn(), createTask: vi.fn(), hide: vi.fn(),
   openDirectory: vi.fn(), openInVscode: vi.fn(), sleep: vi.fn(), archive: vi.fn(), close: vi.fn(),
 };
 
@@ -27,7 +27,7 @@ function renderInspector() {
   render(
     <SessionInspector
       session={tab} projects={[]} linkedTasks={[]} actions={actions}
-      onClose={vi.fn()} onOpenTask={vi.fn()} onWritesSeen={vi.fn()}
+      onOpenTask={vi.fn()} onWritesSeen={vi.fn()}
     />,
   );
 }

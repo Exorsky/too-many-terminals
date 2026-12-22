@@ -1,7 +1,7 @@
 # Jira links
 
 Issue keys like `PROJ-4821` are links wherever they show up: session names, the
-session tab strip, terminal output and transcripts.
+title bar, terminal output and transcripts.
 Hovering one shows a card with the issue's title and status. The app only ever
 **reads** from Jira — one GET per issue, nothing else.
 
@@ -25,7 +25,7 @@ links in the sidebar.
 
 | Surface | How |
 |---|---|
-| Sidebar row, session tab, breadcrumb | The key is lifted out of the name (`stripIssueKey`) into a small monospace chip (`IssueChip`), so "PROJ-4821 · Fix alert noise" reads "Fix alert noise [PROJ-4821]". Click opens Jira |
+| Sidebar row, title bar | The key is lifted out of the name (`stripIssueKey`) into a small monospace chip (`IssueChip`), so "PROJ-4821 · Fix alert noise" reads "Fix alert noise [PROJ-4821]". Click opens Jira |
 | Terminal | An xterm link provider beside the URL one: underline on hover, click opens, hover shows the card. Reads settings per line, so turning Jira on applies to open terminals |
 | Transcript (Markdown) | `remarkIssueLinks`, a remark plugin with no dependencies: keys in prose become links; code spans, code blocks and existing links are left alone |
 

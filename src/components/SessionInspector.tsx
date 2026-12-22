@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Check, Copy, MoreHorizontal, X } from 'lucide-react';
+import { Check, Copy, MoreHorizontal } from 'lucide-react';
 import { compactAge, recencyOf, sessionState, STATE_LABEL, agentOf } from '@/lib/sessions';
 import { AGENT_LABEL, modelShortName } from '@/lib/agents';
 import * as ipc from '@/lib/ipc';
@@ -17,7 +17,6 @@ export interface SessionInspectorProps {
   lastUsedAt?: number;
   linkedTasks: Task[];
   actions: SessionActions;
-  onClose: () => void;
   onOpenTask: (taskId: string) => void;
   /** The transcript's write count, so the sidebar badge catches up after a restart. */
   onWritesSeen: (count: number) => void;
@@ -56,8 +55,7 @@ function Fact({ label, value, display, mono }: { label: string; value: string; d
   );
 }
 
-/** The session's details, in a panel that is closed by default and costs the
- *  terminal nothing while it is.
+/** The session's details: the Details tab (⌘I).
  *
  *  Its header is the session: status, the name you can retype in place, and
  *  ⋯ — the same `SessionMenu` the tab and the sidebar row open, so there is no
@@ -65,7 +63,7 @@ function Fact({ label, value, display, mono }: { label: string; value: string; d
  *  the facts you copy now and then, and what it did.
  *  See docs/features/session-workspace.md. */
 export default function SessionInspector({
-  session, projects, lastUsedAt, linkedTasks, actions, onClose, onOpenTask, onWritesSeen,
+  session, projects, lastUsedAt, linkedTasks, actions, onOpenTask, onWritesSeen,
 }: SessionInspectorProps) {
   const [draft, setDraft] = useState(session.name);
   const [now, setNow] = useState(() => Date.now());
@@ -108,9 +106,9 @@ export default function SessionInspector({
   return (
     <aside
       data-session-inspector
-      className="flex flex-col w-[280px] shrink-0 h-full min-h-0 bg-card border-l border-border overflow-y-auto scrollbar-thin"
+      className="flex flex-col flex-1 min-h-0 overflow-y-auto scrollbar-thin"
     >
-      <div className="flex items-center gap-1.5 h-10 pl-3 pr-1.5 shrink-0 border-b border-border">
+      <div className="flex items-center gap-1.5 h-9 pl-3 pr-1.5 shrink-0 border-b border-border">
         <StatusDot tab={session} />
         {/* Retyped in place: this is where you come when the auto-generated
             title turned out wrong. It reads as text until you touch it. */}
@@ -132,9 +130,6 @@ export default function SessionInspector({
             <MoreHorizontal size={14} />
           </button>
         </SessionMenu>
-        <button type="button" aria-label="Close details" title="Close details  ⌘I" className={cn(ICON_BUTTON, 'w-6 h-6')} onClick={onClose}>
-          <X size={13} />
-        </button>
       </div>
 
       <div className="px-3 pt-2 text-[12px] text-muted-foreground">{summary}</div>

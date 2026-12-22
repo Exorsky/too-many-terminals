@@ -13,10 +13,12 @@ use serde::{Deserialize, Serialize};
 pub struct AppSettings {
     pub selected_theme_id: String,
     pub custom_themes: Vec<serde_json::Value>,
-    /// Show the Markdown Preview / Split controls docked to the tab strip.
-    /// Missing in older settings files → filled from `Default` (true), so
-    /// it's opt-out, not opt-in.
-    pub show_markdown_toggle: bool,
+    /// A new session starts with the arrangement of tabs last used; false
+    /// starts it with Claude alone. Missing in older settings files → filled
+    /// from `Default` (true), so it's opt-out, not opt-in.
+    pub new_session_keeps_view: bool,
+    /// A bar shows what Claude asks while another tab hides it. Defaults to true.
+    pub claude_bar: bool,
     /// Fire a desktop notification when an unfocused Claude session needs input
     /// or finishes. Defaults to true (opt-out) so it works out of the box.
     pub notifications_enabled: bool,
@@ -33,8 +35,6 @@ pub struct AppSettings {
     /// list and a 4px spectrum. Defaults to false — the full list is the one
     /// a new workspace should get.
     pub compact_list: bool,
-    /// Where a new session tab lands: "start" (left edge) or "afterCurrent".
-    pub new_tab_position: String,
     /// File and folder paths in terminals and transcripts become links with a
     /// hover card. On by default — it only reads the local disk.
     pub path_links_enabled: bool,
@@ -132,13 +132,13 @@ impl Default for AppSettings {
         Self {
             selected_theme_id: "charcoal-orange".to_string(),
             custom_themes: Vec::new(),
-            show_markdown_toggle: true,
+            new_session_keeps_view: true,
+            claude_bar: true,
             notifications_enabled: true,
             auto_sleep_minutes: 15,
             agent_control: true,
             usage_refresh_seconds: 300,
             compact_list: false,
-            new_tab_position: "start".to_string(),
             path_links_enabled: true,
             jira_enabled: false,
             jira_base_url: String::new(),
@@ -217,7 +217,8 @@ mod tests {
                 "name": "My Theme",
                 "colors": { "background": "#101010", "primary": "#ffcc00" }
             })],
-            show_markdown_toggle: true,
+            new_session_keeps_view: false,
+            claude_bar: false,
             notifications_enabled: false,
             auto_sleep_minutes: 30,
             usage_refresh_seconds: 15,
@@ -238,7 +239,8 @@ mod tests {
         fs::write(settings_path(tmp.path()), r#"{"selectedThemeId":"amber"}"#).unwrap();
         let settings = load_settings(tmp.path());
         assert_eq!(settings.selected_theme_id, "amber");
-        assert!(settings.show_markdown_toggle);
+        assert!(settings.new_session_keeps_view);
+        assert!(settings.claude_bar);
         assert!(settings.notifications_enabled);
         assert_eq!(settings.auto_sleep_minutes, 15);
         assert!(settings.agent_control);

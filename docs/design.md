@@ -51,9 +51,9 @@ automatically." That blue/orange split is the whole visual grammar behind the
 [Pinned/Waiting-on-you pairing](#the-strip-pattern) below.
 
 **Known inconsistency.** The "reading" accent — the cyan used for the
-Preview/Split controls, the transcript reader's icon, an assistant turn's
+transcript reader's icon, an assistant turn's
 label — is a literal `#6fd4c9` hardcoded in nine places (`TabBar.tsx`,
-`SessionControls.tsx`, `SessionReader.tsx`, `SessionHistoryPanel.tsx`,
+`SessionReader.tsx`, `SessionHistoryPanel.tsx`,
 `Sidebar.tsx`, `MarkdownPane.tsx`, `TranscriptDocument.tsx`), not a CSS custom
 property. `ThemeColors.cyan` exists and feeds the *terminal's* ansi cyan, but
 `cssVars()` never exposes it as `--cyan` for the app shell, so switching to
@@ -94,7 +94,7 @@ empty-state or oversized decorative icons. Never mix a 15px icon into an
 11px row — the row height (see below) was chosen around the smaller icon.
 
 Rows are **30px** one-line and **42px** two-line; navigation rows 28px. Bars
-are **28px** (a split pane's header), **36px** (the session tab strip) and
+are **28px** (a shell's header; a view's is 24px), **36px** (the session's tab strip) and
 **40–46px** (panel headers, the title bar — 46px on macOS, where the traffic
 lights are centred on it via `trafficLightPosition`).
 Uppercase eyebrow labels
@@ -286,8 +286,10 @@ came down to what kind of content is involved, not taste:
   flat scrolling list mixing all four is what "everything in a pile" meant
   before the redesign.
 - **Peers the user actively switches between while working** → a **tab
-  strip**, not a rail. Open terminal/file tabs are equals you bounce between
-  mid-task; a rail would frame them as categories, which they aren't.
+  strip**, not a rail. A session's views (Claude, Transcript, Shell, Changes…)
+  are equals you bounce between mid-task; a rail would frame them as
+  categories, which they aren't. *Sessions* are not in a strip: the sidebar
+  lists them, and a list shown twice makes "where am I?" a question.
 - **Where you are and where you can go** → **the project rail**, a 48px column
   at the window's left edge (`ProjectRail.tsx`). Top: All sessions, the Inbox,
   then the projects worth a square — pinned ones in your order, and below a
@@ -299,14 +301,16 @@ came down to what kind of content is involved, not taste:
   for a sub-page. Choosing squares by *recent use*, not by "has sessions", is
   what lets it scale: in a real workspace of 26 projects 24 had open sessions,
   but only 5 were touched in three days. The title bar holds the one search
-  (⌘K, sessions and projects) and status (the usage meter); its corners toggle
-  the window's side panels — sidebar on the left, session details on the right.
+  (⌘K, sessions and projects) and status (the usage meter); its left corner
+  toggles the sidebar. Next to that toggle is the session you are in: dot, name,
+  ticket, menu.
 - **Everything you can do to one session** → **one menu, `SessionMenu`**,
-  opened from the ▾ on the current tab, right-click on any tab or row, and ⋯ in
-  the details panel. It used to be three hand-kept copies — the row's ⋯, a ⋯ at
+  opened from the ▾ in the title bar, right-click there or on a row, and ⋯ in
+  the Details tab. It used to be three hand-kept copies — the row's ⋯, a ⋯ at
   the tab strip's end, and an Actions list in the inspector — in three
   different orders, with Pin and Edit in only one of them. The tab strip's
-  trailing end now carries only *view* controls (Split, Transcript), labelled.
+  trailing end carries only what is about the view: × while several views are up,
+  a lone shell's buttons.
 - *(Superseded)* **App-level destinations, next to a screen that isn't about them** → a
   **vertical rail** beside the content, not a band above or below it. The
   sidebar's Home / Search / History / Files / Settings / collapse squares live
@@ -416,37 +420,42 @@ the search icon button in the sidebar header
 (see [command-palette.md](features/command-palette.md)) is the fix, and the
 same question is worth asking of any future shortcut-only feature.
 
+**The same goes for a gesture.** Nothing about a tab says it can be dragged, so a
+draggable thing carries a grip (always on a header, on hover on a tab), the grab
+cursor, a tooltip that names the gesture, and a right-click menu that does the same
+without it. One tip in words may be shown until it has been done once; it never
+comes back. Don't put a grip on what doesn't move: the sidebar's sessions are
+sorted, not arranged, so their rows have none.
+
 ### A mark that must not be missed → take it away from everything else
 
-With one terminal on screen, which pane has the keyboard is never a question.
+With one terminal on screen, which one has the keyboard is never a question.
 With four, it is the only question that matters — in a text editor a misplaced
 keystroke lands in an undoable buffer, here it lands in a live Claude session.
 
-The answer is **subtraction, not addition**. The active tab's 2px cyan rule
-renders only in the focused pane; unfocused strips drop to 60%. An unfocused
-pane keeps its notch (`bg-background` against the strip's `bg-card`), so you can
-still read what it is showing — it just gives up the accent. Nothing new is
-drawn, no reserved status colour is borrowed, and exactly one thing on screen
-wears cyan.
+The answer is **subtraction, not addition**. The focused view's name is bright, in
+its header and on its tab, and its header's grip is `primary`; the others' are
+muted. A 2px `primary` line along the view and another under its tab came first,
+and two lines a few pixels apart read as noise. The other open tabs are *raised*,
+not orange. A lone view has no mark: there is nothing to tell apart.
 
 The alternatives were both additions that this system forbids: a border or ring
-around the focused pane wraps a thing in its own tinted bordered card (the rule
+around the terminal wraps a thing in its own tinted bordered card (the rule
 above), and a second accent colour would collide with the status vocabulary.
-When every pane can carry the same mark, the way to make one pane's mark mean
+When every terminal can carry the same mark, the way to make one's mean
 something is to withhold it from the others.
 
 ### A drop that changes the layout → show the shape, not a hint
 
-Dragging a tab onto a pane highlights **the literal region the pane will
-become**: half for an edge, the whole pane for a move into its strip.
-`bg-primary/12` with a `1px border-primary` — `primary` because it means "you
-put this here", the same reason it carries the tab strip's insertion line and
-the sidebar's drop line.
+Dragging a view onto the workspace, or a shell onto another, paints **the literal
+box it will fill**: `bg-primary/12` with a `1px border-primary` — `primary`
+because it means "you put this here", the same reason it carries the tab strip's
+insertion line and the sidebar's drop line. Never words.
 
-When a split has no room (a pane already one cell wide, or the fourth pane), the
-highlight shows the **whole** pane, because a move is what will actually happen.
-The affordance never promises a layout the model won't produce, which is why
-there is no disabled-looking zone and no error to explain.
+The box is computed from the state the drop would make, by the code that lays that
+state out, so the affordance can't promise a layout the model won't produce. Where
+a drop would do nothing (Claude's middle, a view that wouldn't fit) nothing is
+painted and the cursor says no.
 
 The zones exist **only while a drag is in flight**. A permanent invisible
 overlay would sit between the pointer and the terminal.
@@ -460,23 +469,12 @@ recording the reasoning so a future pass doesn't re-litigate it from scratch:
 - **One identity, shown once.** The tab strip and the old session bar both
   rendered the active session's name/folder/status — the same information
   twice, stacked in two rows. The session bar is gone; the tab strip is enough.
-- **Terminal/Split/Markdown was one three-way switch; it's now two
-  independent controls.** `SessionControls` docks a **Preview** toggle
-  (terminal ⇄ markdown, on/off) to the tab strip's trailing edge, plus a
-  separate **Split** menu (**Split right** / **Split down**) that's its own
-  layout choice rather than a third state of Preview — Split runs alongside
-  whichever mode Preview is in, and disables Preview only because the pane
-  split already answers "what's showing." This is one step further than the
-  originally-mocked 3-icon toggle: that mockup still treated Split as a mode
-  of the same switch, which is what made "put the split anywhere" awkward to
-  express. Splitting it into two controls is what let a second axis (right vs.
-  down) get added without a fourth/fifth toggle state.
-- **Markdown's own controls (turn count, Rendered/Raw, copy, refresh) moved
-  into `MarkdownPane`'s own header**, next to the label it already shows in
-  Split mode, instead of the global session bar — they only ever act on that
-  pane, so they belong on it.
+- *(Superseded: the transcript is one of the session's tabs, and ⌥-click or a drag
+  puts any of them beside Claude. There is no Preview or Split control.)*
+- *(Superseded: the transcript has no controls row. It follows the session by
+  itself, and Copy all shows in its corner on hover.)*
 
-See [session-reader.md](features/session-reader.md#session-controls) for the
+See [session-workspace.md](features/session-workspace.md) for the
 shipped shape.
 
 ## Files
@@ -487,9 +485,9 @@ shipped shape.
   `spineClass` and `RowMeta` (shape rules)
 - `src/components/ProjectRail.tsx` — the project rail and the project menu
 - `src/components/SessionMenu.tsx` — the one session menu
-- `src/components/PaneView.tsx`, `src/components/PaneDropZones.tsx`,
-  `src/components/Seam.tsx` — the pane grid's focus rule, drop affordance and
-  seam (see [panes.md](features/panes.md))
+- `src/components/SessionWorkspace.tsx`, `src/components/ShellGrid.tsx`,
+  `src/components/Seam.tsx` — the focus line, the drop preview and the seam (see
+  [session-workspace.md](features/session-workspace.md))
 - `src/components/SidebarFooter.tsx` — the menu-over-persistent-chrome pattern
 - `src/components/SettingsView.tsx` — the left-rail pattern
 - `src/types.ts` — `PROJECT_COLORS`, `projectHue`

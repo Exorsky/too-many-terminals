@@ -36,9 +36,8 @@ and this is status. `SidebarFooter` still renders the stacked two-row form when
 called without `inline`.
 
 **Clicking the meter opens the logbook** ([home-screen.md](home-screen.md)) as a
-tab of its own at the leading edge of the session strip — the meter says how
-much is gone, the logbook says where it went. It's not a session: switching to a
-session tab leaves it on the strip, and × closes it.
+screen over the session you were in — the meter says how much is gone, the logbook
+says where it went. × in the title bar, or picking any session, closes it.
 
 It was compressing badly. The old strip showed `⚡ 42%  📅 18%` — two numbers
 you had to learn a lightning bolt and a calendar to tell apart, with the labels,
