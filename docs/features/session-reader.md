@@ -10,9 +10,8 @@ terminal. Two surfaces, one shared body (`TranscriptDocument`):
    via `claude-session-resolved` for fresh ones); before that the tab says there is
    no transcript yet.
 
-   The markdown pane (`MarkdownPane`) owns its own header — turn count,
-   Rendered/Raw, Copy all, Refresh — since those controls only ever act on it;
-   there's no separate bar carrying them. It **opens scrolled to the bottom** and
+   It has no header row: the tab or the view's header names it, and **Copy all**
+   shows in the bottom right corner on hover. It **opens scrolled to the bottom** and
    **live-follows** the session: while it's on screen it re-reads the transcript
    every `LIVE_FOLLOW_MS`, so new turns appear as Claude answers — including
    plain-text replies, which never flip the tab to `working`. A re-read that
@@ -27,16 +26,12 @@ terminal. Two surfaces, one shared body (`TranscriptDocument`):
    session as an overlay with its own toolbar.
 
 Read-only and offline; both parse the same `~/.claude/projects/<enc>/<id>.jsonl`
-transcript the CLI writes. For a live session the read is a snapshot — **Refresh**
-re-reads the still-growing file.
-
-Rendered/Raw (`mdView`) is a single window-level preference, not per session:
-it's "how I like to look at things" rather than session state.
+transcript the CLI writes.
 
 ## What it shows
 
-- **Turns** in order down a left thread gutter (round node = Claude, square =
-  you), with the role header shown only when the speaker changes.
+- **Turns** in order, with the speaker and time shown only when the speaker
+  changes. No gutter: the text uses the pane's width.
 - **Claude replies** rendered as Markdown — headings, fenced code (monospace,
   language-labelled), nested/checkbox lists, bold, italic, inline code, links
   (incl. bare URLs), pipe tables, horizontal rules — in a proportional reading
@@ -50,14 +45,10 @@ it's "how I like to look at things" rather than session state.
 
 ## Controls
 
-- **Rendered ⇄ Raw** segmented toggle — Raw shows the whole conversation as
-  Markdown source (`## You` / `## Claude`, tool chips as `>` blockquotes),
-  selectable and copyable as-is.
-- **Copy on hover** — each Claude reply shows a Copy button on hover that copies
-  just that turn as Markdown. **Copy all** copies the whole document. **Refresh**
-  re-reads the transcript (useful for a live session).
-- In-place, these controls live in `MarkdownPane`'s own header; the overlay adds
-  **Resume** (opens a live Claude tab) and **Esc** / ✕ to close.
+- **Copy on hover**: each Claude reply shows a Copy button that copies just that
+  turn as Markdown. **Copy all** copies the whole conversation as Markdown source
+  (`## You` / `## Claude`, tool chips as `>` blockquotes).
+- The overlay adds **Resume** (opens a live Claude tab) and **Esc** / ✕ to close.
 - **Find** — `Ctrl`/`Cmd`+`F` opens a find bar (`FindBar`) scoped to the reader's
   scroll pane. Every match is highlighted (CSS Custom Highlight API), the active
   one accented, with an `n/total` count; Enter = next, Shift+Enter = previous,
@@ -84,12 +75,11 @@ filesystem, and turns are capped at `TRANSCRIPT_MAX_TURNS` as a guard.
 - `src-tauri/src/session_history.rs` — `read_transcript`, `message_blocks`,
   `summarize_tool_input`, `TranscriptTurn`/`TranscriptBlock` (+ unit tests).
   Command adapter in `commands.rs` (`read_transcript`), registered in `lib.rs`.
-- `src/lib/transcript.ts` (+ tests) — turns → Markdown for Raw view and copy.
+- `src/lib/transcript.ts` (+ tests) — turns → Markdown for copying.
 - `src/lib/use-transcript.ts` — the fetch/reload hook, shared by both surfaces.
-- `src/components/TranscriptDocument.tsx` — the shared rendered/raw reading body.
+- `src/components/TranscriptDocument.tsx` — the shared reading body.
 - `src/components/MarkdownPane.tsx` (+ tests) — the scrolling pane in the
-  Transcript tab; owns the open-at-bottom behaviour and its own header
-  (turn count, Rendered/Raw, Copy all, Refresh).
+  Transcript tab; owns the open-at-bottom behaviour and Copy all.
 - `src/components/FindBar.tsx` (+ tests) — Ctrl/Cmd+F find bar mounted in both
   readers.
 - `src/components/TranscriptStates.tsx` — shared loading/error/empty placeholders.
@@ -102,7 +92,7 @@ filesystem, and turns are capped at `TRANSCRIPT_MAX_TURNS` as a guard.
   Transcript tab.
 - `src/components/SessionReader.tsx` (+ tests) — the History overlay reader.
 - Triggers in `SessionHistoryPanel.tsx` (history rows) and the session's tabs. Wired
-  in `App.tsx`: `mdView` and `goTo` state, `readerTarget` (overlay).
+  in `App.tsx`: `goTo` state, `readerTarget` (overlay).
 
 ## Follow-ups
 

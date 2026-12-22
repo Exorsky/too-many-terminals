@@ -470,9 +470,8 @@ recording the reasoning so a future pass doesn't re-litigate it from scratch:
   twice, stacked in two rows. The session bar is gone; the tab strip is enough.
 - *(Superseded: the transcript is one of the session's tabs, and ⌥-click or a drag
   puts any of them beside Claude. There is no Preview or Split control.)*
-- **Markdown's own controls (turn count, Rendered/Raw, copy, refresh) moved
-  into `MarkdownPane`'s own header**, instead of the global session bar — they only ever act on that
-  pane, so they belong on it.
+- *(Superseded: the transcript has no controls row. It follows the session by
+  itself, and Copy all shows in its corner on hover.)*
 
 See [session-workspace.md](features/session-workspace.md) for the
 shipped shape.

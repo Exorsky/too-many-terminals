@@ -3,7 +3,7 @@ import { transcriptToMarkdown } from '@/lib/transcript';
 import { useTranscript } from '@/lib/use-transcript';
 import { hasSelectionIn } from '@/lib/utils';
 import type { Tab } from '@/types';
-import MarkdownPane, { type MarkdownView } from './MarkdownPane';
+import MarkdownPane from './MarkdownPane';
 
 /** How often an on-screen transcript re-reads while its session is live, so
  *  new turns show up as Claude answers. */
@@ -11,12 +11,10 @@ const LIVE_FOLLOW_MS = 1200;
 
 /** The session's transcript, read as Markdown, following the session live
  *  while it's on screen. */
-export default function TranscriptView({ session, visible, view, onSetView, goTo, onWent }: {
+export default function TranscriptView({ session, visible, goTo, onWent }: {
   session: Tab;
   /** On screen: only then is it read, and re-read on a tick. */
   visible: boolean;
-  view: MarkdownView;
-  onSetView: (view: MarkdownView) => void;
   goTo?: { turn: number };
   onWent?: () => void;
 }) {
@@ -52,10 +50,6 @@ export default function TranscriptView({ session, visible, view, onSetView, goTo
       <MarkdownPane
         turns={turns}
         error={error}
-        view={view}
-        onSetView={onSetView}
-        onRefresh={() => setReload((k) => k + 1)}
-        turnsCount={turns ? turns.length : null}
         markdownText={markdown}
         fill
         cwd={session.cwd}

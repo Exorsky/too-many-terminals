@@ -25,7 +25,6 @@ import SettingsView, { type SettingsCategory } from '@/components/SettingsView';
 import TaskInspector from '@/components/TaskInspector';
 import TodoView from '@/components/TodoView';
 import RecapSection from '@/components/RecapSection';
-import type { MarkdownView } from '@/components/MarkdownPane';
 import { disposeTerminal, focusTerminal, terminalCache, trimScrollback, writeToTerminal } from '@/components/terminalCache';
 import * as ipc from '@/lib/ipc';
 import {
@@ -185,7 +184,6 @@ export default function App() {
   const [goTo, setGoTo] = useState<{ tabId: string; turn: number } | null>(null);
   /** The Recap tab, where RecapSection puts the recap. */
   const [recapSlot, setRecapSlot] = useState<HTMLElement | null>(null);
-  const [mdView, setMdView] = useState<MarkdownView>('rendered');
 
   useEffect(() => {
     ipc.listShells().then(setShellOptions).catch(() => {});
@@ -1300,7 +1298,6 @@ export default function App() {
                   }}
                   onOpenTurn={activeCanRead && activeTab.agent !== 'qwen' ? (turn) => {
                     act({ type: 'show', tab: 'transcript' });
-                    setMdView('rendered');
                     setGoTo({ tabId: activeTab.id, turn });
                   } : undefined}
                 />
@@ -1310,8 +1307,6 @@ export default function App() {
                   <TranscriptView
                     session={activeTab}
                     visible={onGrid && isShown(activeView, 'transcript')}
-                    view={mdView}
-                    onSetView={setMdView}
                     goTo={goTo?.tabId === activeTab.id ? goTo : undefined}
                     onWent={() => setGoTo(null)}
                   />
