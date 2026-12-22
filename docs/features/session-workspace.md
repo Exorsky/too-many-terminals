@@ -104,7 +104,8 @@ open Shell with a new shell. Opening Shell with none in it starts one.
 - **Move** one by dragging its header to the left, right, top or bottom of
   another; the preview is where it lands.
 - **Rename** by double-clicking the name, or the pencil.
-- **×** ends that shell. The last one gone, you are back at Claude. In a shell
+- **×** ends that shell, and asks first while a command runs in it (not on Windows,
+  and not for jobs in the background: `PtyManager::busy`). The last one gone, you are back at Claude. In a shell
   session the first shell *is* the session, so its × asks, as Close session does.
 - **A shell that exited** keeps its last output on screen until you close it.
 

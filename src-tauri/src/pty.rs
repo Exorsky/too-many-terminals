@@ -136,6 +136,25 @@ impl PtyManager {
         session.writer.write_all(data.as_bytes()).map_err(err)
     }
 
+    /// A command is running in this shell: the terminal's foreground process
+    /// group isn't the shell's own.
+    // ponytail: jobs sent to the background with `&` don't count, and Windows
+    // has no such notion, so there it is always false (walk the child
+    // processes if that is ever needed).
+    pub fn busy(&self, tab_id: &str) -> bool {
+        #[cfg(unix)]
+        {
+            let sessions = self.sessions.lock().unwrap();
+            let Some(s) = sessions.get(tab_id) else { return false };
+            matches!((s.master.process_group_leader(), s.pid), (Some(fg), Some(pid)) if fg as u32 != pid)
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = tab_id;
+            false
+        }
+    }
+
     pub fn resize(&self, tab_id: &str, cols: u16, rows: u16) -> Result<(), String> {
         let sessions = self.sessions.lock().unwrap();
         let session = sessions.get(tab_id).ok_or("no such pty")?;
@@ -206,6 +225,28 @@ mod tests {
         let sink = Arc::clone(&batches);
         coalesce(rx, move |batch| sink.lock().unwrap().push(batch));
         Arc::try_unwrap(batches).unwrap().into_inner().unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_shell_is_busy_only_while_a_command_runs() {
+        let ptys = PtyManager::default();
+        let mut cmd = CommandBuilder::new("/bin/bash");
+        cmd.args(["--norc", "--noprofile", "-i"]);
+        ptys.spawn("s".into(), cmd, 80, 24, |_| {}, || {}).unwrap();
+        let becomes = |want: bool| {
+            (0..100).any(|_| {
+                std::thread::sleep(Duration::from_millis(50));
+                ptys.busy("s") == want
+            })
+        };
+        assert!(becomes(false));
+        ptys.write("s", "sleep 30\n").unwrap();
+        assert!(becomes(true));
+        ptys.write("s", "\x03").unwrap();
+        assert!(becomes(false));
+        ptys.kill("s");
+        assert!(!ptys.busy("gone"));
     }
 
     #[test]

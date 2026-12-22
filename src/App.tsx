@@ -1089,11 +1089,16 @@ export default function App() {
     else { setOnLogbook(false); setHomeFile({ dir, path }); }
   }, [currentTabId, dispatch]);
 
-  /** × on a shell ends it. A shell session's own shell is the session, so that
+  /** × on a shell ends it, asking first if a command runs in it. A shell session's own shell is the session, so that
    *  asks first, like any other way of closing one. */
-  const closeShell = useCallback((tabId: string, n: number) => {
+  const closeShell = useCallback(async (tabId: string, n: number, name: string) => {
     if (n === 0) { void handleClose(tabId); return; }
     const id = shellPtyId(tabId, n);
+    if (await ipc.ptyBusy(id).catch(() => false) && !await confirmAction({
+      title: `End ${name}?`,
+      body: 'A command is still running in it. Ending the shell stops it.',
+      confirmLabel: 'End shell',
+    })) return;
     ipc.killPty(id);
     disposeTerminal(id);
     spawnedRef.current.delete(id);
@@ -1280,7 +1285,7 @@ export default function App() {
               claudeBar={settings.claudeBar}
               onAction={act}
               onInterrupt={() => dispatch({ type: 'interrupt', tabId: activeTab.id })}
-              onCloseShell={(n) => closeShell(activeTab.id, n)}
+              onCloseShell={(n) => { void closeShell(activeTab.id, n, activeView.shells.names[n] ?? 'Shell'); }}
               overClaude={approvals.has(activeTab.id) && (
                 <ApprovalCard approval={approvals.get(activeTab.id)!} onDecide={(d) => decide(approvals.get(activeTab.id)!, d)} />
               )}

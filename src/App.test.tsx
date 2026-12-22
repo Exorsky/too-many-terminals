@@ -58,6 +58,7 @@ vi.mock('@/lib/ipc', () => {
     cliReply: ok(undefined),
     hasTranscript: ok(true),
     qwenModels: ok({ models: [], defaultId: null }),
+    ptyBusy: ok(false),
     sessionRecap: ok({ recap: null, away: null, turns: 0 }),
     refreshRecap: vi.fn(() => new Promise(() => {})), // never asked: no turns
     onTabWrite: ok(noop),
@@ -826,6 +827,20 @@ describe('the Shell tab', () => {
 
     await userEvent.click(screen.getByLabelText('Close Shell'));
     await waitFor(() => expect(openTabs()).toEqual(['claude']));
+  });
+
+  it('× asks first while a command runs in the shell', async () => {
+    await openAlpha();
+    split();
+    await waitFor(() => expect(spawned('tab-alpha::shell:1')).toBe(1));
+    vi.mocked(ipc.ptyBusy).mockResolvedValue(true);
+    await userEvent.click(screen.getByLabelText('Close Shell'));
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect(ipc.killPty).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByLabelText('Close Shell'));
+    await userEvent.click(await screen.findByRole('button', { name: 'End shell' }));
+    await waitFor(() => expect(ipc.killPty).toHaveBeenCalledWith('tab-alpha::shell:1'));
+    vi.mocked(ipc.ptyBusy).mockResolvedValue(false);
   });
 
   it('a shell that ended stays to be read, and is not started again', async () => {

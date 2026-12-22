@@ -98,6 +98,7 @@ pub fn run() {
             commands::remove_worktree,
             commands::pty_write,
             commands::pty_resize,
+            commands::pty_busy,
             commands::pty_kill,
             commands::list_shells,
             commands::open_in_vscode,

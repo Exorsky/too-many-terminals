@@ -261,6 +261,11 @@ export function resizePty(tabId: string, cols: number, rows: number): void {
   void invoke('pty_resize', { tabId, cols, rows });
 }
 
+/** A command is running in this shell (always false on Windows). */
+export function ptyBusy(tabId: string): Promise<boolean> {
+  return invoke('pty_busy', { tabId });
+}
+
 export function killPty(tabId: string): void {
   void invoke('pty_kill', { tabId });
 }
