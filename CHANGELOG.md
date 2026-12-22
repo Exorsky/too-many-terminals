@@ -23,6 +23,7 @@ listed here; see `git log` for the full history.
 - **⌘1…⌘7 pick the session's tabs** (Ctrl+Shift+1…7 on Windows/Linux) instead of switching sessions.
 - Files and diffs open inside the Files and Changes tabs, next to the tree and the list of changes.
 - **The transcript is more compact**: no row of buttons above it and no thread line with its margin on the left. It follows the session by itself, so Refresh is gone, and so is the Raw view; Copy all is in the bottom right corner on hover.
+- The recap is only in its tab: the line at the end of the tab strip, with its dot and topic count, is gone.
 - The Logbook opens from the usage meter as a full screen, with × to go back.
 
 ### Removed

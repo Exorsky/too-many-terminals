@@ -1,31 +1,25 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown, Circle, CircleDashed, GitFork, Loader2, MessageCircleQuestion, RotateCw, ScrollText } from 'lucide-react';
+import { Check, ChevronDown, Circle, CircleDashed, GitFork, Loader2, MessageCircleQuestion, RotateCw } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { askPrompt, forkable, forkOf, lineBehind, nowLine, useRecap, type AskAbout, type ForkMode, type RecapPrefs } from '@/lib/recap';
+import { askPrompt, forkable, forkOf, useRecap, type AskAbout, type ForkMode, type RecapPrefs } from '@/lib/recap';
 import * as ipc from '@/lib/ipc';
 import { cn } from '@/lib/utils';
 import type { Recap, RecapTopic, SessionRecap, Tab } from '@/types';
 
-// Turns of a session the user has read the recap at — an unread dot until
-// they open it again after a new one. Kept for the app's run, not saved.
-const seenAt = new Map<string, number>();
-
-/** The recap's line at the end of the session's tab strip: the "now" line, a
- *  dot when there's a recap you haven't opened, the open topics. A click opens
- *  the Recap tab, where the body renders (`slot`). Absent when there's nothing
- *  to say, unless an explained recap can be had by opening it.
+/** A session's recap: keeps it up to date while the session is on screen, and
+ *  draws it in the Recap tab (`slot`) when that is up. Nothing anywhere else.
  *  See docs/features/recap.md. */
 export type OnFork = (topic: RecapTopic, mode: ForkMode) => Promise<void>;
 
-export default function RecapSection({ tab, prefs, slot, open, onToggle, onFork, forks, onOpenFork, onAsk, onOpenTurn }: {
+export default function RecapSection({ tab, prefs, slot, open, onOpen, onFork, forks, onOpenFork, onAsk, onOpenTurn }: {
   tab: Tab | undefined; prefs: RecapPrefs;
   /** The Recap tab, where the body goes. */
   slot?: HTMLElement | null;
   /** The Recap tab is on screen: opening it is what writes an explained recap. */
   open: boolean;
-  /** Show the Recap tab, or put it away if it is already up. */
-  onToggle: () => void;
+  /** Show the Recap tab. */
+  onOpen: () => void;
   onFork?: OnFork;
   /** Sessions forked from this tab's session, to link a forked topic to its fork. */
   forks?: Tab[];
@@ -47,15 +41,12 @@ export default function RecapSection({ tab, prefs, slot, open, onToggle, onFork,
       await onFork(topic, mode);
     } catch (e) {
       setForkError(String(e));
-      if (!open) onToggle();
+      if (!open) onOpen();
     } finally {
       setForking(null);
     }
   });
-  const covered = Math.max(view?.recap?.turns ?? 0, view?.away?.turn ?? 0);
-  useEffect(() => { if (open && tab) seenAt.set(tab.id, covered); }, [open, tab, covered]);
-
-  // Opened, by its tab or by the line: catch up with the turns it lacks.
+  // Opened: catch up with the turns it lacks.
   // Not when it was already open as the session came on screen: that costs a
   // model call nobody asked for.
   const updateRef = useRef(update);
@@ -67,20 +58,13 @@ export default function RecapSection({ tab, prefs, slot, open, onToggle, onFork,
   }, [open]);
 
   if (!tab) return null;
-  const line = nowLine(view, prefs);
   const explain = prefs.recapDetail === 'explain' && prefs.recapOwn !== 'never';
-  const button = prefs.recapEnabled && (line || busy || error || (explain && view && view.turns > 0));
-  const behind = busy ? 0 : lineBehind(view, prefs);
-  const unread = covered > (seenAt.get(tab.id) ?? 0);
-  const openTopics = prefs.recapTopics ? (view?.recap?.topics ?? []).filter((t) => t.status === 'open').length : 0;
-
-  // The tab always has something to say, even when the header line doesn't.
-  const body = slot && createPortal(
+  return slot && createPortal(
     !prefs.recapEnabled ? (
       <p className="m-0 p-4 text-[12.5px] text-muted-foreground">Recaps are off: Settings › Recap.</p>
     ) : (
       <RecapPanel behind={view?.recap ? view.turns - view.recap.turns : 0} busy={busy} onUpdate={canUpdate ? update : undefined}>
-        {!line && !busy && !error && !view?.recap && !view?.away && !(explain && view && view.turns > 0) ? (
+        {!busy && !error && !view?.recap && !view?.away && !(explain && view && view.turns > 0) ? (
           <p className="m-0 text-muted-foreground">Nothing to recap yet.</p>
         ) : (
           <RecapBody
@@ -100,42 +84,6 @@ export default function RecapSection({ tab, prefs, slot, open, onToggle, onFork,
     slot,
   );
 
-  return (
-    <>
-      {button && (
-        <div className="flex items-center shrink min-w-0">
-          <button
-            type="button"
-            aria-label="Recap"
-            aria-pressed={open}
-            title="What this session did and where it stands"
-            onClick={onToggle}
-            className={cn(
-              'flex items-center gap-1.5 h-7 max-w-[340px] min-w-0 px-2 rounded-sm cursor-pointer border-none font-inherit text-[12px]',
-              open ? 'bg-secondary text-foreground' : 'bg-transparent text-muted-foreground hover:text-foreground hover:bg-selected',
-            )}
-          >
-            <ScrollText size={13} className="shrink-0" />
-            {unread && !open && <span role="img" aria-label="new" className="w-1.5 h-1.5 shrink-0 rounded-full bg-primary" />}
-            {busy && !line ? (
-              <Loader2 size={12} className="shrink-0 animate-spin" />
-            ) : line ? (
-              <span className="truncate text-foreground/80">{line}</span>
-            ) : error ? (
-              <span className="truncate text-destructive">couldn’t write one</span>
-            ) : null}
-            {behind > 0 && (
-              <span title={`${newer(behind)} not in it yet`} className="shrink-0 font-mono text-[11px] tabular-nums">+{behind}</span>
-            )}
-            {openTopics > 1 && (
-              <span className="shrink-0 font-mono text-[11px] tabular-nums">{openTopics} topics</span>
-            )}
-          </button>
-        </div>
-      )}
-      {body}
-    </>
-  );
 }
 
 const newer = (n: number) => `${n} newer ${n === 1 ? 'turn' : 'turns'}`;

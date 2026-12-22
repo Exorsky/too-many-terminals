@@ -30,7 +30,7 @@ function hintDone(): boolean {
  *  stay, so a file tree keeps what you expanded. Render it keyed by session.
  *  See docs/features/session-workspace.md. */
 export default function SessionWorkspace({
-  session, view, box, active, changes, views, overClaude, claudeBar, onAction, onInterrupt, onCloseShell, leading, trailing,
+  session, view, box, active, changes, views, overClaude, claudeBar, onAction, onInterrupt, onCloseShell, leading,
 }: {
   session: Tab;
   view: SessionView;
@@ -48,7 +48,6 @@ export default function SessionWorkspace({
   onInterrupt: () => void;
   onCloseShell: (n: number) => void;
   leading?: React.ReactNode;
-  trailing?: React.ReactNode;
 }) {
   const [drag, setDrag] = useState<ViewTab | null>(null);
   const [drop, setDrop] = useState<Drop | null>(null);
@@ -115,7 +114,7 @@ export default function SessionWorkspace({
         canPlace={canPlace}
         onAction={onAction} onDrag={(t) => { endDrag(); setDrag(t); }} onDropped={endHint}
         leading={leading}
-        trailing={<>{trailing}{lone !== null && <ShellActions n={lone} name={view.shells.names[lone] ?? 'Shell'} onAction={onAction} onClose={onCloseShell} />}</>}
+        trailing={lone !== null && <ShellActions n={lone} name={view.shells.names[lone] ?? 'Shell'} onAction={onAction} onClose={onCloseShell} />}
       />
       {hint && (
         <div data-drag-hint className="flex items-center gap-2 h-7 shrink-0 pl-3 pr-1.5 border-b border-border bg-card text-[11.5px] text-muted-foreground">

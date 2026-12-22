@@ -533,7 +533,7 @@ function RecapCategory() {
       </div>
       <SettingRow
         title="Show recaps"
-        description="What each session did and where it stands, in the tab strip left of Split. Off: no section, no model calls."
+        description="What each session did and where it stands, in its Recap tab. Off: no recaps, no model calls."
         checked={settings.recapEnabled}
         onChange={(v) => patchSettings({ recapEnabled: v })}
       />
@@ -556,7 +556,7 @@ function RecapCategory() {
         title="Write our own recap"
         description={explain
           ? 'An explained recap is written when you open it, so that takes a few seconds. Never: only Claude Code\'s own recap shows.'
-          : "Qwen sessions have no recap of their own, so they need this. The cheapest: only when you open the session or its recap — the line of the session you're watching then waits for that."}
+          : "Qwen sessions have no recap of their own, so they need this. The cheapest: only when you open the session or its recap."}
         value={explain && settings.recapOwn !== 'never' ? 'onOpen' : settings.recapOwn}
         options={explain ? RECAP_EXPLAIN_OPTIONS : RECAP_OWN_OPTIONS}
         disabled={!settings.recapEnabled}

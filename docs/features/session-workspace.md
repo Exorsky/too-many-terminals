@@ -177,7 +177,7 @@ it on top the session's own views had nowhere to be tabs. See [panes.md](panes.m
 | ▾ and right-click: rename, pin, move, archive, close… | the title bar's ▾ and right-click |
 | × and middle-click (off screen, keeps running) | **Take off screen** in that menu |
 | Split menu | ⌘D / ⌘⇧D, and the buttons in a shell's header |
-| Transcript, the Recap line, the right side's toggle | tabs; the Recap line is at the strip's end |
+| Transcript, the Recap line, the right side's toggle | tabs |
 | the pane count on a tab | the number on Shell |
 | the Logbook tab | the usage meter opens it as a screen, × closes it |
 

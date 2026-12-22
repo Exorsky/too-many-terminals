@@ -1285,23 +1285,6 @@ export default function App() {
                 <ApprovalCard approval={approvals.get(activeTab.id)!} onDecide={(d) => decide(approvals.get(activeTab.id)!, d)} />
               )}
               leading={focusMode && <div className="mr-2 max-w-[40%] min-w-0">{title}</div>}
-              trailing={activeTab.kind === 'claude' && (
-                <RecapSection
-                  tab={activeTab} prefs={settings} slot={recapSlot}
-                  open={onGrid && isShown(activeView, 'recap')} onToggle={() => act({ type: 'toggle', tab: 'recap' })}
-                  onFork={(topic, mode) => handleForkTopic(activeTab, topic, mode)}
-                  forks={recapForks} onOpenFork={handleSelect}
-                  onAsk={(text) => {
-                    // The question goes to Claude's input: bring it on screen.
-                    act({ type: 'show', tab: 'claude' });
-                    deliverPrompt(activeTab, text);
-                  }}
-                  onOpenTurn={activeCanRead && activeTab.agent !== 'qwen' ? (turn) => {
-                    act({ type: 'show', tab: 'transcript' });
-                    setGoTo({ tabId: activeTab.id, turn });
-                  } : undefined}
-                />
-              )}
               views={{
                 transcript: (
                   <TranscriptView
@@ -1338,6 +1321,25 @@ export default function App() {
                   />
                 ),
               }}
+            />
+          )}
+          {activeTab?.kind === 'claude' && activeView && (
+            <RecapSection
+              // Not the bare id: the workspace beside it has that key.
+              key={`recap:${activeTab.id}`}
+              tab={activeTab} prefs={settings} slot={recapSlot}
+              open={onGrid && isShown(activeView, 'recap')} onOpen={() => act({ type: 'show', tab: 'recap' })}
+              onFork={(topic, mode) => handleForkTopic(activeTab, topic, mode)}
+              forks={recapForks} onOpenFork={handleSelect}
+              onAsk={(text) => {
+                // The question goes to Claude's input: bring it on screen.
+                act({ type: 'show', tab: 'claude' });
+                deliverPrompt(activeTab, text);
+              }}
+              onOpenTurn={activeCanRead && activeTab.agent !== 'qwen' ? (turn) => {
+                act({ type: 'show', tab: 'transcript' });
+                setGoTo({ tabId: activeTab.id, turn });
+              } : undefined}
             />
           )}
           {onSessions && (onLogbook || !activeTab) && (

@@ -1101,7 +1101,7 @@ describe('the recap panel', () => {
     await ready();
     fireEvent.click(sessionRow('Alpha'));
     // Never opened by itself: that may call a model.
-    await screen.findByRole('button', { name: 'Recap' });
+    await waitFor(() => expect(ipc.sessionRecap).toHaveBeenCalled());
     expect(openTabs()).toEqual(['claude']);
     fireEvent.click(tab('Recap'));
     await userEvent.click(await screen.findByRole('button', { name: 'turn 2' }));

@@ -309,8 +309,8 @@ came down to what kind of content is involved, not taste:
   the Details tab. It used to be three hand-kept copies — the row's ⋯, a ⋯ at
   the tab strip's end, and an Actions list in the inspector — in three
   different orders, with Pin and Edit in only one of them. The tab strip's
-  trailing end carries only what is about the view: the recap line, and × while
-  several views are up.
+  trailing end carries only what is about the view: × while several views are up,
+  a lone shell's buttons.
 - *(Superseded)* **App-level destinations, next to a screen that isn't about them** → a
   **vertical rail** beside the content, not a band above or below it. The
   sidebar's Home / Search / History / Files / Settings / collapse squares live

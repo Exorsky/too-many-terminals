@@ -1,20 +1,11 @@
 # Session recap
 
 With many sessions open it's easy to lose track of what each one did. The
-recap says it in one line at the end of the session's tab strip, and in a few more
-in its **Recap** [tab](session-workspace.md#the-tabs), where clicking the line
-takes you.
+recap says it in the session's **Recap** [tab](session-workspace.md#the-tabs).
 
 ## What you see
 
-- **The line** shows the session's "now" line (what it's doing or
-  just finished), a primary dot when there is a recap you haven't opened yet,
-  and `N topics` when the session has more than one open thread. A session
-  with nothing to say yet has no line: the empty state is absence. An
-  explained recap is only written when you open it, so the line is there
-  from the first turn, and `+2` says its line is two turns old.
-- **The Recap tab** opens only when you open it, by its tab or by the line
-  (pressed again, the line puts it away): never for a new session or after a
+- **The Recap tab** opens only when you open it: never for a new session or after a
   restart, because opening it may call a model. ⌥-click it to read beside the
   terminal you answer in. With recaps off in Settings it says so, and with nothing
   to say yet it says that. Its top line says how many newer turns the recap lacks,
@@ -98,12 +89,11 @@ turn has happened since the last recap,
 and one call at a time per session. A recap of the other kind (Short, when
 Explain is on) isn't built on: the whole session is read. In the default mode ("when Claude's is
 missing or old") no call is made while Claude Code's own recap already covers
-the latest turn. The strip shows whichever of the two recaps is newer.
+the latest turn. The tab shows Claude's when it is the newer of the two.
 
 The cheapest mode, "when you open the session or the recap", skips the call
 at a turn's end: the model runs when you switch to the session or open its
-Recap tab, and only if the recap is behind. The line of the session you're
-watching waits for that.
+Recap tab, and only if the recap is behind.
 
 A turn is a prompt you typed. Claude Code also records as user messages
 things nobody typed: compaction summaries, background tasks' notices,
@@ -168,10 +158,8 @@ Settings › General › **Recap**:
   OpenAI-compatible model.
 - `src-tauri/src/commands.rs` — `session_recap` (reads only the disk) and
   `refresh_recap`.
-- `src/lib/recap.ts` — when to call the model (`needsRefresh`), which line the
-  strip shows (`nowLine`), `useRecap`, the Ask questions (`askPrompt`).
-- `src/components/RecapSection.tsx` — the strip's line, and the Recap tab's
-  body, portaled into it (`recapSlot` in `App`).
+- `src/lib/recap.ts` — when to call the model (`needsRefresh`), `useRecap`, the Ask questions (`askPrompt`).
+- `src/components/RecapSection.tsx` — the Recap tab's body, portaled into it (`recapSlot` in `App`).
 - Fork: `recap::brief_prompt` and the `topic_brief` command; `--fork-session`
   in `claude.rs`; `forkable` and `forkPrompt` in `src/lib/recap.ts`;
   `handleForkTopic` in `App.tsx`.
