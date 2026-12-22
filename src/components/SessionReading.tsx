@@ -108,7 +108,7 @@ export function SessionFiles({ session, files, visible, onOpenFile, onClose }: {
   const folders = useMemo(() => [session.cwd], [session.cwd]);
   return (
     <ListAndReader
-      list={<FileExplorerPanel projects={folders} activePath={files.active} onOpenFile={onOpenFile} />}
+      list={<FileExplorerPanel projects={folders} visible={visible} activePath={files.active} onOpenFile={onOpenFile} />}
       reader={files.open.length === 0 ? null : (
         <OpenFiles files={files.open} active={files.active} visible={visible} onPick={(f) => onOpenFile(f.dir, f.path)} onClose={onClose} onOpenFile={onOpenFile} />
       )}

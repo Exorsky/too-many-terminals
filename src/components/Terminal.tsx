@@ -253,6 +253,11 @@ const Terminal = React.memo(function Terminal({ tabId, isVisible, focused = true
       cancelAnimationFrame(rafId);
       clearTimeout(resizeTimeout);
       resizeObserver.disconnect();
+      // Hidden, or gone with its session's workspace: either way the context is
+      // released. Webviews cap how many WebGL2 contexts live at once, so many
+      // terminals each holding one would force the app onto the slow renderer.
+      cached.webglAddon?.dispose();
+      cached.webglAddon = undefined;
     };
   }, [tabId, isVisible]);
 
@@ -265,20 +270,13 @@ const Terminal = React.memo(function Terminal({ tabId, isVisible, focused = true
     terminalCache.get(tabId)?.term.focus();
   }, [tabId, isVisible, focused]);
 
-  // Housekeeping for hidden terminals: stop idle cursor repaints, and release
-  // the WebGL context. Webviews cap the number of live WebGL2 contexts, so many
-  // open tabs each holding one would exhaust them and force the whole app onto
-  // the slow DOM renderer. The attach effect re-activates WebGL on re-show.
+  // Housekeeping for hidden terminals: stop idle cursor repaints.
   useEffect(() => {
     const cached = terminalCache.get(tabId);
     if (!cached) return;
     cached.term.options.cursorBlink = isVisible;
     // Trimmed while it slept (trimScrollback); history grows again from here.
     if (isVisible) cached.term.options.scrollback = SCROLLBACK;
-    if (!isVisible && cached.webglAddon) {
-      cached.webglAddon.dispose();
-      cached.webglAddon = undefined;
-    }
   }, [tabId, isVisible]);
 
   return (

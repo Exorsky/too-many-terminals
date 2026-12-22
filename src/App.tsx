@@ -654,16 +654,25 @@ export default function App() {
 
   // Persist the workspace (debounced) once the initial load has finished —
   // otherwise this would overwrite the saved state with the empty pre-load one.
+  // Compared first: `tabs` changes with every status, which isn't saved, and
+  // would both write the same file again and keep putting a real change off.
+  const savedRef = useRef('');
+  const saveTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(saveTimer.current), []);
   useEffect(() => {
     if (!workspaceLoaded) return;
-    const timer = setTimeout(() => {
-      const tabs = state.tabs.filter((t) => !t.exited && t.kind !== 'file').map((t) => {
-        const view = state.views[t.id];
-        return { ...toSavedTab(t), ...(view ? { view: arrangementOf(view) } : {}) };
-      });
-      ipc.saveWorkspace({ projects, collapsed: !sidebarOpen, tabs, sessionNames }).catch(() => {});
+    const tabs = state.tabs.filter((t) => !t.exited && t.kind !== 'file').map((t) => {
+      const view = state.views[t.id];
+      return { ...toSavedTab(t), ...(view ? { view: arrangementOf(view) } : {}) };
+    });
+    const workspace = { projects, collapsed: !sidebarOpen, tabs, sessionNames };
+    const json = JSON.stringify(workspace);
+    if (json === savedRef.current) return;
+    savedRef.current = json;
+    clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => {
+      ipc.saveWorkspace(workspace).catch(() => { savedRef.current = ''; });
     }, SAVE_DEBOUNCE_MS);
-    return () => clearTimeout(timer);
   }, [workspaceLoaded, state.tabs, state.views, projects, sidebarOpen, sessionNames]);
 
   useEffect(() => { saveLastArrangement(state.last); }, [state.last]);

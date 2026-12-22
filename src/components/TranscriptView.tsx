@@ -39,7 +39,7 @@ export default function TranscriptView({ session, visible, goTo, onWent }: {
     const timer = setInterval(() => {
       // Never re-read out from under someone who is selecting text: WebKit
       // drops the selection the moment the nodes under it are replaced.
-      if (hasSelectionIn(rootRef.current)) return;
+      if (document.hidden || hasSelectionIn(rootRef.current)) return;
       setReload((k) => k + 1);
     }, LIVE_FOLLOW_MS);
     return () => clearInterval(timer);

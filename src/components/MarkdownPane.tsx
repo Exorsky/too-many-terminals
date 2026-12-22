@@ -48,12 +48,13 @@ export default function MarkdownPane({
   }, []);
 
   // Runs before paint so the jump is invisible. Keyed on `turns`: fires on the
-  // initial load and on every refresh; re-pins to the end only when we're
+  // initial load, on every refresh and on coming back on screen (hidden, there
+  // is no end to scroll to); re-pins to the end only when we're
   // already following it.
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (el && turns && turns.length > 0 && stickToBottom.current) el.scrollTop = el.scrollHeight;
-  }, [turns]);
+  }, [turns, visible]);
 
   // After the pin to the end above, so it wins.
   useLayoutEffect(() => {

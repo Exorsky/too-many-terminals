@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TranscriptTurn } from '@/types';
 
@@ -46,6 +46,48 @@ describe('useTranscript', () => {
     read.mockResolvedValue([turn('a'), turn('b')]);
     rerender({ k: 1 });
     await waitFor(() => expect(result.current.turns).toHaveLength(2));
+  });
+
+  it('does not read a file that has not changed since', async () => {
+    const stamp = vi.mocked(ipc.transcriptStamp);
+    stamp.mockResolvedValue('10:1');
+    read.mockResolvedValue([turn('a')]);
+    const { result, rerender } = renderHook(({ k }) => useTranscript('proj', 'sess', k), { initialProps: { k: 0 } });
+    await waitFor(() => expect(result.current.turns).toHaveLength(1));
+    rerender({ k: 1 });
+    await waitFor(() => expect(stamp).toHaveBeenCalledTimes(2));
+    await act(async () => {});
+    expect(read).toHaveBeenCalledTimes(1);
+
+    stamp.mockResolvedValue('20:2');
+    read.mockResolvedValue([turn('a'), turn('b')]);
+    rerender({ k: 2 });
+    await waitFor(() => expect(result.current.turns).toHaveLength(2));
+    stamp.mockReset();
+  });
+
+  it('a read slower than the tick still gets to the screen', async () => {
+    let done!: (t: TranscriptTurn[]) => void;
+    read.mockReturnValue(new Promise((r) => { done = r; }));
+    const { result, rerender } = renderHook(({ k }) => useTranscript('proj', 'sess', k), { initialProps: { k: 0 } });
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    rerender({ k: 1 });
+    rerender({ k: 2 });
+    await act(async () => done([turn('a')]));
+    expect(result.current.turns).toHaveLength(1);
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it('drops an answer for the session you left', async () => {
+    let done!: (t: TranscriptTurn[]) => void;
+    read.mockReturnValueOnce(new Promise((r) => { done = r; }));
+    const { result, rerender } = renderHook(({ s }) => useTranscript('proj', s, 0), { initialProps: { s: 'one' } });
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(1));
+    read.mockResolvedValue([turn('x'), turn('y')]);
+    rerender({ s: 'two' });
+    await waitFor(() => expect(result.current.turns).toHaveLength(2));
+    await act(async () => done([turn('a')]));
+    expect(result.current.turns).toHaveLength(2);
   });
 
   it('yields an empty, non-loading result without ids', () => {

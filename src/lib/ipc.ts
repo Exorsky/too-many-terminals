@@ -385,6 +385,11 @@ export function deleteSession(projectDir: string, sessionId: string): Promise<vo
 }
 
 /** Full transcript of a past session, parsed into ordered turns for reading. */
+/** Changes when the transcript does; null when there is none. One `stat`. */
+export function transcriptStamp(projectDir: string, sessionId: string): Promise<string | null> {
+  return invoke('transcript_stamp', { projectDir, sessionId });
+}
+
 export function readTranscript(projectDir: string, sessionId: string): Promise<TranscriptTurn[]> {
   return invoke('read_transcript', { projectDir, sessionId });
 }

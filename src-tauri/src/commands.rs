@@ -398,6 +398,11 @@ pub fn search_transcripts(
 }
 
 #[tauri::command(async)]
+pub fn transcript_stamp(project_dir: String, session_id: String) -> Option<String> {
+    crate::session_history::transcript_stamp(&projects_root()?, &project_dir, &session_id)
+}
+
+#[tauri::command(async)]
 pub fn read_transcript(
     project_dir: String,
     session_id: String,

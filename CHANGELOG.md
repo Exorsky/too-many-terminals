@@ -34,6 +34,9 @@ listed here; see `git log` for the full history.
 ### Fixed
 
 - **An unsaved edit is never lost to the file changing on disk, or to switching session**: it stays until you save or discard it, the header says it is unsaved (it always said Saved), and × on the file asks first.
+- A very long session's transcript shows its latest 4000 entries, not its first: new turns stopped appearing.
+- Pasting into a shell whose command reads no input no longer holds up typing in every other session.
+- Lighter with many sessions open: a live transcript, an open diff and the Files tab no longer redo their work when nothing changed or while hidden, and a session you leave gives back its graphics memory.
 - New Session no longer offers **Own branch** for a project folder that isn't in a git repo (it was ticked whenever another session was live there, and starting failed with git's "not a git repository"); `tmt start --branch` there now answers "<folder> is not a git repository".
 - The project page (going into a project whose sessions aren't on screen) takes clicks again: New Claude session, Shell, Open folder and the sessions to pick up did nothing while a terminal was open underneath.
 

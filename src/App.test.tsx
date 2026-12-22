@@ -79,6 +79,7 @@ vi.mock('@/lib/ipc', () => {
       { sessionId, preview: '', lastUsedIso: new Date().toISOString() }))),
     deleteSession: ok(undefined),
     readTranscript: ok([]),
+    transcriptStamp: ok(null),
   };
 });
 
