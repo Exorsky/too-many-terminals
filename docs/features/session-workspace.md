@@ -53,8 +53,11 @@ it and Transcript at full height on the right is three views and two seams.
 
 **Headers.** With two or more views up each has a 24px header: grip, name, ×. The ×
 takes the view off the screen and its neighbour gets the room; Claude and the
-shells keep running. Inside Shell each shell still has its own header, whose ×
-does end it.
+shells keep running. Shell has no header of its own, each shell's is the only row
+above it: a single shell's moves the whole view, several shells' move that shell
+(the view then moves by its tab). There the × ends the shell, and the eye, in the
+top right shell, takes Shell off the screen. One shell alone on the screen has no
+header: its split and × buttons are at the strip's right end.
 
 **Dragging** a tab, or a view by its header:
 

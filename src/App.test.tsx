@@ -819,7 +819,8 @@ describe('the Shell tab', () => {
     await waitFor(() => expect(spawned('tab-alpha::shell:2')).toBe(1));
 
     await userEvent.click(screen.getByLabelText('Close Shell 2'));
-    await waitFor(() => expect(shells()).toEqual(['Shell']));
+    // The one left, alone on screen, has no header to name it.
+    await waitFor(() => expect([...document.querySelectorAll<HTMLElement>('[data-shell]')].map((n) => n.dataset.shell)).toEqual(['1']));
     expect(ipc.killPty).toHaveBeenCalledWith('tab-alpha::shell:2');
     expect(ipc.killPty).toHaveBeenCalledTimes(1);
 

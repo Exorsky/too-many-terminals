@@ -1,41 +1,78 @@
 import { useRef, useState } from 'react';
-import { Columns2, Pencil, Rows2, X } from 'lucide-react';
+import { Columns2, EyeOff, GripVertical, Pencil, Rows2, X } from 'lucide-react';
 import { nearestEdge, VIEW_MIME } from '@/lib/dnd';
 import { shellPtyId } from '@/lib/sessions';
-import type { SessionView, ViewAction } from '@/lib/session-view';
+import { onScreen, type Drop, type SessionView, type ViewAction, type ViewTab } from '@/lib/session-view';
 import { EDGES, layoutOf, moveLeaf, rectOf, type Edge } from '@/lib/split-tree';
 import { cn, ICON_BUTTON } from '@/lib/utils';
 import type { Tab } from '@/types';
 import { DropPreview, place, SplitSeams } from './SplitLayout';
 import Terminal from './Terminal';
+import ViewMenu from './ViewMenu';
 
 const SPLIT_KEYS = typeof navigator !== 'undefined' && /Mac/i.test(navigator.userAgent) ? ['⌘D', '⌘⇧D'] : ['Ctrl+Shift+D', 'Ctrl+Shift+Alt+D'];
 
 /** The pty behind shell `n`: a shell session's own process is shell 0. */
 export const shellPty = (sessionId: string, n: number) => (n === 0 ? sessionId : shellPtyId(sessionId, n));
 
+/** Split a shell, or end it: in its header, or in the strip when it is all
+ *  there is on screen. Pressing in a header focuses its shell first, and the
+ *  focused shell is the one that splits. */
+export function ShellActions({ n, name, onAction, onClose }: {
+  n: number;
+  name: string;
+  onAction: (action: ViewAction) => void;
+  onClose: (n: number) => void;
+}) {
+  return (
+    <>
+      <button type="button" aria-label={`Split ${name} right`} title={`New shell to the right  ${SPLIT_KEYS[0]}`} className={cn(ICON_BUTTON, 'w-5 h-5')} onClick={() => onAction({ type: 'newShell', edge: 'right' })}>
+        <Columns2 size={11} />
+      </button>
+      <button type="button" aria-label={`Split ${name} down`} title={`New shell below  ${SPLIT_KEYS[1]}`} className={cn(ICON_BUTTON, 'w-5 h-5')} onClick={() => onAction({ type: 'newShell', edge: 'bottom' })}>
+        <Rows2 size={11} />
+      </button>
+      <button type="button" aria-label={`Close ${name}`} title={n === 0 ? 'Close the session' : 'End this shell'} className={cn(ICON_BUTTON, 'w-5 h-5')} onClick={() => onClose(n)}>
+        <X size={12} />
+      </button>
+    </>
+  );
+}
+
 /** All of a session's shells, in its Shell tab: split with ⌘D / ⌘⇧D, dragged
  *  by the header onto another's edge, renamed, ended with ×.
  *
+ *  A shell's header is the only row above it: the Shell view has none of its
+ *  own. One shell beside other views moves the view by it; with several, the
+ *  top right one has the button that takes them all off screen. A lone shell
+ *  on the whole screen has no header, its buttons are in the strip.
+ *
  *  Placed flat and keyed by number, whatever the splits: rearranging them, or
  *  hiding the tab, never remounts a terminal. */
-export default function ShellGrid({ session, shells, visible, focused, onAction, onClose }: {
+export default function ShellGrid({ session, view, visible, focused, canPlace, onViewDrag, onAction, onClose }: {
   session: Tab;
-  shells: SessionView['shells'];
+  view: SessionView;
   /** The Shell tab is on screen. */
   visible: boolean;
   /** The Shell tab has the keyboard. */
   focused: boolean;
+  canPlace: (tab: ViewTab, drop: Drop) => boolean;
+  /** The whole view is being dragged, by its only shell's header. */
+  onViewDrag: (dragging: boolean) => void;
   onAction: (action: ViewAction) => void;
   onClose: (n: number) => void;
 }) {
+  const { shells } = view;
   const box = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<number | null>(null);
   const [drop, setDrop] = useState<{ target: number; edge: Edge } | null>(null);
   const [renaming, setRenaming] = useState<number | null>(null);
 
   const { leaves: placed, seams } = layoutOf(shells.tree);
-  const endDrag = () => { setDrag(null); setDrop(null); };
+  const several = placed.length > 1;
+  const beside = onScreen(view).length > 1;
+  const corner = [...placed].sort((a, b) => (b.rect.left + b.rect.width) - (a.rect.left + a.rect.width) || a.rect.top - b.rect.top)[0]?.id;
+  const endDrag = () => { setDrag(null); setDrop(null); onViewDrag(false); };
   const landing = drag !== null && drop && shells.tree !== null
     ? rectOf(moveLeaf(shells.tree, drag, drop.target, drop.edge), drag)
     : undefined;
@@ -53,22 +90,28 @@ export default function ShellGrid({ session, shells, visible, focused, onAction,
             className="absolute flex flex-col min-w-0 min-h-0 overflow-hidden"
             onMouseDownCapture={() => onAction({ type: 'focusShell', n })}
           >
-            {active && placed.length > 1 && <span data-focus-line className="absolute inset-x-0 top-0 z-10 h-0.5 bg-primary" />}
+            {active && several && <span data-focus-line className="absolute inset-x-0 top-0 z-10 h-0.5 bg-primary" />}
+            {(several || beside) && (
+            <ViewMenu tab="shell" view={view} canPlace={canPlace} onAction={onAction}>
             <div
               data-shell-header
-              draggable={renaming !== n && placed.length > 1}
+              draggable={renaming !== n}
+              title={several ? `Drag to move ${name}` : 'Drag to move Shell'}
               onDragStart={(e) => {
                 e.dataTransfer.effectAllowed = 'move';
-                e.dataTransfer.setData(VIEW_MIME, `shell:${n}`);
-                setDrag(n);
+                e.dataTransfer.setData(VIEW_MIME, several ? `shell:${n}` : 'shell');
+                if (several) setDrag(n);
+                // After the browser has started the drag: Chromium drops one
+                // whose source is covered during `dragstart`.
+                else setTimeout(() => onViewDrag(true));
               }}
               onDragEnd={endDrag}
               className={cn(
-                'group flex items-center gap-1 h-7 shrink-0 pl-3 pr-1 border-b border-border bg-card text-[12px]',
-                placed.length > 1 && 'cursor-grab active:cursor-grabbing',
+                'group flex items-center gap-1 h-6 shrink-0 pl-1.5 pr-1 border-b border-border bg-card text-[11.5px] select-none cursor-grab active:cursor-grabbing',
                 active ? 'text-foreground' : 'text-muted-foreground',
               )}
             >
+              <GripVertical size={11} className="shrink-0 text-muted-foreground" />
               {renaming === n ? (
                 <input
                   autoFocus
@@ -96,23 +139,17 @@ export default function ShellGrid({ session, shells, visible, focused, onAction,
                   </button>
                 </>
               )}
-              {/* Pressing here focused this shell, which is the one that splits. */}
-              <button type="button" aria-label={`Split ${name} right`} title={`New shell to the right  ${SPLIT_KEYS[0]}`} className={cn(ICON_BUTTON, 'w-5 h-5 ml-auto')} onClick={() => onAction({ type: 'newShell', edge: 'right' })}>
-                <Columns2 size={11} />
-              </button>
-              <button type="button" aria-label={`Split ${name} down`} title={`New shell below  ${SPLIT_KEYS[1]}`} className={cn(ICON_BUTTON, 'w-5 h-5')} onClick={() => onAction({ type: 'newShell', edge: 'bottom' })}>
-                <Rows2 size={11} />
-              </button>
-              <button
-                type="button"
-                aria-label={`Close ${name}`}
-                title={n === 0 ? 'Close the session' : 'End this shell'}
-                className={cn(ICON_BUTTON, 'w-5 h-5')}
-                onClick={() => onClose(n)}
-              >
-                <X size={12} />
-              </button>
+              <span className="flex items-center gap-1 ml-auto">
+                {beside && n === corner && (
+                  <button type="button" aria-label="Take Shell off screen" title={several ? 'Take the shells off screen; they keep running' : 'Take off screen; it keeps running'} className={cn(ICON_BUTTON, 'w-5 h-5')} onClick={() => onAction({ type: 'hide', tab: 'shell' })}>
+                    <EyeOff size={11} />
+                  </button>
+                )}
+                <ShellActions n={n} name={name} onAction={onAction} onClose={onClose} />
+              </span>
             </div>
+            </ViewMenu>
+            )}
             <div className="relative flex-1 min-h-0">
               <Terminal tabId={shellPty(session.id, n)} isVisible={visible} focused={active} cwd={session.cwd} />
             </div>

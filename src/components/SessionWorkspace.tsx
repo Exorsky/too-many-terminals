@@ -11,7 +11,7 @@ import { cn, ICON_BUTTON } from '@/lib/utils';
 import type { Tab } from '@/types';
 import ClaudeBar from './ClaudeBar';
 import SessionTabs from './SessionTabs';
-import ShellGrid from './ShellGrid';
+import ShellGrid, { ShellActions } from './ShellGrid';
 import { DropPreview, place, SplitSeams } from './SplitLayout';
 import Terminal from './Terminal';
 import ViewMenu from './ViewMenu';
@@ -71,12 +71,17 @@ export default function SessionWorkspace({
     const next = viewReducer(view, { type: 'place', tab, drop: to }, box.current?.getBoundingClientRect());
     return next === view ? null : next;
   };
+  const canPlace = (tab: ViewTab, to: Drop) => placed(tab, to) !== null;
   const pointed = (e: React.DragEvent): Drop | null => {
     const r = e.currentTarget.getBoundingClientRect();
     return dropAt(view, e.clientX - r.left, e.clientY - r.top, r);
   };
   const next = drag && drop ? placed(drag, drop) : null;
   const landing = next && drag ? viewRect(next, drag) : undefined;
+
+  /** The one shell that is all there is on screen: it needs no header. */
+  const shells = leavesOf(view.shells.tree);
+  const lone = up.length === 1 && up[0] === 'shell' && shells.length === 1 ? shells[0] : null;
 
   const waiting = view.primary === 'claude' && !isShown(view, 'claude')
     && sessionState(session) === 'attention' && !session.interrupted;
@@ -94,7 +99,8 @@ export default function SessionWorkspace({
     if (t === 'shell') {
       return (
         <ShellGrid
-          session={session} shells={view.shells} visible={shown} focused={view.focus === 'shell'}
+          session={session} view={view} visible={shown} focused={view.focus === 'shell'}
+          canPlace={canPlace} onViewDrag={(on) => { endDrag(); if (on) setDrag('shell'); }}
           onAction={onAction} onClose={onCloseShell}
         />
       );
@@ -106,9 +112,10 @@ export default function SessionWorkspace({
     <div className={cn('absolute inset-0 flex flex-col', !active && 'hidden')}>
       <SessionTabs
         session={session} view={view} name={name} changes={changes} dragging={drag}
-        canPlace={(t, to) => placed(t, to) !== null}
+        canPlace={canPlace}
         onAction={onAction} onDrag={(t) => { endDrag(); setDrag(t); }} onDropped={endHint}
-        leading={leading} trailing={trailing}
+        leading={leading}
+        trailing={<>{trailing}{lone !== null && <ShellActions n={lone} name={view.shells.names[lone] ?? 'Shell'} onAction={onAction} onClose={onCloseShell} />}</>}
       />
       {hint && (
         <div data-drag-hint className="flex items-center gap-2 h-7 shrink-0 pl-3 pr-1.5 border-b border-border bg-card text-[11.5px] text-muted-foreground">
@@ -140,11 +147,12 @@ export default function SessionWorkspace({
               onMouseDownCapture={() => onAction({ type: 'focus', tab: t })}
             >
               {/* With several shells the focused one says so itself. */}
-              {focused && !(t === 'shell' && leavesOf(view.shells.tree).length > 1) && (
+              {focused && !(t === 'shell' && shells.length > 1) && (
                 <span data-focus-line className="absolute inset-x-0 top-0 z-10 h-0.5 bg-primary pointer-events-none" />
               )}
-              {up.length > 1 && (
-                <ViewMenu tab={t} view={view} canPlace={(tab, to) => placed(tab, to) !== null} onAction={onAction}>
+              {/* A shell's own header is the Shell view's. */}
+              {up.length > 1 && t !== 'shell' && (
+                <ViewMenu tab={t} view={view} canPlace={canPlace} onAction={onAction}>
                   <div
                     data-view-header
                     draggable
@@ -167,7 +175,7 @@ export default function SessionWorkspace({
                     <button
                       type="button"
                       aria-label={`Take ${name(t)} off screen`}
-                      title={t === 'claude' || t === 'shell' ? 'Take off screen; it keeps running' : 'Take off screen'}
+                      title={t === 'claude' ? 'Take off screen; it keeps running' : 'Take off screen'}
                       className={cn(ICON_BUTTON, 'w-5 h-5 ml-auto')}
                       onClick={() => onAction({ type: 'hide', tab: t })}
                     >

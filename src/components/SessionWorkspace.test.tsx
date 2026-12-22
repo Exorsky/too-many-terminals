@@ -120,7 +120,7 @@ describe('dropping a view on the content', () => {
     expect(preview()).toBeNull();
     return shape;
   };
-  const header = (name: string) => view(name).querySelector('[data-view-header]')!;
+  const header = (name: string) => view(name).querySelector('[data-view-header], [data-shell-header]')!;
 
   it('builds Claude top left, Shell under it, Transcript on the right', async () => {
     render(<Workspace />);
@@ -213,7 +213,7 @@ describe('finding out that tabs can be dragged', () => {
     await pick(tab('Transcript'), 'Open right');
     expect(box(view('claude'))).toEqual({ left: '0%', top: '0%', width: '50%', height: '50%' });
     expect(box(view('transcript'))).toEqual({ left: '50%', top: '0%', width: '50%', height: '100%' });
-    await pick(view('shell').querySelector('[data-view-header]')!, 'Take off screen');
+    await pick(view('shell').querySelector('[data-shell-header]')!, 'Take off screen');
     expect(open()).toEqual(['claude', 'transcript']);
     fireEvent.contextMenu(tab('Files'));
     expect(await screen.findByRole('menuitem', { name: 'Take off screen' })).toHaveAttribute('aria-disabled', 'true');
@@ -255,6 +255,25 @@ describe('shells', () => {
     expect(preview()).toBeNull();
     // Moved, not restarted.
     expect(screen.getByTestId('term-s::shell:2')).toBe(terminal);
+  });
+
+  it('has one row above it: its own header, or none when it is all there is', () => {
+    render(<Workspace start={[{ type: 'beside', tab: 'shell' }]} />);
+    const terminal = screen.getByTestId('term-s::shell:1');
+    const headers = () => view('shell').querySelectorAll('[data-view-header], [data-shell-header]');
+    expect(headers()).toHaveLength(1);
+    fireEvent.click(screen.getByLabelText('Split Shell right'));
+    expect(headers()).toHaveLength(2);
+    // One button for the whole view, in the top right shell.
+    expect(shell(2)).toContainElement(screen.getByLabelText('Take Shell off screen'));
+    fireEvent.click(screen.getByLabelText('Close Shell 2'));
+    fireEvent.click(screen.getByLabelText('Take Shell off screen'));
+    fireEvent.click(tab('Shell'));
+    expect(open()).toEqual(['shell']);
+    expect(headers()).toHaveLength(0);
+    expect(screen.getByTestId('term-s::shell:1')).toBe(terminal);
+    fireEvent.click(screen.getByLabelText('Split Shell down')); // now in the strip
+    expect(box(shell(3))).toEqual({ left: '0%', top: '50%', width: '100%', height: '50%' });
   });
 
   it('splits from its header, the shell you pressed on', () => {
