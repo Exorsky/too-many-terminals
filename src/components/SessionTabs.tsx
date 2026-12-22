@@ -1,185 +1,128 @@
 import { useState } from 'react';
-import { ChevronDown, Plus, X } from 'lucide-react';
-import { sessionState, STATE_DOT } from '@/lib/sessions';
+import { FileText, FolderTree, GitCompare, Info, ScrollText, SquareTerminal, X } from 'lucide-react';
+import { agentLabel } from '@/lib/agents';
+import { VIEW_MIME } from '@/lib/dnd';
+import { sessionState, STATE_DOT, STATE_LABEL } from '@/lib/sessions';
+import { isShown, tabsOf, VIEW_LABEL, type SessionView, type ViewAction, type ViewTab } from '@/lib/session-view';
+import { shellsIn } from '@/lib/shell-tree';
 import { cn, ICON_BUTTON } from '@/lib/utils';
 import type { Tab } from '@/types';
-import IssueChip, { useIssueName } from './IssueChip';
-import AgentTag from './AgentTag';
-import SessionMenu, { type SessionActions } from './SessionMenu';
 
+const ICON: Record<Exclude<ViewTab, 'claude'>, typeof FileText> = {
+  transcript: FileText, shell: SquareTerminal, changes: GitCompare, files: FolderTree, recap: ScrollText, details: Info,
+};
+
+/** The key that picks tab `i`, for its tooltip. Ctrl+1…7 are control
+ *  characters in a terminal (Ctrl+4 is SIGQUIT), so elsewhere it takes Shift. */
 const IS_MAC = typeof navigator !== 'undefined' && /Mac/i.test(navigator.userAgent);
+export const tabKey = (i: number) => (IS_MAC ? `⌘${i + 1}` : `Ctrl+Shift+${i + 1}`);
 
-export interface SessionTabsProps {
-  /** Session ids, in strip order. */
-  open: string[];
-  tabs: Tab[];
-  current: string | null;
-  /** How many panes each open session's tab holds, to badge the split ones. */
-  paneCounts: Record<string, number>;
-  onSelect: (id: string) => void;
-  /** Take the tab off the strip. The session keeps running in the sidebar. */
-  onHide: (id: string) => void;
-  onNew: () => void;
-  /** For each tab's session menu (▾ on the current tab, right-click on any). */
-  projects: string[];
-  actions: SessionActions;
-  /** The current session's view controls: split, transcript. */
+/** The session's own tabs: Claude · Transcript · Shell · Changes · Files ·
+ *  Recap · Details. A click shows a view, ⌥-click or a drag puts it beside
+ *  Claude; both open tabs are raised. No × on a tab: these views always live
+ *  here. See docs/features/session-workspace.md. */
+export default function SessionTabs({ session, view, changes, dragging, onAction, onDrag, leading, trailing }: {
+  session: Tab;
+  view: SessionView;
+  /** Changed files in the session's folder. */
+  changes: number;
+  /** The tab being dragged, if one is. */
+  dragging: ViewTab | null;
+  onAction: (action: ViewAction) => void;
+  onDrag: (tab: ViewTab | null) => void;
+  leading?: React.ReactNode;
   trailing?: React.ReactNode;
-  /** A tab that isn't a session (the logbook), pinned at the leading edge. */
-  extra?: { label: string; icon: React.ReactNode; active: boolean; onSelect: () => void; onClose: () => void } | null;
-}
+}) {
+  const tabs = tabsOf(view);
+  /** Where a dragged tab would land: before this one, or last (null). */
+  const [dropAt, setDropAt] = useState<{ before: ViewTab | null } | null>(null);
+  const shells = shellsIn(view.shells.tree).length;
+  const count: Partial<Record<ViewTab, number>> = { shell: shells, changes };
+  const name = (t: ViewTab) => (t === 'claude' ? agentLabel(session) : VIEW_LABEL[t]);
+  const line = <span data-drop-line className="absolute -left-[2px] top-1 bottom-1 w-0.5 rounded-full bg-primary pointer-events-none" />;
 
-/** The strip of open sessions across the top of the workspace.
- *
- *  A tab is a session and its splits live inside it — the model iTerm2,
- *  Ghostty and Warp teach. The `+` sits at the leading edge because that is
- *  where a new tab lands by default (Settings › Sessions can switch it to
- *  "after the current tab"). See docs/features/session-workspace.md. */
-export default function SessionTabs({
-  open, tabs, current, paneCounts, onSelect, onHide, onNew, projects, actions, trailing, extra = null,
-}: SessionTabsProps) {
   return (
-    <div data-session-tabs className="flex items-stretch h-9 shrink-0 border-b border-border bg-card">
-      <button
-        type="button"
-        aria-label="New session"
-        title="New session  ⌘N"
-        className={cn(ICON_BUTTON, 'w-9 h-auto rounded-none border-r border-border')}
-        onClick={onNew}
+    <div className="flex items-center h-9 shrink-0 px-1.5 border-b border-border bg-card">
+      {leading}
+      <div
+        role="tablist"
+        aria-label="Session views"
+        className="flex items-center gap-0.5 h-full min-w-0 flex-1 overflow-x-auto scrollbar-thin"
+        onDragOver={(e) => {
+          if (!dragging) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'move';
+          // Before the first tab whose middle is right of the pointer.
+          const before = [...e.currentTarget.querySelectorAll<HTMLElement>('[data-view-tab]')].find((el) => {
+            const r = el.getBoundingClientRect();
+            return e.clientX < r.left + r.width / 2;
+          })?.dataset.viewTab as ViewTab | undefined;
+          setDropAt((d) => (d && d.before === (before ?? null) ? d : { before: before ?? null }));
+        }}
+        onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setDropAt(null); }}
+        onDrop={(e) => {
+          if (!dragging) return;
+          e.preventDefault();
+          if (dropAt) onAction({ type: 'reorder', tab: dragging, before: dropAt.before });
+          setDropAt(null);
+          onDrag(null);
+        }}
       >
-        <Plus size={15} />
-      </button>
-      <div className="flex items-stretch min-w-0 overflow-x-auto scrollbar-thin">
-        {extra && (
-          <div
-            role="tab"
-            aria-selected={extra.active}
-            data-extra-tab
-            className={cn(
-              'group relative flex items-center gap-2 shrink-0 pl-3 pr-1.5 cursor-pointer',
-              'border-r border-border text-[12px] transition-colors duration-100',
-              extra.active ? 'bg-background text-foreground' : 'text-muted-foreground hover:text-foreground hover:bg-hover',
-            )}
-            onMouseDown={(e) => { if (e.button === 0) extra.onSelect(); }}
-            onAuxClick={(e) => { if (e.button === 1) extra.onClose(); }}
-          >
-            {extra.active && <span className="absolute inset-x-0 top-0 h-0.5 bg-primary" />}
-            {extra.icon}
-            <span>{extra.label}</span>
-            <button
-              type="button"
-              aria-label={`Close tab ${extra.label}`}
-              className={cn(ICON_BUTTON, 'w-5 h-5 shrink-0', extra.active ? '' : 'opacity-0 group-hover:opacity-100')}
-              onMouseDown={(e) => e.stopPropagation()}
-              onClick={(e) => { e.stopPropagation(); extra.onClose(); }}
-            >
-              <X size={12} />
-            </button>
-          </div>
-        )}
-        {open.map((id, i) => {
-          const tab = tabs.find((t) => t.id === id);
-          if (!tab) return null;
+        {tabs.map((t, i) => {
+          const active = isShown(view, t);
+          const Icon = t === 'claude' ? null : ICON[t];
           return (
-            <SessionTab
-              key={id}
-              tab={tab}
-              index={i}
-              active={id === current && !extra?.active}
-              panes={paneCounts[id] ?? 1}
-              projects={projects}
-              actions={actions}
-              onSelect={onSelect}
-              onHide={onHide}
-            />
+            // A div: a <button> can't be dragged in every webview.
+            <div
+              key={t}
+              role="tab"
+              tabIndex={0}
+              data-view-tab={t}
+              aria-selected={active}
+              aria-label={name(t)}
+              title={`${name(t)}  ${tabKey(i)}${t === view.primary ? '' : `\n${IS_MAC ? '⌥' : 'Alt'}-click or drag: open beside ${name(view.primary)}`}`}
+              draggable
+              onDragStart={(e) => {
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData(VIEW_MIME, t);
+                onDrag(t);
+              }}
+              onDragEnd={() => { setDropAt(null); onDrag(null); }}
+              onClick={(e) => onAction({ type: e.altKey ? 'beside' : 'show', tab: t })}
+              onKeyDown={(e) => {
+                if (e.key !== 'Enter' && e.key !== ' ') return;
+                e.preventDefault();
+                onAction({ type: e.altKey ? 'beside' : 'show', tab: t });
+              }}
+              className={cn(
+                'relative flex items-center gap-1.5 shrink-0 h-[26px] px-2.5 rounded-sm cursor-pointer select-none text-[12px] transition-colors',
+                // Raised, not orange: the one accent is the focused terminal's.
+                active ? 'bg-raised text-foreground' : 'text-muted-foreground hover:text-foreground hover:bg-hover',
+              )}
+            >
+              {dropAt?.before === t && line}
+              {Icon
+                ? <Icon size={12} className="shrink-0" />
+                : <span role="img" aria-label={STATE_LABEL[sessionState(session)]} className={cn('w-[7px] h-[7px] mx-0.5 shrink-0 rounded-full box-border', STATE_DOT[sessionState(session)])} />}
+              <span>{name(t)}</span>
+              {!!count[t] && <span data-count className="font-mono text-[10.5px] tabular-nums text-muted-foreground">{count[t]}</span>}
+            </div>
           );
         })}
+        {dropAt?.before === null && <span className="relative self-stretch">{line}</span>}
       </div>
-      {trailing && <div className="flex items-center gap-0.5 ml-auto shrink-0 pl-2 pr-2">{trailing}</div>}
-    </div>
-  );
-}
-
-/** One session's tab. Its menu is the session's — the same `SessionMenu` the
- *  sidebar row opens — on the ▾ of the current tab and on right-click of any. */
-function SessionTab({ tab, index, active, panes, projects, actions, onSelect, onHide }: {
-  tab: Tab;
-  index: number;
-  active: boolean;
-  panes: number;
-  projects: string[];
-  actions: SessionActions;
-  onSelect: (id: string) => void;
-  onHide: (id: string) => void;
-}) {
-  const [menu, setMenu] = useState(false);
-  const id = tab.id;
-  return (
-    <div
-      role="tab"
-      aria-selected={active}
-      data-session-tab
-      title={`${tab.name}${IS_MAC && index < 9 ? `  ⌘${index + 1}` : ''}`}
-      className={cn(
-        'group relative flex items-center gap-2 shrink-0 pl-3 pr-1.5 max-w-[260px] cursor-pointer',
-        'border-r border-border text-[12px] transition-colors duration-100',
-        active ? 'bg-background text-foreground' : 'text-muted-foreground hover:text-foreground hover:bg-hover',
-      )}
-      onMouseDown={(e) => { if (e.button === 0) onSelect(id); }}
-      onAuxClick={(e) => { if (e.button === 1) onHide(id); }}
-      onContextMenu={(e) => { e.preventDefault(); setMenu(true); }}
-    >
-      {active && <span className="absolute inset-x-0 top-0 h-0.5 bg-primary" />}
-      <span className={cn('w-2 h-2 shrink-0 rounded-full box-border', STATE_DOT[sessionState(tab)])} />
-      {tab.agent === 'qwen' && <AgentTag agent="qwen" />}
-      <TabName name={tab.name} />
-      {panes > 1 && (
-        <span
-          className="shrink-0 px-1 rounded-sm border border-border-hover font-mono text-[10.5px] leading-[15px] text-muted-foreground"
-          title={`${panes} panes`}
+      {trailing}
+      {view.split && (
+        <button
+          type="button"
+          aria-label={`Close ${VIEW_LABEL[view.tab]}, back to one view`}
+          title={`Close ${VIEW_LABEL[view.tab]}, back to one view`}
+          className={cn(ICON_BUTTON, 'w-6 h-6 ml-1')}
+          onClick={() => onAction({ type: 'single' })}
         >
-          {panes}
-        </span>
+          <X size={13} />
+        </button>
       )}
-      <SessionMenu tab={tab} projects={projects} actions={actions} current={active} open={menu} onOpenChange={setMenu} align="start">
-        {active ? (
-          <button
-            type="button"
-            aria-label={`Session menu for ${tab.name}`}
-            title="Session menu — or right-click the tab"
-            className={cn(ICON_BUTTON, 'w-5 h-5 shrink-0 data-[state=open]:bg-selected')}
-            onMouseDown={(e) => e.stopPropagation()}
-          >
-            <ChevronDown size={12} />
-          </button>
-        ) : (
-          <span aria-hidden="true" tabIndex={-1} className="absolute left-2 bottom-0 w-0 h-0" />
-        )}
-      </SessionMenu>
-      <button
-        type="button"
-        aria-label={`Close tab ${tab.name}`}
-        title="Close tab — the session keeps running"
-        className={cn(
-          ICON_BUTTON, 'w-5 h-5 shrink-0',
-          active ? '' : 'opacity-0 group-hover:opacity-100',
-        )}
-        onMouseDown={(e) => e.stopPropagation()}
-        onClick={(e) => { e.stopPropagation(); onHide(id); }}
-      >
-        <X size={12} />
-      </button>
     </div>
-  );
-}
-
-/** The name with its Jira key lifted into a chip, as in the sidebar. */
-function TabName({ name }: { name: string }) {
-  const { key, label } = useIssueName(name);
-  return (
-    <>
-      <span data-session-tab-name className="truncate min-w-0">{label}</span>
-      {key && <IssueChip text={key} size="xs" />}
-    </>
   );
 }

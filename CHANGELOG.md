@@ -11,14 +11,22 @@ listed here; see `git log` for the full history.
 
 ## [Unreleased]
 
+### Added
+
+- **All of a session's shells in one Shell tab**, as many as you like: ⌘D splits right and ⌘⇧D down (Ctrl+Shift+D / Ctrl+Shift+Alt+D on Windows/Linux), from another tab too. Drag a shell by its header to any side of another, double-click its name to rename it, × ends it. A shell that has exited stays readable until you close it.
+- **A bar when Claude needs you and is off screen**: what it asks, and "Go to Claude". It never answers for you. Settings › Interface turns it off.
+
 ### Changed
 
-- **One right side per session.** Recap, the Inspector (now **Details**), Files, Changes and the Transcript are tabs of one resizable column right of the terminal, one at a time, instead of three panels and a toggle that could all be open at once. Each session remembers its tab, width and whether it's open. ⌘J (Ctrl+Shift+J on Windows/Linux) or the toggle at the session strip's right end folds it to an 8px edge; hovering or clicking the edge shows it over the terminal without resizing it. ⌘I, the Recap line and the Transcript button open their tab. Settings › Interface: open for new sessions, show on hover.
-- The Transcript no longer replaces the terminal or splits it: it opens in the right side. The Split menu offers shells only.
+- **One strip of tabs per session: Claude · Transcript · Shell · Changes · Files · Recap · Details.** A click shows a view at full width. ⌥/Alt-click, or dragging the tab to the left, right or bottom, puts it beside Claude, with a seam to resize the two; dragging along the strip reorders. Each session keeps its arrangement, across restarts too, and a new session starts with the one last used (Settings › Interface: always start with Claude alone).
+- The session's status, name, ticket and menu are in the title bar. Sessions are switched in the sidebar and with ⌘K.
+- **⌘1…⌘7 pick the session's tabs** (Ctrl+Shift+1…7 on Windows/Linux) instead of switching sessions.
+- Files and diffs open inside the Files and Changes tabs, next to the tree and the list of changes.
+- The Logbook opens from the usage meter as a full screen, with × to go back.
 
 ### Removed
 
-- The separate Inspector, Recap and Files panels, the Files edge strip and pin, and the title bar's Session details button.
+- The strip of open sessions, the Split menu, a session beside another session and the 2×2 grid; the separate Inspector, Recap and Files panels; and the settings for the Transcript button and where new tabs open. "Take off screen" in the session menu does what closing a session's tab did.
 
 ### Fixed
 

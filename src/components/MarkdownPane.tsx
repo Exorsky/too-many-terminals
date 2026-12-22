@@ -1,12 +1,13 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { AlignLeft, Braces, FileText, RefreshCw } from 'lucide-react';
-import type { MarkdownView } from './SessionControls';
 import type { TranscriptTurn } from '@/types';
 import { cn } from '@/lib/utils';
 import CopyButton from './CopyButton';
 import FindBar from './FindBar';
 import TranscriptDocument from './TranscriptDocument';
 import TranscriptStates from './TranscriptStates';
+
+export type MarkdownView = 'rendered' | 'raw';
 
 interface MarkdownPaneProps {
   turns: TranscriptTurn[] | null;

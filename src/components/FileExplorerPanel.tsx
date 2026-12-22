@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import { File, Search } from 'lucide-react';
-import { FILE_MIME } from '@/lib/dnd';
 import { cn, folderName } from '@/lib/utils';
 import { searchFiles, type FileMatch } from '@/lib/file-search';
 import FileTree, { RevealMenu } from './FileTree';
@@ -11,7 +10,7 @@ interface FileExplorerPanelProps {
   onOpenFile: (dir: string, path: string) => void;
 }
 
-/** The right side's Files tab: one lazily-loaded tree per folder (the
+/** The Files tab's tree: one lazily-loaded tree per folder (the
  *  session's own), plus a bounded filename search across them. */
 export default function FileExplorerPanel({ projects, activePath, onOpenFile }: FileExplorerPanelProps) {
   const [query, setQuery] = useState('');
@@ -49,11 +48,6 @@ export default function FileExplorerPanel({ projects, activePath, onOpenFile }: 
               <RevealMenu key={m.path} path={m.path}>
               <button
                 type="button"
-                draggable
-                onDragStart={(e) => {
-                  e.dataTransfer.effectAllowed = 'move';
-                  e.dataTransfer.setData(FILE_MIME, JSON.stringify({ dir: m.root, path: m.path }));
-                }}
                 className={cn(
                   'flex items-center gap-1.5 w-[calc(100%-8px)] mx-1 my-0.5 px-2 py-1 rounded-sm text-left',
                   'text-[12px] text-muted-foreground hover:text-foreground hover:bg-hover border-none bg-transparent cursor-pointer font-inherit',

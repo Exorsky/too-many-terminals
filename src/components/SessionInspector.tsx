@@ -55,7 +55,7 @@ function Fact({ label, value, display, mono }: { label: string; value: string; d
   );
 }
 
-/** The session's details: the right side's Details tab (⌘I).
+/** The session's details: the Details tab (⌘I).
  *
  *  Its header is the session: status, the name you can retype in place, and
  *  ⋯ — the same `SessionMenu` the tab and the sidebar row open, so there is no

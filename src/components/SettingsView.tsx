@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils';
 import { patchSettings, useSettings } from '@/lib/settings-store';
 import * as ipc from '@/lib/ipc';
 import { jiraOn } from '@/lib/jira';
-import type { AppSettings, NewTabPosition, RecapDetail, RecapOwn } from '@/types';
+import type { AppSettings, RecapDetail, RecapOwn } from '@/types';
 import CustomizeTab from './CustomizeTab';
 import ProvidersSettingsPage from './ProvidersSettings';
 import Switch from './ui/switch';
@@ -45,12 +45,6 @@ function integrationOn(id: SettingsCategory, s: AppSettings): boolean | null {
   if (id === 'providers') return Object.values(s.providers.models).some((m) => m.agents);
   return id === 'jira' ? jiraOn(s) : null;
 }
-
-const NEW_TAB_OPTIONS: { label: string; value: NewTabPosition }[] = [
-  { label: 'At the left edge', value: 'start' },
-  { label: 'After the current tab', value: 'afterCurrent' },
-];
-
 
 const AUTO_SLEEP_OPTIONS = [
   { label: 'Off', value: 0 },
@@ -259,22 +253,16 @@ function InterfaceCategory() {
         What shows around the terminal itself.
       </div>
       <SettingRow
-        title="Right side open for new sessions"
-        description="A session you open for the first time shows its right side (Transcript, Changes, Files, Recap, Details) beside the terminal. Off, it starts folded to the window edge. Each session then remembers its own, and ⌘J folds or restores it."
-        checked={settings.rightSideOpen}
-        onChange={(v) => patchSettings({ rightSideOpen: v })}
+        title="New sessions keep your layout"
+        description="A new session opens with the tabs as you last had them: which view is up, a second one beside Claude, its side and size. Off, it always starts with Claude alone. Recap never opens by itself."
+        checked={settings.newSessionKeepsView}
+        onChange={(v) => patchSettings({ newSessionKeepsView: v })}
       />
       <SettingRow
-        title="Show the right side on hover"
-        description="Resting the pointer on the folded edge lays the right side over the terminal for a look, without resizing it. Off, only a click on the edge does."
-        checked={settings.rightSideHover}
-        onChange={(v) => patchSettings({ rightSideHover: v })}
-      />
-      <SettingRow
-        title="Transcript button"
-        description="A Transcript button in the session tab strip that opens the right side on its Transcript tab. The tab itself is always there."
-        checked={settings.showMarkdownToggle}
-        onChange={(v) => patchSettings({ showMarkdownToggle: v })}
+        title="Bar when Claude needs you"
+        description="While you look at another tab and Claude waits for an answer, a bar along the bottom shows what it asks, with a button that takes you there. Off, only the dot on its tab says so."
+        checked={settings.claudeBar}
+        onChange={(v) => patchSettings({ claudeBar: v })}
       />
       <SettingRow
         title="Compact session list"
@@ -282,22 +270,6 @@ function InterfaceCategory() {
         checked={settings.compactList}
         onChange={(v) => patchSettings({ compactList: v })}
       />
-      <div className="flex items-center gap-4 py-3 border-t border-border">
-        <div className="flex-1 min-w-0">
-          <div className="text-[13px] text-foreground">New tabs open</div>
-          <div className="text-[12px] text-muted-foreground leading-relaxed">
-            At the left edge, the strip reads newest to oldest and ⌘1 is always the one you just opened. After the current tab is what most terminals do, and keeps every other tab's position and number where it was.
-          </div>
-        </div>
-        <select
-          aria-label="New tabs open"
-          value={settings.newTabPosition}
-          onChange={(e) => patchSettings({ newTabPosition: e.target.value as NewTabPosition })}
-          className="shrink-0 px-2 py-1 rounded-sm border border-border bg-card text-foreground text-[12px] cursor-pointer hover:border-border-hover focus:outline-none font-inherit"
-        >
-          {NEW_TAB_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-        </select>
-      </div>
     </div>
   );
 }

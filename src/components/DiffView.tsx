@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
-import { FileText } from 'lucide-react';
+import { FileText, X } from 'lucide-react';
 import * as ipc from '@/lib/ipc';
 import { useGitStatus } from '@/lib/git';
-import { cn } from '@/lib/utils';
+import { cn, ICON_BUTTON } from '@/lib/utils';
 
 interface Line {
   kind: 'add' | 'del' | 'ctx' | 'hunk' | 'meta';
@@ -12,7 +12,7 @@ interface Line {
 }
 
 /** A unified diff as numbered lines. Headers (`diff --git`, `index`, `---`,
- *  `+++`) are dropped — the pane's own header names the file — and hunk
+ *  `+++`) are dropped — the view's own header names the file — and hunk
  *  headers keep their function context. */
 export function parseDiff(text: string): Line[] {
   const out: Line[] = [];
@@ -45,14 +45,15 @@ export function parseDiff(text: string): Line[] {
   return out;
 }
 
-/** One file's diff, read-only, in a pane beside the session. A working-tree
+/** One file's diff, read-only, beside the list of changes. A working-tree
  *  diff follows the folder's git status, so it updates when a Claude run
  *  ends; a commit's diff never changes. */
-export default function DiffView({ dir, path, commit, onOpenFile }: {
+export default function DiffView({ dir, path, commit, onOpenFile, onClose }: {
   dir: string;
   path: string;
   commit: string | null;
   onOpenFile: (dir: string, path: string) => void;
+  onClose: () => void;
 }) {
   const status = useGitStatus(commit ? null : dir);
   const [text, setText] = useState<string | null>(null);
@@ -88,6 +89,7 @@ export default function DiffView({ dir, path, commit, onOpenFile }: {
         >
           <FileText size={12} />Open file
         </button>
+        <button type="button" aria-label="Close diff" title="Close diff" className={cn(ICON_BUTTON, 'w-6 h-6')} onClick={onClose}><X size={12} /></button>
       </div>
       <div className="flex-1 min-h-0 overflow-auto scrollbar-thin font-mono text-[12px] leading-[1.6]">
         {failed ? (

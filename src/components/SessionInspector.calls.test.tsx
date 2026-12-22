@@ -14,7 +14,7 @@ const tab: Tab = {
 };
 
 const actions: SessionActions = {
-  rename: vi.fn(), setProject: vi.fn(), togglePin: vi.fn(), createTask: vi.fn(), openBeside: vi.fn(),
+  rename: vi.fn(), setProject: vi.fn(), togglePin: vi.fn(), createTask: vi.fn(), hide: vi.fn(),
   openDirectory: vi.fn(), openInVscode: vi.fn(), sleep: vi.fn(), archive: vi.fn(), close: vi.fn(),
 };
 

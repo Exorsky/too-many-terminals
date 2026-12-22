@@ -1,181 +1,155 @@
-import { useEffect, useRef, useState } from 'react';
-import { shellPtyId } from '@/lib/sessions';
+import { useRef, useState } from 'react';
+import { nearestEdge } from '@/lib/dnd';
+import { sessionState } from '@/lib/sessions';
+import { isShown, tabsOf, VIEW_LABEL, viewReducer, viewRect, type SessionView, type Side, type ViewAction, type ViewTab } from '@/lib/session-view';
 import { useDragValue } from '@/lib/use-drag-value';
-import type { SessionTool, Tab } from '@/types';
-import FileExplorerPanel from './FileExplorerPanel';
-import FileViewer from './FileViewer';
+import { cn } from '@/lib/utils';
+import type { Tab } from '@/types';
+import ClaudeBar from './ClaudeBar';
 import Seam from './Seam';
+import SessionTabs from './SessionTabs';
+import ShellGrid, { DropPreview, place } from './ShellGrid';
 import Terminal from './Terminal';
 
-export interface SessionWorkspaceProps {
-  session: Tab;
-  tool: SessionTool;
-  /** Which of the session's split shells this is (1, 2, …); absent for the
-   *  session's own terminal. */
-  shellN?: number;
-  /** The session is on screen and should hold a live pty. False while an
-   *  overlay (Settings, the archive browser, To-Do) covers it. */
-  active: boolean;
-  /** This pane has the keyboard. With four terminals on screen, knowing which
-   *  one takes your next keystroke matters more than anything else the chrome
-   *  could say — so an unfocused pane dims and gives up the accent rule. */
-  paneFocused?: boolean;
-  onInterrupt: () => void;
-  /** Spawns this session's shell pty on first use of the Shell tool. */
-  onNeedShell: () => void;
-}
-
-/** Claude / Shell / Files, and nothing else. These are the session's *tools*,
- *  not a list of sessions — the distinction the whole layout turns on. A shell
- *  session has no Claude tool; there's no process to show.
+/** One session on screen: its tabs, the one or two views they open, and the
+ *  bar that says Claude waits while it is off screen.
  *
- *  A pane shows exactly one of them. There is no strip to switch between them
- *  in place: switching in place and arranging on the grid were two answers to
- *  the same question, and the grid is the one you can lay out. */
-function toolsFor(session: Tab): SessionTool[] {
-  return session.kind === 'claude' ? ['claude', 'shell', 'files'] : ['shell', 'files'];
-}
-
-/** One of a session's tools, filling a pane.
- *
- *  Deliberately chrome-less: no header, no strip of its own. The pane's tab
- *  says which session and which tool this is, and the pane's controls sit at
- *  the strip's trailing edge — so a four-pane grid spends one 32px row per
- *  pane on chrome instead of three.
+ *  Claude's terminal and every shell stay mounted whatever is shown, so
+ *  switching tabs never restarts one; a hidden one keeps the size it had. The
+ *  other views mount when first opened and then stay, so a file tree keeps
+ *  what you expanded. Render it keyed by session.
  *  See docs/features/session-workspace.md. */
 export default function SessionWorkspace({
-  session, tool, shellN, active, paneFocused = true, onInterrupt, onNeedShell,
-}: SessionWorkspaceProps) {
-  const rowRef = useRef<HTMLDivElement>(null);
-  /** The file the Files tool currently has open, as a synthetic file tab —
-   *  `FileViewer` wants a `Tab`, and this is the one place a file is ever one.
-   *  Local to the workspace on purpose: an open file is a view of a session,
-   *  not a session, so it neither persists nor appears anywhere in the list. */
-  const [openFile, setOpenFile] = useState<Tab | null>(null);
-  const [filesTreeWidth, setFilesTreeWidth] = useState(240);
-  /** Which shell pty we've already asked for. Keyed by pty id, not a bare
-   *  boolean, so a reused component still asks for each new shell once. */
-  const shellStarted = useRef<string | null>(null);
+  session, view, active, changes, views, overClaude, claudeBar, onAction, onInterrupt, onCloseShell, leading, trailing,
+}: {
+  session: Tab;
+  view: SessionView;
+  /** Nothing covers it (Settings, To-Do, the logbook). */
+  active: boolean;
+  changes: number;
+  views: Record<Exclude<ViewTab, 'claude' | 'shell'>, React.ReactNode>;
+  /** Laid over Claude's terminal: a model call waiting for your OK. */
+  overClaude?: React.ReactNode;
+  /** Settings › Interface: show the bar at all. */
+  claudeBar: boolean;
+  onAction: (action: ViewAction) => void;
+  onInterrupt: () => void;
+  onCloseShell: (n: number) => void;
+  leading?: React.ReactNode;
+  trailing?: React.ReactNode;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const [drag, setDrag] = useState<ViewTab | null>(null);
+  const [side, setSide] = useState<Side | null>(null);
+  const seen = useRef(new Set<ViewTab>());
+  const tabs = tabsOf(view);
+  for (const t of tabs) if (isShown(view, t)) seen.current.add(t);
 
-  const tools = toolsFor(session);
-  // A shell session has no Claude tool; landing on one would show an empty box.
-  const current = tools.includes(tool) ? tool : tools[0];
-
-  const onClaude = current === 'claude';
-
-  // A shell session's own pane *is* its pty; only a derived shell needs one.
-  const shellId = session.kind === 'shell' && !shellN ? session.id : shellPtyId(session.id, shellN);
-  useEffect(() => {
-    if (current !== 'shell' || shellId === session.id || shellStarted.current === shellId) return;
-    shellStarted.current = shellId;
-    onNeedShell();
-  }, [current, shellId, session.id, onNeedShell]);
-
-  const [draggingTree, startTreeSeam] = useDragValue(
+  const [resizing, startResize] = useDragValue(
     (e) => {
-      const row = rowRef.current;
-      if (!row) return null;
-      return e.clientX - row.getBoundingClientRect().left;
+      const r = box.current?.getBoundingClientRect();
+      if (!r) return null;
+      if (view.side === 'bottom') return 1 - (e.clientY - r.top) / r.height;
+      const x = (e.clientX - r.left) / r.width;
+      return view.side === 'left' ? x : 1 - x;
     },
-    (w) => setFilesTreeWidth(Math.min(460, Math.max(180, w))),
+    (frac) => onAction({ type: 'resize', frac }),
   );
 
-  // A file left open in the Files tool belongs to the session it was opened
-  // from; switching sessions must not carry it across.
-  useEffect(() => { setOpenFile(null); }, [session.id]);
+  // Claude's own place is left or right of the other view, never under it.
+  const edges: readonly Side[] = drag === view.primary ? ['left', 'right'] : ['left', 'right', 'bottom'];
+  const canPlace = drag !== null && !(drag === view.primary && view.tab === view.primary);
+  const landing = canPlace && side ? viewRect(viewReducer(view, { type: 'place', tab: drag, side }), drag) : null;
+  const other = viewRect(view, view.tab);
+  const waiting = view.primary === 'claude' && !isShown(view, 'claude')
+    && sessionState(session) === 'attention' && !session.interrupted;
 
-  // A pane only takes keystrokes when it has focus; without this every pane
-  // calls `term.focus()` on attach and the last one to render steals them.
-  const live = active && paneFocused;
-
-  const openFileAt = (dir: string, path: string) => {
-    setOpenFile({
-      id: `${session.id}::file`,
-      kind: 'file',
-      name: path.split(/[/\\]/).pop() || path,
-      shellId: null,
-      cwd: dir,
-      projectDir: session.projectDir,
-      resumeSessionId: null,
-      exited: false,
-      status: 'new',
-      path,
-    });
+  const content = (t: ViewTab) => {
+    const shown = active && isShown(view, t);
+    if (t === 'claude') {
+      return (
+        <>
+          <Terminal tabId={session.id} isVisible={shown} focused={view.focus === 'claude'} onInterrupt={onInterrupt} cwd={session.cwd} />
+          {view.split && view.focus === 'claude' && <span data-focus-line className="absolute inset-x-0 top-0 z-10 h-0.5 bg-primary pointer-events-none" />}
+          {overClaude}
+        </>
+      );
+    }
+    if (t === 'shell') {
+      return (
+        <ShellGrid
+          session={session} shells={view.shells} visible={shown} focused={view.focus === 'shell'} marked={view.split}
+          onAction={onAction} onClose={onCloseShell}
+        />
+      );
+    }
+    return views[t];
   };
 
   return (
-    <div className="relative flex flex-col flex-1 min-w-0 min-h-0 bg-background">
-      {/* One pane renders ONE tool. It used to render all three and hide two,
-          which was cheaper on tool switches but made "Claude here, its shell
-          next door" impossible: both panes would mount a <Terminal> for the
-          same pty and one of them would paint nothing. The buffer survives the
-          switch anyway — an xterm instance lives in `terminalCache`, outside
-          React, and is re-attached on the way back. */}
-      <div ref={rowRef} className="relative flex-1 min-h-0">
-        {onClaude && session.kind === 'claude' && (
-          <div className="absolute inset-0">
-            <Terminal
-              tabId={session.id}
-              isVisible={active}
-              focused={live}
-              onInterrupt={onInterrupt}
-              cwd={session.cwd}
-            />
-          </div>
-        )}
-
-        {/* Shell — a second pty in the same directory. Spawned on first visit,
-            then kept, so switching back lands on the same scrollback. */}
-        {current === 'shell' && (
-        <div className="absolute inset-0">
-          {/* A shell-kind session *is* its shell; a Claude session gets a
-              derived one. Either way, one terminal. */}
-          <Terminal
-            tabId={shellId}
-            isVisible={active}
-            focused={live}
-            cwd={session.cwd}
-          />
-        </div>
-        )}
-
-        {/* Files — the session's own directory, tree beside editor. Scoped to
-            this session's cwd, not to every open project: the explorer is part
-            of the session now, not a panel docked to the window. */}
-        {current === 'files' && (
-        <div className="absolute inset-0 flex">
-          <div style={{ width: filesTreeWidth }} className="shrink-0 min-w-0 border-r border-border">
-            <FileExplorerPanel
-              projects={[session.cwd]}
-              activePath={openFile?.path ?? null}
-              onOpenFile={openFileAt}
-            />
-          </div>
+    <div className={cn('absolute inset-0 flex flex-col', !active && 'hidden')}>
+      <SessionTabs
+        session={session} view={view} changes={changes} dragging={drag} onAction={onAction}
+        onDrag={(t) => { setDrag(t); setSide(null); }} leading={leading} trailing={trailing}
+      />
+      {/* `isolate`: xterm's layers carry their own z-index (the WebGL link
+          canvas is z-index 2, terminal-sized, transparent); without this they
+          win against a view laid over the main area, such as the project
+          page, which then shows but can't be clicked. */}
+      <div ref={box} data-session-views className="relative flex-1 min-h-0 isolate bg-background">
+        {tabs.map((t) => {
+          const mounted = t === 'claude' || (t === 'shell' ? view.shells.tree !== null : seen.current.has(t));
+          if (!mounted) return null;
+          const shown = isShown(view, t);
+          return (
+            <div
+              key={t}
+              role="tabpanel"
+              aria-label={VIEW_LABEL[t]}
+              data-view={t}
+              hidden={!shown}
+              style={shown ? place(viewRect(view, t)) : undefined}
+              className={cn('absolute overflow-hidden', shown && 'flex flex-col', t !== 'claude' && t !== 'shell' && 'bg-card')}
+              onMouseDownCapture={() => onAction({ type: 'focus', tab: t })}
+            >
+              {content(t)}
+            </div>
+          );
+        })}
+        {view.split && (
           <Seam
-            orientation="vertical"
-            dragging={draggingTree}
-            onStart={startTreeSeam}
-            className="relative shrink-0"
+            orientation={view.side === 'bottom' ? 'horizontal' : 'vertical'}
+            dragging={resizing}
+            onStart={startResize}
+            className="absolute"
+            style={view.side === 'bottom'
+              ? { top: `${other.top * 100}%`, left: 0, right: 0 }
+              : { left: `${(view.side === 'left' ? other.width : other.left) * 100}%`, top: 0, bottom: 0 }}
           />
-          <div className="relative flex-1 min-w-0">
-            {openFile ? (
-              <FileViewer
-                key={openFile.path}
-                tab={openFile}
-                isVisible={active}
-                onDirtyChange={() => {}}
-                onOpenFile={openFileAt}
-              />
-            ) : (
-              <div className="absolute inset-0 flex items-center justify-center text-[12px] text-muted-foreground">
-                Pick a file to read or edit.
-              </div>
-            )}
-          </div>
-          {draggingTree && <div className="fixed inset-0 z-50 cursor-col-resize" />}
-        </div>
         )}
+        {/* Only mid-drag, so nothing ever sits between the pointer and a terminal. */}
+        {canPlace && (
+          <div
+            data-view-drop
+            className="absolute inset-0 z-30"
+            onDragOver={(e) => {
+              e.preventDefault();
+              e.dataTransfer.dropEffect = 'move';
+              const next = nearestEdge(e, e.currentTarget.getBoundingClientRect(), edges);
+              setSide((s) => (s === next ? s : next));
+            }}
+            onDragLeave={() => setSide(null)}
+            onDrop={(e) => {
+              e.preventDefault();
+              onAction({ type: 'place', tab: drag, side: nearestEdge(e, e.currentTarget.getBoundingClientRect(), edges) });
+              setDrag(null);
+            }}
+          />
+        )}
+        {landing && <DropPreview rect={landing} />}
+        {resizing && <div className={cn('fixed inset-0 z-50', view.side === 'bottom' ? 'cursor-row-resize' : 'cursor-col-resize')} />}
       </div>
+      {claudeBar && waiting && <ClaudeBar session={session} onGo={() => onAction({ type: 'show', tab: 'claude' })} />}
     </div>
   );
 }

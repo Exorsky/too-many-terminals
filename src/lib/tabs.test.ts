@@ -1,18 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import {
-  activeTabId, askDetail, currentLayout, initialTabsState, tabsReducer, type TabsState,
-} from './tabs';
-import { activeContent, contentKey, findPane, panesOf, sessionContent, visibleSessionIds, type Layout } from './panes';
+import { askDetail, currentView, initialTabsState, tabsReducer, type TabsState } from './tabs';
+import { onScreen, type ViewAction } from './session-view';
+import { shellsIn } from './shell-tree';
 
-/** Every view in a layout, as keys, in pane order. */
-function viewKeys(layout: Layout): string[] {
-  return layout.panes.flatMap((p) => p.contents.map((c) => contentKey(c)!));
-}
-
-/** The current tab's views. */
-function onScreen(state: TabsState): string[] {
-  return viewKeys(currentLayout(state));
-}
+const activeTabId = (state: TabsState) => state.current;
+const act = (state: TabsState, action: ViewAction) => tabsReducer(state, { type: 'view', action });
+/** The views of the session on screen. */
+const shown = (state: TabsState) => onScreen(currentView(state)!);
 import type { Tab } from '@/types';
 
 function makeTab(id: string, overrides: Partial<Tab> = {}): Tab {
@@ -52,25 +46,6 @@ describe('tabsReducer', () => {
     expect(activeTabId(state)).toBe('b');
   });
 
-  it('opens new tabs at the left edge by default', () => {
-    const state = stateWith('a', 'b', 'c');
-    expect(state.open).toEqual(['c', 'b', 'a']);
-  });
-
-  it('can open new tabs right after the current one instead', () => {
-    let state = stateWith('a', 'b', 'c'); // strip: c b a
-    state = tabsReducer(state, { type: 'select', tabId: 'b' });
-    state = tabsReducer(state, { type: 'add', tab: makeTab('d'), at: 'afterCurrent' });
-    expect(state.open).toEqual(['c', 'b', 'd', 'a']);
-  });
-
-  it('selecting a tab that is already open leaves the strip in place', () => {
-    let state = stateWith('a', 'b', 'c');
-    state = tabsReducer(state, { type: 'select', tabId: 'a' });
-    expect(state.open).toEqual(['c', 'b', 'a']);
-    expect(activeTabId(state)).toBe('a');
-  });
-
   it('add with select:false leaves the selection alone', () => {
     // How a restored workspace arrives: many sessions, none selected, so a
     // launch opens on Home rather than on whichever was saved last.
@@ -82,21 +57,28 @@ describe('tabsReducer', () => {
     expect(activeTabId(state)).toBeNull();
   });
 
-  it('closing a session takes its tab out and promotes the neighbour', () => {
-    // A strip behaves the same whether a tab was closed or dragged away:
-    // "next, else previous".
-    const state = stateWith('a', 'b', 'c'); // strip: c b a
-    const after = tabsReducer(tabsReducer(state, { type: 'select', tabId: 'b' }), { type: 'close', tabId: 'b' });
-    expect(after.tabs.map((t) => t.id)).toEqual(['a', 'c']);
-    expect(after.open).toEqual(['c', 'a']);
-    expect(after.layouts.b).toBeUndefined();
-    expect(activeTabId(after)).toBe('a');
+  it('closing a session goes back to the one before it', () => {
+    let state = stateWith('a', 'b', 'c');
+    state = tabsReducer(state, { type: 'select', tabId: 'a' });
+    state = tabsReducer(state, { type: 'close', tabId: 'a' });
+    expect(state.tabs.map((t) => t.id)).toEqual(['b', 'c']);
+    expect(state.views.a).toBeUndefined();
+    expect(activeTabId(state)).toBe('c');
   });
 
   it('closing the last session leaves Home', () => {
     const after = tabsReducer(stateWith('a'), { type: 'close', tabId: 'a' });
     expect(activeTabId(after)).toBeNull();
-    expect(onScreen(after)).toEqual([]);
+    expect(currentView(after)).toBeNull();
+  });
+
+  it('taking a session off the screen keeps it, its shells and its arrangement', () => {
+    let state = act(stateWith('a', 'b'), { type: 'newShell', edge: 'right' });
+    state = tabsReducer(state, { type: 'hide', tabId: 'b' });
+    expect(activeTabId(state)).toBe('a');
+    expect(state.tabs).toHaveLength(2);
+    expect(shellsIn(state.views.b.shells.tree)).toEqual([0, 1]);
+    expect(activeTabId(tabsReducer(state, { type: 'hide', tabId: 'a' }))).toBeNull();
   });
 
   it('closing a session that is not on screen changes nothing on screen', () => {
@@ -187,12 +169,12 @@ describe('tabsReducer', () => {
     expect(state.tabs[0].cwd).toBe('/home/u/.tmt/scratch/abc');
   });
 
-  it('archiving sleeps the session and takes its tabs off the grid', () => {
+  it('archiving sleeps the session and takes it off the screen', () => {
     const state = stateWith('a', 'b');
     const after = tabsReducer(state, { type: 'archive', tabId: 'b', archived: true });
     expect(after.tabs[1].archived).toBe(true);
     expect(after.tabs[1].dormant).toBe(true);
-    expect(after.open).toEqual(['a']);
+    expect(activeTabId(after)).toBe('a');
     // The session itself is still there — archive is not close.
     expect(after.tabs).toHaveLength(2);
   });
@@ -214,155 +196,57 @@ describe('tabsReducer', () => {
   });
 });
 
-describe('a tab holds its own splits', () => {
-  const claude = (id: string) => makeTab(id, { kind: 'claude' });
-  const withClaude = (...ids: string[]) =>
-    ids.reduce((st, id) => tabsReducer(st, { type: 'add', tab: claude(id) }), initialTabsState);
+describe('each session has its own workspace', () => {
+  const add = (state: TabsState, id: string, extra: object = {}) =>
+    tabsReducer(state, { type: 'add', tab: makeTab(id, { kind: 'claude' }), ...extra });
 
-  it('a Claude session opens on its Claude view, a shell session on itself', () => {
-    expect(onScreen(withClaude('a'))).toEqual(['session:a:claude']);
-    expect(onScreen(stateWith('s'))).toEqual(['session:s:shell']);
+  it('the very first starts with Claude alone', () => {
+    expect(shown(add(initialTabsState, 'a'))).toEqual(['claude']);
   });
 
-  it('splitting opens a new shell beside Claude, in the same tab', () => {
-    let state = withClaude('a');
-    state = tabsReducer(state, { type: 'splitShell', edge: 'right' });
-    expect(panesOf(currentLayout(state).grid)).toHaveLength(2);
-    expect(onScreen(state)).toEqual(['session:a:claude', 'session:a:shell:1']);
-    // Still one tab on the strip.
-    expect(state.open).toEqual(['a']);
-  });
-
-  it('each split is a new shell, never the same one moved', () => {
-    let state = withClaude('a');
-    state = tabsReducer(state, { type: 'splitShell', edge: 'right' });
-    state = tabsReducer(state, { type: 'splitShell', edge: 'bottom' });
-    expect(onScreen(state).sort()).toEqual(['session:a:claude', 'session:a:shell:1', 'session:a:shell:2']);
-  });
-
-  it('switching tabs swaps the whole layout, and switching back restores it', () => {
-    let state = withClaude('a', 'b');
+  it('remembers its tab and second view while you are elsewhere', () => {
+    let state = add(add(initialTabsState, 'a'), 'b');
+    state = act(state, { type: 'beside', tab: 'transcript' });
     state = tabsReducer(state, { type: 'select', tabId: 'a' });
-    state = tabsReducer(state, { type: 'splitShell', edge: 'right' });
+    expect(shown(state)).toEqual(['claude']);
     state = tabsReducer(state, { type: 'select', tabId: 'b' });
-    expect(onScreen(state)).toEqual(['session:b:claude']);
+    expect(shown(state)).toEqual(['claude', 'transcript']);
+  });
+
+  it('a new one starts with the arrangement last used', () => {
+    let state = act(add(initialTabsState, 'a'), { type: 'place', tab: 'changes', side: 'left' });
+    state = add(state, 'b');
+    expect(shown(state)).toEqual(['claude', 'changes']);
+    expect(currentView(state)!.side).toBe('left');
+    // Unless Settings says to start with Claude alone.
+    expect(shown(add(state, 'c', { fresh: true }))).toEqual(['claude']);
+  });
+
+  it('with Shell in it, a new one gets a shell of its own', () => {
+    let state = act(add(initialTabsState, 'a'), { type: 'beside', tab: 'shell' });
+    state = add(state, 'b');
+    expect(shown(state)).toEqual(['claude', 'shell']);
+    expect(shellsIn(state.views.b.shells.tree)).toEqual([1]);
+  });
+
+  it('a new one never opens on Recap: that may call a model', () => {
+    const state = add(act(add(initialTabsState, 'a'), { type: 'beside', tab: 'recap' }), 'b');
+    expect(shown(state)).toEqual(['claude']);
+  });
+
+  it('a restored one comes back as saved; one from an older file still loads', () => {
+    let state = add(initialTabsState, 'a', { select: false, view: { tab: 'files', split: true, side: 'bottom', frac: 0.4, order: [] } });
+    state = add(state, 'old', { select: false });
+    expect(state.current).toBeNull();
     state = tabsReducer(state, { type: 'select', tabId: 'a' });
-    expect(onScreen(state)).toEqual(['session:a:claude', 'session:a:shell:1']);
+    expect(shown(state)).toEqual(['claude', 'files']);
+    expect(currentView(state)).toMatchObject({ side: 'bottom', frac: 0.4 });
+    expect(state.views.old).toBeUndefined();
+    expect(shown(tabsReducer(state, { type: 'select', tabId: 'old', fresh: true }))).toEqual(['claude']);
   });
 
-  it('closing a split leaves the session and its tab', () => {
-    let state = withClaude('a');
-    state = tabsReducer(state, { type: 'splitShell', edge: 'right' });
-    state = tabsReducer(state, { type: 'closeView', key: 'session:a:shell:1' });
-    expect(onScreen(state)).toEqual(['session:a:claude']);
-    expect(state.open).toEqual(['a']);
-  });
-
-  it("closing a tab's last pane takes the tab off the strip, not the session", () => {
-    let state = withClaude('a', 'b');
-    state = tabsReducer(state, { type: 'closeView', key: 'session:b:claude' });
-    expect(state.open).toEqual(['a']);
-    expect(activeTabId(state)).toBe('a');
-    expect(state.tabs.map((t) => t.id)).toEqual(['a', 'b']);
-  });
-
-  it('hiding a tab keeps the session running in the list', () => {
-    let state = withClaude('a', 'b');
-    state = tabsReducer(state, { type: 'hide', tabId: 'b' });
-    expect(state.open).toEqual(['a']);
-    expect(state.tabs).toHaveLength(2);
-  });
-
-  it("closing a tab leaves another tab's view of that session alone", () => {
-    let state = withClaude('a', 'b'); // strip: b a, on b
-    const paneId = currentLayout(state).focusedPaneId;
-    state = tabsReducer(state, { type: 'splitTo', content: sessionContent('a'), paneId, edge: 'right' });
-    state = tabsReducer(state, { type: 'hide', tabId: 'a' });
-    // a is still running, so b's side-by-side view of it stays.
-    expect(onScreen(state)).toEqual(['session:b:claude', 'session:a:claude']);
-  });
-
-  it('closing a session takes away a tab it was the only thing in', () => {
-    let state = withClaude('a', 'b'); // on b
-    const paneId = currentLayout(state).focusedPaneId;
-    state = tabsReducer(state, { type: 'splitTo', content: sessionContent('a'), paneId, edge: 'right' });
-    state = tabsReducer(state, { type: 'closeView', key: 'session:b:claude' }); // b's tab now shows only a
-    state = tabsReducer(state, { type: 'close', tabId: 'a' });
-    expect(state.open).toEqual([]);
-    expect(state.tabs.map((t) => t.id)).toEqual(['b']);
-  });
-
-  it('another session can sit beside this one, and leaves when it closes', () => {
-    let state = withClaude('a', 'b');
-    const paneId = currentLayout(state).focusedPaneId; // tab b
-    state = tabsReducer(state, { type: 'splitTo', content: sessionContent('a'), paneId, edge: 'right' });
-    expect([...visibleSessionIds(currentLayout(state))].sort()).toEqual(['a', 'b']);
-    state = tabsReducer(state, { type: 'close', tabId: 'a' });
-    expect(onScreen(state)).toEqual(['session:b:claude']);
-  });
-
-  it('holds four panes at once and no more', () => {
-    let state = withClaude('a');
-    state = tabsReducer(state, { type: 'splitShell', edge: 'right' }); // focus → right
-    state = tabsReducer(state, { type: 'splitShell', edge: 'bottom' }); // right splits
-    state = tabsReducer(state, { type: 'focusPane', paneId: currentLayout(state).panes[0].id });
-    state = tabsReducer(state, { type: 'splitShell', edge: 'bottom' }); // left splits
-    expect(panesOf(currentLayout(state).grid)).toHaveLength(4);
-    // A fifth has no room: it joins the focused pane rather than failing.
-    state = tabsReducer(state, { type: 'splitShell', edge: 'right' });
-    expect(panesOf(currentLayout(state).grid)).toHaveLength(4);
-    expect(onScreen(state)).toHaveLength(5);
-  });
-
-  it('a seam is clamped so a pane can never be dragged to nothing', () => {
-    const state = tabsReducer(withClaude('a'), { type: 'seam', axis: 'col', frac: 0.99 });
-    expect(currentLayout(state).colFrac).toBeLessThanOrEqual(0.85);
-  });
-});
-
-describe('files on the workspace', () => {
-  const file = { kind: 'file' as const, dir: '/proj', path: '/proj/src/App.tsx' };
-  const other = { kind: 'file' as const, dir: '/proj', path: '/proj/README.md' };
-
-  it('a file opens in a pane beside the session, not behind it', () => {
-    let state = stateWith('a');
-    state = tabsReducer(state, { type: 'addToWorkspace', content: file });
-    expect(panesOf(currentLayout(state).grid)).toHaveLength(2);
-    expect(onScreen(state)).toEqual(['session:a:shell', 'file:/proj/src/App.tsx']);
-  });
-
-  it('a second file joins the file pane', () => {
-    let state = stateWith('a');
-    state = tabsReducer(state, { type: 'addToWorkspace', content: file });
-    state = tabsReducer(state, { type: 'focusPane', paneId: currentLayout(state).panes[0].id });
-    state = tabsReducer(state, { type: 'addToWorkspace', content: other });
-    expect(panesOf(currentLayout(state).grid)).toHaveLength(2);
-    expect(onScreen(state)).toEqual(['session:a:shell', 'file:/proj/src/App.tsx', 'file:/proj/README.md']);
-  });
-
-  it('a diff joins the same reading pane, and a commit\'s diff is its own tab', () => {
-    let state = stateWith('a');
-    state = tabsReducer(state, { type: 'addToWorkspace', content: file });
-    state = tabsReducer(state, { type: 'focusPane', paneId: currentLayout(state).panes[0].id });
-    state = tabsReducer(state, { type: 'addToWorkspace', content: { kind: 'diff', dir: '/proj', path: 'src/a.ts', commit: null } });
-    state = tabsReducer(state, { type: 'addToWorkspace', content: { kind: 'diff', dir: '/proj', path: 'src/a.ts', commit: 'bbb' } });
-    expect(panesOf(currentLayout(state).grid)).toHaveLength(2);
-    expect(onScreen(state)).toEqual(['session:a:shell', 'file:/proj/src/App.tsx', 'diff:work:src/a.ts', 'diff:bbb:src/a.ts']);
-  });
-
-  it('brings back what is already open instead of duplicating it', () => {
-    let state = stateWith('a');
-    state = tabsReducer(state, { type: 'addToWorkspace', content: file });
-    state = tabsReducer(state, { type: 'addToWorkspace', content: file });
-    expect(onScreen(state)).toEqual(['session:a:shell', 'file:/proj/src/App.tsx']);
-    const l = currentLayout(state);
-    expect(contentKey(activeContent(findPane(l, l.focusedPaneId)))).toBe('file:/proj/src/App.tsx');
-  });
-
-  it('with no session open, a file opens on Home', () => {
-    const state = tabsReducer(initialTabsState, { type: 'addToWorkspace', content: file });
-    expect(onScreen(state)).toEqual(['file:/proj/src/App.tsx']);
-    expect(state.open).toEqual([]);
+  it('with no session on screen a view action does nothing', () => {
+    expect(act(initialTabsState, { type: 'show', tab: 'files' })).toBe(initialTabsState);
   });
 });
 

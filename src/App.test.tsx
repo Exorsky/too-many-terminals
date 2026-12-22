@@ -1,4 +1,4 @@
-import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -101,6 +101,7 @@ afterEach(() => { settleConfirm(false); cleanup(); });
 beforeEach(() => {
   vi.clearAllMocks();
   resetTasksForTest();
+  localStorage.clear(); // the last used arrangement
 });
 
 /** Where a session is filed, as its row says it: the project on its second
@@ -127,33 +128,24 @@ function lastCall<T extends unknown[]>(calls: T[]): T {
  *  than `fireEvent.click`. See src/tests/setup.ts for the jsdom shim. */
 const openMenu = (trigger: HTMLElement) => userEvent.click(trigger);
 
-/** The label of the active view in each pane's header. A lone pane has no
- *  header — the session tab above already names it. */
-function activeTabLabels(): string[] {
-  return [...document.querySelectorAll('[data-pane-tab][data-active]')]
-    .map((n) => n.textContent?.replace(/×$/, '').trim() ?? '');
+/** The session's own tabs that are open: one, or two side by side. */
+function openTabs(): string[] {
+  return screen.getAllByRole('tab', { selected: true })
+    .map((n) => n.getAttribute('data-view-tab')).filter((t): t is string => !!t);
 }
 
-/** The session tabs across the top, in strip order. */
-function sessionTabs(): string[] {
-  return [...document.querySelectorAll('[data-session-tab-name]')].map((n) => n.textContent ?? '');
+/** The session on screen, as the title bar names it. */
+function currentSession(): string | null {
+  return document.querySelector('[data-session-title-name]')?.textContent ?? null;
 }
 
-/** The session tab on screen. */
-function currentSessionTab(): string | null {
-  return document.querySelector('[data-session-tab][aria-selected="true"] [data-session-tab-name]')?.textContent ?? null;
-}
+const tab = (name: string) => screen.getByRole('tab', { name });
+const digit = (n: number) => fireEvent.keyDown(window, { key: '!', code: `Digit${n}`, ctrlKey: true, shiftKey: true });
 
 function painted(): string[] {
   return [...document.querySelectorAll('[data-testid^="term-"]')]
     .filter((n) => (n as HTMLElement).dataset.visible === 'true')
     .map((n) => (n as HTMLElement).getAttribute('data-testid')!.replace('term-', ''));
-}
-
-/** The right side is up on its Details tab. */
-function detailsShown(): boolean {
-  const panel = document.querySelector('[data-session-inspector]')?.closest('[role="tabpanel"]') as HTMLElement | null;
-  return !!panel && !panel.hidden;
 }
 
 async function ready() {
@@ -183,74 +175,98 @@ describe('information architecture', () => {
     await ready();
     fireEvent.click(sessionRow('Alpha'));
     await waitFor(() => expect(painted()).toEqual(['tab-alpha']));
-    expect(currentSessionTab()).toBe('Alpha');
-    // One pane showing one thing needs no header of its own.
-    expect(activeTabLabels()).toEqual([]);
+    expect(currentSession()).toBe('Alpha');
+    expect(openTabs()).toEqual(['claude']);
   });
 
-  it('opens sessions as tabs, newest at the left', async () => {
+  it('has one strip: the session\'s tabs, none of other sessions', async () => {
     render(<App />);
     await ready();
     fireEvent.click(sessionRow('Alpha'));
     fireEvent.click(sessionRow('Beta'));
-    await waitFor(() => expect(sessionTabs()).toEqual(['Beta', 'Alpha']));
-    // Opening one that's already there doesn't shuffle the strip.
-    fireEvent.click(sessionRow('Alpha'));
-    await waitFor(() => expect(currentSessionTab()).toBe('Alpha'));
-    expect(sessionTabs()).toEqual(['Beta', 'Alpha']);
+    await waitFor(() => expect(currentSession()).toBe('Beta'));
+    expect(screen.getAllByRole('tab').map((t) => t.getAttribute('aria-label')))
+      .toEqual(['Claude', 'Transcript', 'Shell', 'Changes', 'Files', 'Recap', 'Details']);
   });
 
-  it('closing a tab keeps the session running in the sidebar', async () => {
+  it('Take off screen goes back to the session before, and keeps this one running', async () => {
     render(<App />);
     await ready();
     fireEvent.click(sessionRow('Alpha'));
-    await waitFor(() => expect(sessionTabs()).toEqual(['Alpha']));
-    await userEvent.click(screen.getByLabelText('Close tab Alpha'));
-    await waitFor(() => expect(sessionTabs()).toEqual([]));
-    expect(sessionRow('Alpha')).toBeInTheDocument();
+    fireEvent.click(sessionRow('Beta'));
+    await openMenu(await screen.findByLabelText('Session menu for Beta'));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Take off screen' }));
+    await waitFor(() => expect(currentSession()).toBe('Alpha'));
+    expect(sessionRow('Beta')).toBeInTheDocument();
     expect(ipc.killPty).not.toHaveBeenCalled();
   });
 
-  it('opens the right side on Recap; ⌘I moves it to Details, ⌘J folds it and back', async () => {
+  it('⌘I shows Details and puts it away', async () => {
     render(<App />);
     await ready();
     fireEvent.click(sessionRow('Alpha'));
     await waitFor(() => expect(painted()).toEqual(['tab-alpha']));
-    expect(screen.getByRole('tab', { name: 'Recap' })).toHaveAttribute('aria-selected', 'true');
-    expect(detailsShown()).toBe(false);
-
     fireEvent.keyDown(window, { key: 'i', metaKey: true });
-    await waitFor(() => expect(detailsShown()).toBe(true));
-    expect(screen.getByLabelText('Right side')).toHaveAttribute('aria-pressed', 'true');
-
-    // ⌘I again folds it: Details was already in front.
+    await waitFor(() => expect(openTabs()).toEqual(['details']));
     fireEvent.keyDown(window, { key: 'i', metaKey: true });
-    await waitFor(() => expect(document.querySelector('[data-right-side]')).toBeNull());
-    expect(screen.getByLabelText('Show the right side')).toBeInTheDocument();
-    expect(screen.getByLabelText('Right side')).toHaveAttribute('aria-pressed', 'false');
-    // The terminal kept the screen the whole time.
-    expect(painted()).toEqual(['tab-alpha']);
-
-    // jsdom isn't a Mac: there the key is Ctrl+Shift+J (Ctrl+J is the terminal's).
-    fireEvent.keyDown(window, { key: 'J', ctrlKey: true, shiftKey: true });
-    await waitFor(() => expect(detailsShown()).toBe(true));
-    fireEvent.keyDown(window, { key: 'j', ctrlKey: true });
-    expect(detailsShown()).toBe(true);
+    await waitFor(() => expect(openTabs()).toEqual(['claude']));
   });
 
-  it('each session remembers its own right side', async () => {
+  it('the digits pick tabs of this session, in strip order', async () => {
+    render(<App />);
+    await ready();
+    fireEvent.click(sessionRow('Beta'));
+    fireEvent.click(sessionRow('Alpha'));
+    await waitFor(() => expect(painted()).toEqual(['tab-alpha']));
+    // jsdom isn't a Mac: Ctrl+Shift+digit, as Ctrl+4 is SIGQUIT in a terminal.
+    digit(5);
+    await waitFor(() => expect(openTabs()).toEqual(['files']));
+    fireEvent.keyDown(window, { key: '2', code: 'Digit2', ctrlKey: true });
+    expect(openTabs()).toEqual(['files']);
+    digit(1);
+    await waitFor(() => expect(openTabs()).toEqual(['claude']));
+    expect(currentSession()).toBe('Alpha');
+  });
+
+  it('each session remembers its own tabs, and a new one takes the last arrangement', async () => {
     render(<App />);
     await ready();
     fireEvent.click(sessionRow('Alpha'));
-    fireEvent.click(await screen.findByRole('tab', { name: 'Files' }));
+    await waitFor(() => expect(painted()).toEqual(['tab-alpha']));
+    fireEvent.click(tab('Files'), { altKey: true });
+    await waitFor(() => expect(openTabs()).toEqual(['claude', 'files']));
+    // Beta has never been on screen.
     fireEvent.click(sessionRow('Beta'));
-    await waitFor(() => expect(screen.getByRole('tab', { name: 'Recap' })).toHaveAttribute('aria-selected', 'true'));
-    await userEvent.click(screen.getByLabelText('Right side'));
-    await waitFor(() => expect(document.querySelector('[data-right-side]')).toBeNull());
+    await waitFor(() => expect(currentSession()).toBe('Beta'));
+    expect(openTabs()).toEqual(['claude', 'files']);
+    await userEvent.click(screen.getByLabelText('Close Files, back to one view'));
+    expect(openTabs()).toEqual(['claude']);
     fireEvent.click(sessionRow('Alpha'));
-    await waitFor(() => expect(screen.getByRole('tab', { name: 'Files' })).toHaveAttribute('aria-selected', 'true'));
+    await waitFor(() => expect(openTabs()).toEqual(['claude', 'files']));
+  });
+
+  it('saves the arrangement with the session, and restores it', async () => {
+    render(<App />);
+    await ready();
+    fireEvent.click(sessionRow('Alpha'));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Changes' }), { altKey: true });
+    const saved = await waitFor(() => {
+      const state = lastCall(vi.mocked(ipc.saveWorkspace).mock.calls)[0];
+      expect(state.tabs.find((t) => t.name === 'Alpha')?.view).toMatchObject({ tab: 'changes', split: true, side: 'right' });
+      return state;
+    });
+    // Never shown, never written: it will take the last used one.
+    expect(saved.tabs.find((t) => t.name === 'Beta')).not.toHaveProperty('view');
+
+    cleanup();
+    localStorage.clear();
+    vi.mocked(ipc.loadWorkspace).mockResolvedValueOnce(JSON.parse(JSON.stringify(saved)));
+    render(<App />);
+    await ready();
     fireEvent.click(sessionRow('Beta'));
-    await waitFor(() => expect(document.querySelector('[data-right-side]')).toBeNull());
+    await waitFor(() => expect(openTabs()).toEqual(['claude']));
+    fireEvent.click(sessionRow('Alpha'));
+    await waitFor(() => expect(openTabs()).toEqual(['claude', 'changes']));
   });
 });
 
@@ -321,12 +337,12 @@ describe('navigation', () => {
     await waitFor(() => expect(document.querySelector('[data-scope-header]')).toHaveTextContent('proj'));
   });
 
-  it('a tab, its sidebar row and the inspector open the same session menu', async () => {
+  it('the title, the sidebar row and the inspector open the same session menu', async () => {
     render(<App />);
     await ready();
     fireEvent.click(sessionRow('Alpha'));
-    const tab = await waitFor(() => {
-      const found = [...document.querySelectorAll('[data-session-tab]')].find((t) => t.textContent?.includes('Alpha'));
+    const title = await waitFor(() => {
+      const found = document.querySelector('[data-session-title]');
       expect(found).toBeTruthy();
       return found!;
     });
@@ -336,35 +352,28 @@ describe('navigation', () => {
       return names;
     };
 
-    fireEvent.contextMenu(tab);
-    const fromTab = await items();
+    fireEvent.contextMenu(title);
+    const fromTitle = await items();
     fireEvent.contextMenu(sessionRow('Alpha'));
     const fromRow = await items();
-    fireEvent.click(screen.getByRole('tab', { name: 'Details' }));
+    fireEvent.click(tab('Details'));
     await openMenu(screen.getByLabelText('Session actions'));
     const fromInspector = await items();
 
-    expect(fromTab).toContain('Close session');
-    expect(fromRow).toEqual(fromTab);
-    expect(fromInspector).toEqual(fromTab);
+    expect(fromTitle).toContain('Close session');
+    expect(fromRow).toEqual(fromTitle);
+    expect(fromInspector).toEqual(fromTitle);
   });
 
-  it('⌘⇧F hides the sidebar and the right side, leaving the terminal', async () => {
+  it('⌘⇧F hides the sidebar; the strip then says which session you are in', async () => {
     render(<App />);
     await ready();
     fireEvent.click(sessionRow('Alpha'));
-    fireEvent.keyDown(window, { key: 'i', metaKey: true });
-    await waitFor(() => expect(detailsShown()).toBe(true));
-
+    await waitFor(() => expect(painted()).toEqual(['tab-alpha']));
     fireEvent.keyDown(window, { key: 'F', metaKey: true, shiftKey: true });
-
     await waitFor(() => expect(document.querySelectorAll('[data-session-row]').length).toBe(0));
-    expect(document.querySelector('[data-session-inspector]')).toBeNull();
-    // Still the same live terminal, still saying which session you're in —
-    // the strip stays, its controls don't.
     expect(painted()).toEqual(['tab-alpha']);
-    expect(currentSessionTab()).toBe('Alpha');
-    expect(screen.queryByLabelText('Session actions')).toBeNull();
+    expect(currentSession()).toBe('Alpha');
   });
 
   it('⌘B folds the sidebar away and back', async () => {
@@ -566,18 +575,18 @@ describe('grouped by day', () => {
     return screen.getByRole('heading', { name: 'proj' }).closest('main > div') as HTMLElement;
   }
 
-  it('the project page over a live terminal takes clicks: the pane grid is its own stacking context', async () => {
+  it('the project page over a live terminal takes clicks: the workspace is its own stacking context', async () => {
     const home = await projectPageOverTerminal();
     // xterm's link canvas is z-index 2 and terminal-sized. jsdom can't
-    // hit-test, so check the guard itself: the grid holding the terminal
+    // hit-test, so check the guard itself: the box holding the terminal
     // isolates those z-indexes, and the project page is outside it.
-    const grid = document.querySelector('[data-pane-grid]') as HTMLElement;
+    const grid = document.querySelector('[data-session-views]') as HTMLElement;
     expect(grid).toContainElement(screen.getByTestId('term-tab-loose'));
     expect(grid).toHaveClass('isolate');
     expect(grid).not.toContainElement(home);
 
     await userEvent.click(within(home).getByRole('button', { name: /Alpha/ }));
-    await waitFor(() => expect(currentSessionTab()).toBe('Alpha'));
+    await waitFor(() => expect(currentSession()).toBe('Alpha'));
   });
 
   it('New Claude session on the project page starts one in that project', async () => {
@@ -763,125 +772,134 @@ describe('resuming from History', () => {
   });
 });
 
-describe('the pane grid', () => {
-  function panes() {
-    return [...document.querySelectorAll('[data-pane]')] as HTMLElement[];
-  }
+describe('the Shell tab', () => {
+  const shells = () => [...document.querySelectorAll('[data-shell-name]')].map((n) => n.textContent);
+  const spawned = (id: string) => vi.mocked(ipc.spawnPty).mock.calls.filter(([o]) => o.tabId === id).length;
+  // Ctrl+Shift+D off macOS (jsdom isn't a Mac); ⌘D on one.
+  const split = (down = false) => fireEvent.keyDown(window, { key: 'd', ctrlKey: true, shiftKey: true, altKey: down });
 
-  it('opens another session beside this one, inside the same tab', async () => {
+  async function openAlpha() {
     render(<App />);
     await ready();
     fireEvent.click(sessionRow('Alpha'));
     await waitFor(() => expect(painted()).toEqual(['tab-alpha']));
+  }
 
-    await openMenu(within(sessionRow('Beta')).getByLabelText('Actions for Beta'));
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Open beside current' }));
-
-    await waitFor(() => expect(panes()).toHaveLength(2));
-    expect(painted().sort()).toEqual(['tab-alpha', 'tab-beta']);
-    // Its own view is named by tool; the guest by its session.
-    expect(activeTabLabels()).toEqual(['Claude', 'Beta']);
-    expect(sessionTabs()).toEqual(['Alpha']);
-  });
-
-  it('closing a pane leaves its session open and running', async () => {
-    render(<App />);
-    await ready();
-    fireEvent.click(sessionRow('Alpha'));
-    await openMenu(within(sessionRow('Beta')).getByLabelText('Actions for Beta'));
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Open beside current' }));
-    await waitFor(() => expect(panes()).toHaveLength(2));
-
-    await userEvent.click(screen.getByLabelText('Close Beta'));
-
-    await waitFor(() => expect(panes()).toHaveLength(1));
-    expect(sessionRow('Beta')).toBeInTheDocument();
+  it('opens with one shell, and switching tabs restarts neither it nor Claude', async () => {
+    await openAlpha();
+    const claude = screen.getByTestId('term-tab-alpha');
+    fireEvent.click(tab('Shell'));
+    await waitFor(() => expect(painted()).toEqual(['tab-alpha::shell:1']));
+    await waitFor(() => expect(spawned('tab-alpha::shell:1')).toBe(1));
+    const shell = screen.getByTestId('term-tab-alpha::shell:1');
+    for (const name of ['Files', 'Claude', 'Transcript', 'Shell', 'Claude']) fireEvent.click(tab(name));
+    // The same elements, hidden and shown: never unmounted, never respawned.
+    expect(screen.getByTestId('term-tab-alpha')).toBe(claude);
+    expect(screen.getByTestId('term-tab-alpha::shell:1')).toBe(shell);
+    expect(painted()).toEqual(['tab-alpha']);
+    expect(spawned('tab-alpha')).toBe(1);
+    expect(spawned('tab-alpha::shell:1')).toBe(1);
     expect(ipc.killPty).not.toHaveBeenCalled();
   });
-});
 
-describe('the right side', () => {
-  it('sits beside the pane grid, not under it', async () => {
-    // The grid is `absolute inset-0`: anything placed inside its box is
-    // painted over. The right side shares a row with the grid's box instead.
-    render(<App />);
-    await ready();
-    fireEvent.click(sessionRow('Alpha'));
-    await waitFor(() => expect(painted()).toEqual(['tab-alpha']));
-    const side = await waitFor(() => document.querySelector('[data-right-side]') as HTMLElement);
-    const grid = document.querySelector('[data-pane-grid]')!;
-    expect(grid.contains(side)).toBe(false);
-    // Its column and the grid's box are siblings in one row.
-    expect(side.parentElement!.parentElement).toBe(grid.parentElement!.parentElement);
-  });
-});
-
-describe('adding a shell', () => {
-  function panes() {
-    return [...document.querySelectorAll('[data-pane]')] as HTMLElement[];
-  }
-
-  it('splits a new shell beside Claude, in the same tab', async () => {
-    render(<App />);
-    await ready();
-    fireEvent.click(sessionRow('Alpha'));
-    await waitFor(() => expect(painted()).toEqual(['tab-alpha']));
-
-    await userEvent.click(screen.getByLabelText('Split'));
-    await userEvent.click(await screen.findByRole('menuitem', { name: /Shell to the right/ }));
-
-    // Two panes of one session: its Claude and a new shell, two real ptys,
-    // still one tab and one row in the sidebar.
-    await waitFor(() => expect(panes()).toHaveLength(2));
-    expect(activeTabLabels()).toEqual(['Claude', 'Shell']);
-    await waitFor(() => expect(painted().sort()).toEqual(['tab-alpha', 'tab-alpha::shell:1']));
-    expect(sessionTabs()).toEqual(['Alpha']);
-    expect([...document.querySelectorAll('[data-session-name]')]
-      .filter((n) => n.textContent === 'Alpha')).toHaveLength(1);
+  it('Settings over the session keeps them mounted too', async () => {
+    await openAlpha();
+    const claude = screen.getByTestId('term-tab-alpha');
+    fireEvent.keyDown(window, { key: ',', metaKey: true });
+    await waitFor(() => expect(painted()).toEqual([]));
+    expect(screen.getByTestId('term-tab-alpha')).toBe(claude);
   });
 
-  it('each split is another shell, and closing one kills only that shell', async () => {
-    render(<App />);
-    await ready();
-    fireEvent.click(sessionRow('Alpha'));
-    await waitFor(() => expect(painted()).toEqual(['tab-alpha']));
-
-    // Ctrl+Shift+D off macOS (jsdom isn't a Mac); ⌘D on one.
-    fireEvent.keyDown(window, { key: 'd', ctrlKey: true, shiftKey: true });
-    fireEvent.keyDown(window, { key: 'd', ctrlKey: true, shiftKey: true, altKey: true });
-    await waitFor(() => expect(panes()).toHaveLength(3));
-    expect(activeTabLabels().sort()).toEqual(['Claude', 'Shell', 'Shell 2']);
+  it('each split is another shell, and × ends only that one', async () => {
+    await openAlpha();
+    split();
+    split(true);
+    await waitFor(() => expect(shells()).toEqual(['Shell', 'Shell 2']));
+    expect(tab('Shell')).toHaveTextContent('Shell2'); // its count
+    await waitFor(() => expect(spawned('tab-alpha::shell:2')).toBe(1));
 
     await userEvent.click(screen.getByLabelText('Close Shell 2'));
-    await waitFor(() => expect(panes()).toHaveLength(2));
+    await waitFor(() => expect(shells()).toEqual(['Shell']));
     expect(ipc.killPty).toHaveBeenCalledWith('tab-alpha::shell:2');
-    expect(ipc.killPty).not.toHaveBeenCalledWith('tab-alpha');
+    expect(ipc.killPty).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(screen.getByLabelText('Close Shell'));
+    await waitFor(() => expect(openTabs()).toEqual(['claude']));
+  });
+
+  it('a shell that ended stays to be read, and is not started again', async () => {
+    let exit: (tabId: string) => void = () => {};
+    vi.mocked(ipc.onPtyExit).mockImplementation((cb) => { exit = cb; return Promise.resolve(() => {}); });
+    await openAlpha();
+    split();
+    await waitFor(() => expect(spawned('tab-alpha::shell:1')).toBe(1));
+    act(() => exit('tab-alpha::shell:1'));
+    fireEvent.click(tab('Claude'));
+    fireEvent.click(tab('Shell'));
+    expect(painted()).toEqual(['tab-alpha::shell:1']);
+    expect(spawned('tab-alpha::shell:1')).toBe(1);
+  });
+
+  it('closing the session ends its shells', async () => {
+    await openAlpha();
+    split();
+    await waitFor(() => expect(spawned('tab-alpha::shell:1')).toBe(1));
+    await openMenu(screen.getByLabelText('Session menu for Alpha'));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Close session' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Close session' }));
+    await waitFor(() => expect(ipc.killPty).toHaveBeenCalledWith('tab-alpha::shell:1'));
+    expect(ipc.killPty).toHaveBeenCalledWith('tab-alpha');
   });
 });
 
-describe('closing a tab with splits', () => {
-  it('kills its split shells, so the next split is a fresh one', async () => {
+describe('Claude off screen', () => {
+  async function waiting() {
+    let status: Parameters<typeof ipc.onTabStatus>[0] = () => {};
+    vi.mocked(ipc.onTabStatus).mockImplementation(async (cb) => { status = cb; return () => {}; });
     render(<App />);
     await ready();
     fireEvent.click(sessionRow('Alpha'));
     await waitFor(() => expect(painted()).toEqual(['tab-alpha']));
-    fireEvent.keyDown(window, { key: 'd', ctrlKey: true, shiftKey: true });
-    await waitFor(() => expect(painted().sort()).toEqual(['tab-alpha', 'tab-alpha::shell:1']));
-    await waitFor(() => expect(vi.mocked(ipc.spawnPty).mock.calls.some((c) => c[0].tabId === 'tab-alpha::shell:1')).toBe(true));
+    return (s: 'working' | 'requires_response', detail?: string) => act(() => status('tab-alpha', s, detail));
+  }
+  const bar = () => document.querySelector('[data-claude-bar]');
 
-    await userEvent.click(screen.getByLabelText('Close tab Alpha'));
-    expect(ipc.killPty).toHaveBeenCalledWith('tab-alpha::shell:1');
-    expect(ipc.killPty).not.toHaveBeenCalledWith('tab-alpha');
+  it('a bar says what it asks and leads to it, without answering', async () => {
+    const say = await waiting();
+    say('requires_response', 'Run the sample migration?');
+    expect(bar()).toBeNull(); // Claude is in front: it asks for itself
+    fireEvent.click(tab('Files'));
+    expect(bar()).toHaveTextContent('Claude asks:');
+    expect(bar()).toHaveTextContent('Run the sample migration?');
+    vi.mocked(ipc.writeToPty).mockClear();
+    await userEvent.click(within(bar() as HTMLElement).getByRole('button', { name: 'Go to Claude' }));
+    expect(openTabs()).toEqual(['claude']);
+    expect(bar()).toBeNull();
+    expect(ipc.writeToPty).not.toHaveBeenCalled();
+  });
 
-    vi.mocked(ipc.spawnPty).mockClear();
-    fireEvent.click(sessionRow('Alpha'));
-    fireEvent.keyDown(window, { key: 'd', ctrlKey: true, shiftKey: true });
-    await waitFor(() => expect(vi.mocked(ipc.spawnPty).mock.calls.some((c) => c[0].tabId === 'tab-alpha::shell:1')).toBe(true));
+  it('merely working is only the dot on its tab', async () => {
+    const say = await waiting();
+    fireEvent.click(tab('Files'));
+    say('working');
+    expect(bar()).toBeNull();
+    expect(within(tab('Claude')).getByRole('img')).toBeInTheDocument();
+  });
+
+  it('the setting turns the bar off', async () => {
+    const { patchSettings, resetSettingsForTest } = await import('@/lib/settings-store');
+    const say = await waiting();
+    fireEvent.click(tab('Files'));
+    say('requires_response', 'Continue?');
+    expect(bar()).not.toBeNull();
+    act(() => patchSettings({ claudeBar: false }));
+    expect(bar()).toBeNull();
+    resetSettingsForTest();
   });
 });
 
 describe('the logbook', () => {
-  it('opens from the usage meter as a tab of its own, beside the sessions', async () => {
+  it('opens from the usage meter over the session, and closes back to it', async () => {
     const soon = new Date(Date.now() + 3600_000).toISOString();
     vi.mocked(ipc.getSessionUsageStats).mockResolvedValue({
       available: true, session: { percent: 42, resetsAtIso: soon }, week: { percent: 18, resetsAtIso: soon },
@@ -894,19 +912,13 @@ describe('the logbook', () => {
 
     await userEvent.click(await screen.findByTestId('usage-meter'));
     await userEvent.click(screen.getByRole('button', { name: 'Open the logbook' }));
-    const logbook = () => document.querySelector('[data-extra-tab]') as HTMLElement | null;
-    await waitFor(() => expect(logbook()).toHaveAttribute('aria-selected', 'true'));
-    // Nothing of Alpha's is painted while the logbook is up, but its tab stays.
+    const close = await screen.findByLabelText('Close the logbook');
+    // Nothing of Alpha's is painted while the logbook is up, but it is kept.
     expect(painted()).toEqual([]);
-    expect(sessionTabs()).toEqual(['Alpha']);
-    expect(currentSessionTab()).toBeNull();
-
-    // Back to the session; the logbook keeps its tab until closed.
-    fireEvent.mouseDown(document.querySelector('[data-session-tab]')!, { button: 0 });
+    expect(currentSession()).toBeNull();
+    expect(screen.getByTestId('term-tab-alpha')).toBeInTheDocument();
+    await userEvent.click(close);
     await waitFor(() => expect(painted()).toEqual(['tab-alpha']));
-    expect(logbook()).toHaveAttribute('aria-selected', 'false');
-    await userEvent.click(screen.getByLabelText('Close tab Logbook'));
-    expect(logbook()).toBeNull();
   });
 });
 
@@ -933,10 +945,10 @@ describe('starting a session', () => {
     await userEvent.click(await screen.findByRole('radio', { name: /Agent \+ Shell/ }));
     await userEvent.click(screen.getByRole('button', { name: 'Start session' }));
 
-    await waitFor(() => expect(document.querySelectorAll('[data-pane-tab]')).toHaveLength(2));
-    const spawned = vi.mocked(ipc.spawnPty).mock.calls.map((c) => c[0].kind);
-    expect(spawned).toContain('claude');
-    expect(spawned).toContain('powershell');
+    await waitFor(() => expect(openTabs()).toEqual(['claude', 'shell']));
+    const spawned = () => vi.mocked(ipc.spawnPty).mock.calls.map((c) => c[0].kind);
+    await waitFor(() => expect(spawned()).toContain('powershell'));
+    expect(spawned()).toContain('claude');
     // Two ptys, one session, one row in the sidebar.
     await waitFor(() => expect(document.querySelectorAll('[data-session-row]')).toHaveLength(4));
   });
@@ -957,23 +969,12 @@ describe('starting a session', () => {
 });
 
 describe('the file explorer', () => {
-  // The reported bug: the menu is portaled outside the peeked panel, so the
-  // click on its item counted as "outside", closed the panel, and unmounted
-  // the menu before the item could fire. Nothing opened.
-  it('Show in Finder works from a peeked panel', async () => {
+  it('Show in Finder works from the Files tab', async () => {
     render(<App />);
     await ready();
     fireEvent.click(sessionRow('Alpha'));
-    await userEvent.click(await screen.findByLabelText('Right side'));
-    await userEvent.click(await screen.findByLabelText('Show the right side'));
-    const panel = await waitFor(() => {
-      const el = document.querySelector('[data-right-side-peek]');
-      if (!el) throw new Error('no peek');
-      return el as HTMLElement;
-    });
-    await userEvent.click(within(panel).getByRole('tab', { name: 'Files' }));
-
-    fireEvent.contextMenu(within(within(panel).getByRole('tabpanel', { name: 'Files' })).getByText('proj'));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Files' }));
+    fireEvent.contextMenu(within(screen.getByRole('tabpanel', { name: 'Files' })).getByText('proj'));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Show in Finder' }));
 
     expect(ipc.revealInFileManager).toHaveBeenCalledWith('/proj');
@@ -1006,55 +1007,6 @@ describe('the New session dialog', () => {
   });
 });
 
-describe('dragging tabs around the workspace', () => {
-  /** A dataTransfer whose `types` grows as `setData` is called, like the real
-   *  one — the drop targets decide from `types` during dragover, where
-   *  `getData` is blocked. */
-  function fakeDataTransfer() {
-    const store = new Map<string, string>();
-    return {
-      get types() { return [...store.keys()]; },
-      setData: (t: string, v: string) => { store.set(t, v); },
-      getData: (t: string) => store.get(t) ?? '',
-      effectAllowed: '',
-      dropEffect: '',
-    };
-  }
-
-  it('a session dragged from the sidebar onto a pane edge splits it', async () => {
-    render(<App />);
-    await ready();
-    fireEvent.click(sessionRow('Alpha'));
-    await waitFor(() => expect(painted()).toEqual(['tab-alpha']));
-    expect(document.querySelectorAll('[data-pane]')).toHaveLength(1);
-
-    const tab = sessionRow('Beta');
-    const dataTransfer = fakeDataTransfer();
-    fireEvent.dragStart(tab, { dataTransfer });
-
-    // Drop zones only exist mid-drag, exactly as a real pointer would meet them.
-    const zone = await waitFor(() => {
-      const z = document.querySelector('[data-pane] .z-30') as HTMLElement;
-      expect(z).not.toBeNull();
-      return z;
-    });
-    Object.defineProperty(zone, 'getBoundingClientRect', {
-      value: () => ({ left: 0, top: 0, width: 400, height: 200, right: 400, bottom: 200 }),
-    });
-    for (const type of ['dragOver', 'drop'] as const) {
-      const ev = createEvent[type](zone, { dataTransfer });
-      Object.defineProperty(ev, 'clientX', { value: 390 });
-      Object.defineProperty(ev, 'clientY', { value: 100 });
-      fireEvent(zone, ev);
-    }
-
-    // Two panes, one tab each, both terminals live.
-    await waitFor(() => expect(document.querySelectorAll('[data-pane]')).toHaveLength(2));
-    expect(painted().sort()).toEqual(['tab-alpha', 'tab-beta']);
-    expect(activeTabLabels().sort()).toEqual(['Beta', 'Claude']);
-  });
-});
-
 describe('tmt start', () => {
   type CliStart = Parameters<typeof ipc.onCliStart>[0];
   type Status = Parameters<typeof ipc.onTabStatus>[0];
@@ -1082,7 +1034,7 @@ describe('tmt start', () => {
     const spawn = lastCall(vi.mocked(ipc.spawnPty).mock.calls)[0];
     expect(spawn).toMatchObject({ tabId: reply.session, agent: 'qwen', model: 'basalt', cwd: '/proj', worker: true });
     // You were somewhere; an agent opening a session doesn't move you.
-    expect(currentSessionTab()).toBeNull();
+    expect(currentSession()).toBeNull();
 
     // Once it's up: the task is pasted, then submitted as its own keystroke.
     // Not at once: Qwen's SessionStart comes before its input is enabled, and
@@ -1147,22 +1099,18 @@ describe('the recap panel', () => {
     render(<App />);
     await ready();
     fireEvent.click(sessionRow('Alpha'));
-    // The right side opens on Recap by default.
+    // Never opened by itself: that may call a model.
+    await screen.findByRole('button', { name: 'Recap' });
+    expect(openTabs()).toEqual(['claude']);
+    fireEvent.click(tab('Recap'));
     await userEvent.click(await screen.findByRole('button', { name: 'turn 2' }));
     await waitFor(() => expect(shown.filter(Boolean)).toEqual(['2']));
-    const transcript = screen.getByRole('button', { name: 'Transcript' });
-    expect(transcript.getAttribute('aria-pressed')).toBe('true');
-
-    // Opened again, it starts at the end, not at that turn.
-    await userEvent.click(transcript);
-    await userEvent.click(transcript);
-    await screen.findByText('second');
-    expect(shown.filter(Boolean)).toEqual(['2']);
+    expect(openTabs()).toEqual(['transcript']);
 
     vi.mocked(ipc.writeToPty).mockClear();
     await userEvent.click(screen.getByRole('tab', { name: 'Recap' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Ask about Why this way' }));
-    // The transcript never stood in the terminal's place: it is still there.
+    // The question is in Claude's input, so Claude comes on screen.
     expect(painted()).toEqual(['tab-alpha']);
     const typed = vi.mocked(ipc.writeToPty).mock.calls.map((c) => c[1]).join('');
     expect(typed).toContain('/btw Why this way');
@@ -1185,6 +1133,7 @@ describe('fork a recap topic', () => {
     render(<App />);
     await ready();
     fireEvent.click(sessionRow('Alpha'));
+    fireEvent.click(await screen.findByRole('tab', { name: 'Recap' }));
     await openMenu(await screen.findByRole('button', { name: 'Fork Old thread' }));
     await userEvent.click(await screen.findByText('With the whole session'));
 
@@ -1193,7 +1142,7 @@ describe('fork a recap topic', () => {
     expect(spawn.resumeSessionId).toBe('sess-a');
     expect(spawn.worker).toBe(false);
     expect(spawn.tabId).not.toBe('tab-alpha');
-    await waitFor(() => expect(currentSessionTab()).toBe('Old thread'));
+    await waitFor(() => expect(currentSession()).toBe('Old thread'));
     // Saved as a fork of sess-a naming its topic, so a restart before its own
     // id arrives forks again instead of resuming the parent, and the recap can
     // link the topic to this session instead of offering Fork again.

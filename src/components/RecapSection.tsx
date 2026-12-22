@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, Circle, CircleDashed, GitFork, Loader2, MessageCircleQuestion, RotateCw, ScrollText } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -11,21 +11,20 @@ import type { Recap, RecapTopic, SessionRecap, Tab } from '@/types';
 // they open it again after a new one. Kept for the app's run, not saved.
 const seenAt = new Map<string, number>();
 
-/** The tab strip's Recap section, left of Split: the current session's "now"
- *  line, a dot when there's a recap you haven't opened, the open topics. The
- *  button opens the right side on its Recap tab, so you read it and answer in
- *  the terminal beside it; the body renders into that tab (`slot`). The button
- *  is absent when there's nothing to say — unless an explained recap can be
- *  had by opening it. See docs/features/recap.md. */
+/** The recap's line at the end of the session's tab strip: the "now" line, a
+ *  dot when there's a recap you haven't opened, the open topics. A click opens
+ *  the Recap tab, where the body renders (`slot`). Absent when there's nothing
+ *  to say, unless an explained recap can be had by opening it.
+ *  See docs/features/recap.md. */
 export type OnFork = (topic: RecapTopic, mode: ForkMode) => Promise<void>;
 
 export default function RecapSection({ tab, prefs, slot, open, onToggle, onFork, forks, onOpenFork, onAsk, onOpenTurn }: {
   tab: Tab | undefined; prefs: RecapPrefs;
-  /** The right side's Recap tab, where the body goes. */
+  /** The Recap tab, where the body goes. */
   slot?: HTMLElement | null;
   /** The Recap tab is on screen: opening it is what writes an explained recap. */
   open: boolean;
-  /** Show the Recap tab, or fold the right side if it is already in front. */
+  /** Show the Recap tab, or put it away if it is already up. */
   onToggle: () => void;
   onFork?: OnFork;
   /** Sessions forked from this tab's session, to link a forked topic to its fork. */
@@ -55,6 +54,17 @@ export default function RecapSection({ tab, prefs, slot, open, onToggle, onFork,
   });
   const covered = Math.max(view?.recap?.turns ?? 0, view?.away?.turn ?? 0);
   useEffect(() => { if (open && tab) seenAt.set(tab.id, covered); }, [open, tab, covered]);
+
+  // Opened, by its tab or by the line: catch up with the turns it lacks.
+  // Not when it was already open as the session came on screen: that costs a
+  // model call nobody asked for.
+  const updateRef = useRef(update);
+  updateRef.current = update;
+  const wasOpen = useRef(open);
+  useEffect(() => {
+    if (open && !wasOpen.current) updateRef.current();
+    wasOpen.current = open;
+  }, [open]);
 
   if (!tab) return null;
   const line = nowLine(view, prefs);
@@ -93,20 +103,19 @@ export default function RecapSection({ tab, prefs, slot, open, onToggle, onFork,
   return (
     <>
       {button && (
-        <div className="flex items-center shrink-0 min-w-0 pr-2 mr-1 border-r border-border">
+        <div className="flex items-center shrink min-w-0">
           <button
             type="button"
             aria-label="Recap"
             aria-pressed={open}
             title="What this session did and where it stands"
-            onClick={() => { onToggle(); if (!open) update(); }}
+            onClick={onToggle}
             className={cn(
               'flex items-center gap-1.5 h-7 max-w-[340px] min-w-0 px-2 rounded-sm cursor-pointer border-none font-inherit text-[12px]',
               open ? 'bg-secondary text-foreground' : 'bg-transparent text-muted-foreground hover:text-foreground hover:bg-selected',
             )}
           >
             <ScrollText size={13} className="shrink-0" />
-            <span className="shrink-0 font-semibold">Recap</span>
             {unread && !open && <span role="img" aria-label="new" className="w-1.5 h-1.5 shrink-0 rounded-full bg-primary" />}
             {busy && !line ? (
               <Loader2 size={12} className="shrink-0 animate-spin" />

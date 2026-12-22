@@ -17,7 +17,7 @@ import { terminalCache, flushPendingWrites, SCROLLBACK, type CachedTerminal } fr
 interface TerminalProps {
   tabId: string;
   isVisible: boolean;
-  /** True only for the visible tab of the *focused* pane. With up to four
+  /** True only for the view that has the keyboard. With several
    *  terminals on screen, an unconditional `term.focus()` on every attach turns
    *  into a focus fight where the last pane to render steals the keyboard. */
   focused?: boolean;
@@ -186,6 +186,9 @@ const Terminal = React.memo(function Terminal({ tabId, isVisible, focused = true
 
     // Helper: fit terminal and sync PTY dimensions
     const fitAndSync = () => {
+      // Hidden between the resize and this call: fitting to nothing would
+      // rewrap the whole scrollback to a couple of columns.
+      if (!container.clientWidth || !container.clientHeight) return;
       fitAddon.fit();
       if (term.cols > 0 && term.rows > 0) {
         ipc.resizePty(tabId, term.cols, term.rows);
