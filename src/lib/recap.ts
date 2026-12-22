@@ -1,5 +1,5 @@
-// A session's recap: what it did and where it stands, shown in the tab strip
-// left of Split. The text comes from the backend (src-tauri/src/recap.rs):
+// A session's recap: what it did and where it stands, shown in its
+// Recap tab. The text comes from the backend (src-tauri/src/recap.rs):
 // Claude Code's own away summary, free, and our own recap from the model the
 // user picked in Settings › Recap. See docs/features/recap.md.
 import { useEffect, useRef, useState } from 'react';

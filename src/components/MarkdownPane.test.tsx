@@ -89,6 +89,15 @@ describe('MarkdownPane', () => {
     } finally { m.restore(); }
   });
 
+  it('⌘F is its own only while it is on screen', () => {
+    const { rerender } = render(<MarkdownPane turns={TURNS} error={null} markdownText="" visible={false} />);
+    fireEvent.keyDown(window, { key: 'f', metaKey: true, ctrlKey: true });
+    expect(screen.queryByRole('textbox')).toBeNull();
+    rerender(<MarkdownPane turns={TURNS} error={null} markdownText="" visible />);
+    fireEvent.keyDown(window, { key: 'f', metaKey: true, ctrlKey: true });
+    expect(screen.getByRole('textbox')).toBeInTheDocument();
+  });
+
   it('has no header row; Copy all is in the corner and copies everything', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.assign(navigator, { clipboard: { writeText } });

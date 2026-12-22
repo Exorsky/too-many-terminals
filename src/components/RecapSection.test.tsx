@@ -246,6 +246,15 @@ describe('RecapSection', () => {
     });
   });
 
+  it('a press inside it says so: the tab it is drawn in never hears of it', async () => {
+    vi.mocked(ipc.sessionRecap).mockResolvedValue({ recap, away: null, turns: 6 });
+    const onFocus = vi.fn();
+    render(<RecapSection tab={tab} slot={document.body} prefs={prefs} onFocus={onFocus} />);
+    fireEvent.click(screen.getByRole('button', { name: /Recap/ }));
+    fireEvent.mouseDown(await screen.findByText('Picker lists your models'));
+    expect(onFocus).toHaveBeenCalled();
+  });
+
   it('says so with nothing to recap, and when switched off', async () => {
     vi.mocked(ipc.sessionRecap).mockResolvedValue({ recap: null, away: null, turns: 0 });
     const { rerender } = render(<RecapSection tab={tab} slot={document.body} prefs={prefs} />);

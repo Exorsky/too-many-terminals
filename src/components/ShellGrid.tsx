@@ -16,20 +16,21 @@ const SPLIT_KEYS = typeof navigator !== 'undefined' && /Mac/i.test(navigator.use
 export const shellPty = (sessionId: string, n: number) => (n === 0 ? sessionId : shellPtyId(sessionId, n));
 
 /** Split a shell, or end it: in its header, or in the strip when it is all
- *  there is on screen. Pressing in a header focuses its shell first, and the
- *  focused shell is the one that splits. */
+ *  there is on screen. */
 export function ShellActions({ n, name, onAction, onClose }: {
   n: number;
   name: string;
   onAction: (action: ViewAction) => void;
   onClose: (n: number) => void;
 }) {
+  // The focused shell is the one that splits, and from the keyboard that may be another.
+  const split = (edge: 'right' | 'bottom') => { onAction({ type: 'focusShell', n }); onAction({ type: 'newShell', edge }); };
   return (
     <>
-      <button type="button" aria-label={`Split ${name} right`} title={`New shell to the right  ${SPLIT_KEYS[0]}`} className={cn(ICON_BUTTON, 'w-5 h-5')} onClick={() => onAction({ type: 'newShell', edge: 'right' })}>
+      <button type="button" aria-label={`Split ${name} right`} title={`New shell to the right  ${SPLIT_KEYS[0]}`} className={cn(ICON_BUTTON, 'w-5 h-5')} onClick={() => split('right')}>
         <Columns2 size={11} />
       </button>
-      <button type="button" aria-label={`Split ${name} down`} title={`New shell below  ${SPLIT_KEYS[1]}`} className={cn(ICON_BUTTON, 'w-5 h-5')} onClick={() => onAction({ type: 'newShell', edge: 'bottom' })}>
+      <button type="button" aria-label={`Split ${name} down`} title={`New shell below  ${SPLIT_KEYS[1]}`} className={cn(ICON_BUTTON, 'w-5 h-5')} onClick={() => split('bottom')}>
         <Rows2 size={11} />
       </button>
       <button type="button" aria-label={`Close ${name}`} title={n === 0 ? 'Close the session' : 'End this shell'} className={cn(ICON_BUTTON, 'w-5 h-5')} onClick={() => onClose(n)}>

@@ -492,6 +492,7 @@ export default function App() {
       setReaderTarget(null);
       setProjectHome(false);
       setOnLogbook(false);
+      setHomeFile(null);
       startPty(tab);
       return tab;
     },
@@ -986,7 +987,12 @@ export default function App() {
     dispatch({ type: 'view', action, size: viewsSize() });
     // Pressing the mouse in a view already put the keyboard there, maybe in a
     // field of its own; a seam moves on every pointer move.
-    if (!/^(focus|focusShell|resize|resizeShells|reorder)$/.test(action.type)) requestAnimationFrame(() => refocusRef.current());
+    if (/^(resize|resizeShells|reorder)$/.test(action.type)) return;
+    const pressed = action.type === 'focus' || action.type === 'focusShell';
+    requestAnimationFrame(() => {
+      // A press on a header lands on the panel itself, and its terminal must get the keys.
+      if (!pressed || document.activeElement?.matches('[role=tabpanel]')) refocusRef.current();
+    });
   }, [dispatch]);
   const refocusRef = useRef<() => void>(() => {});
   refocusRef.current = () => {
@@ -1085,9 +1091,12 @@ export default function App() {
     setView('sessions');
     setShowSettings(false);
     setShowArchive(false);
-    if (currentTabId) dispatch({ type: 'view', action: { type: 'openFile', file: { dir, path } }, size: viewsSize() });
-    else { setOnLogbook(false); setHomeFile({ dir, path }); }
-  }, [currentTabId, dispatch]);
+    setReaderTarget(null);
+    setProjectHome(false);
+    setOnLogbook(false);
+    if (state.current) dispatch({ type: 'view', action: { type: 'openFile', file: { dir, path } }, size: viewsSize() });
+    else setHomeFile({ dir, path });
+  }, [state.current, dispatch]);
 
   /** × on a shell ends it, asking first if a command runs in it. A shell session's own shell is the session, so that
    *  asks first, like any other way of closing one. */
@@ -1102,8 +1111,10 @@ export default function App() {
     ipc.killPty(id);
     disposeTerminal(id);
     spawnedRef.current.delete(id);
-    act({ type: 'closeShell', n });
-  }, [handleClose, act]);
+    // Its own session's: you may be in another by the time you answer.
+    dispatch({ type: 'view', tabId, action: { type: 'closeShell', n }, size: viewsSize() });
+    requestAnimationFrame(() => refocusRef.current());
+  }, [handleClose, dispatch]);
 
   const activeCanRead = activeTab?.kind === 'claude' && !!activeTab.resumeSessionId;
   const selectedTask = tasks.find((t) => t.id === selectedTaskId) ?? null;
@@ -1333,7 +1344,7 @@ export default function App() {
               // Not the bare id: the workspace beside it has that key.
               key={`recap:${activeTab.id}`}
               tab={activeTab} prefs={settings} slot={recapSlot}
-              open={onGrid && isShown(activeView, 'recap')} onOpen={() => act({ type: 'show', tab: 'recap' })}
+              open={onGrid && isShown(activeView, 'recap')} onOpen={() => act({ type: 'show', tab: 'recap' })} onFocus={() => act({ type: 'focus', tab: 'recap' })}
               onFork={(topic, mode) => handleForkTopic(activeTab, topic, mode)}
               forks={recapForks} onOpenFork={handleSelect}
               onAsk={(text) => {
