@@ -94,7 +94,7 @@ empty-state or oversized decorative icons. Never mix a 15px icon into an
 11px row — the row height (see below) was chosen around the smaller icon.
 
 Rows are **30px** one-line and **42px** two-line; navigation rows 28px. Bars
-are **28px** (a shell's header), **36px** (the session's tab strip) and
+are **28px** (a shell's header; a view's is 24px), **36px** (the session's tab strip) and
 **40–46px** (panel headers, the title bar — 46px on macOS, where the traffic
 lights are centred on it via `trafficLightPosition`).
 Uppercase eyebrow labels
@@ -310,7 +310,7 @@ came down to what kind of content is involved, not taste:
   the tab strip's end, and an Actions list in the inspector — in three
   different orders, with Pin and Edit in only one of them. The tab strip's
   trailing end carries only what is about the view: the recap line, and × while
-  two views are up.
+  several views are up.
 - *(Superseded)* **App-level destinations, next to a screen that isn't about them** → a
   **vertical rail** beside the content, not a band above or below it. The
   sidebar's Home / Search / History / Files / Settings / collapse squares live
@@ -420,6 +420,13 @@ the search icon button in the sidebar header
 (see [command-palette.md](features/command-palette.md)) is the fix, and the
 same question is worth asking of any future shortcut-only feature.
 
+**The same goes for a gesture.** Nothing about a tab says it can be dragged, so a
+draggable thing carries a grip (always on a header, on hover on a tab), the grab
+cursor, a tooltip that names the gesture, and a right-click menu that does the same
+without it. One tip in words may be shown until it has been done once; it never
+comes back. Don't put a grip on what doesn't move: the sidebar's sessions are
+sorted, not arranged, so their rows have none.
+
 ### A mark that must not be missed → take it away from everything else
 
 With one terminal on screen, which one has the keyboard is never a question.
@@ -427,10 +434,9 @@ With four, it is the only question that matters — in a text editor a misplaced
 keystroke lands in an undoable buffer, here it lands in a live Claude session.
 
 The answer is **subtraction, not addition**. A 2px `primary` line runs along the
-top of the focused terminal and nowhere else, its name is bright and the other
-shells' names are muted. Open tabs in the strip are *raised*, not orange, so
-exactly one thing on screen wears the accent. A lone terminal has no line: there
-is nothing to tell apart.
+top of the focused view and under its tab, two ends of one statement, and nowhere
+else; its name is bright and the others' are muted. The other open tabs are
+*raised*, not orange. A lone view has no line: there is nothing to tell apart.
 
 The alternatives were both additions that this system forbids: a border or ring
 around the terminal wraps a thing in its own tinted bordered card (the rule
@@ -440,14 +446,15 @@ something is to withhold it from the others.
 
 ### A drop that changes the layout → show the shape, not a hint
 
-Dragging a tab onto the workspace, or a shell onto another, paints **the literal
+Dragging a view onto the workspace, or a shell onto another, paints **the literal
 box it will fill**: `bg-primary/12` with a `1px border-primary` — `primary`
 because it means "you put this here", the same reason it carries the tab strip's
 insertion line and the sidebar's drop line. Never words.
 
 The box is computed from the state the drop would make, by the code that lays that
 state out, so the affordance can't promise a layout the model won't produce. Where
-a drop would mean nothing (Claude onto itself) there is no target at all.
+a drop would do nothing (Claude's middle, a view that wouldn't fit) nothing is
+painted and the cursor says no.
 
 The zones exist **only while a drag is in flight**. A permanent invisible
 overlay would sit between the pointer and the terminal.

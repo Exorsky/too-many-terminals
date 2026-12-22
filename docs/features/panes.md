@@ -1,7 +1,7 @@
 # Panes
 
-> **History.** The app has no panes any more: a session shows one or two of its
-> own views, and its shells split inside the Shell tab
+> **History.** The app has no panes any more: a session shows its own
+> views side by side, each at most once, and its shells split inside the Shell tab
 > ([session-workspace.md](session-workspace.md)). The 2×2 grid went in v0.25, came
 > back per session tab, and went again with the strip of sessions. The reasoning
 > below is kept because it is worth having.

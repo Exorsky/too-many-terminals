@@ -13,7 +13,7 @@ Feature and architecture docs live in `docs/` — **keep them updated when featu
   left rail vs. a menu vs. a context menu
 - [docs/features/terminals.md](docs/features/terminals.md) — sidebar (folders, pinning, drag-reorder), tabs, PTY spawning per OS
 - [docs/features/panes.md](docs/features/panes.md) — history: the split-pane grid and why it went (see session-workspace.md for what replaced it)
-- [docs/features/session-workspace.md](docs/features/session-workspace.md) — one session on screen: its strip of tabs, a second view beside Claude, shells, the "Claude asks" bar, shortcuts, focus mode
+- [docs/features/session-workspace.md](docs/features/session-workspace.md) — one session on screen: its strip of tabs, views split and dragged around, shells, the "Claude asks" bar, shortcuts, focus mode
 - [docs/features/file-explorer.md](docs/features/file-explorer.md) — file tree + CodeMirror editor, the session's Files tab
 - [docs/features/markdown-preview.md](docs/features/markdown-preview.md) — the shared Markdown renderer: file-opening links, anchors, mermaid diagrams
 - [docs/features/home-screen.md](docs/features/home-screen.md) — idle Home: a metrics dashboard built from your session history

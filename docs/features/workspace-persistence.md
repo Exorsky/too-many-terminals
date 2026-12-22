@@ -23,9 +23,11 @@ where you left off.
 `pinned` (see [Pinning a session](terminals.md#pinning-a-session)) defaults to `false` via
 `#[serde(default)]`, so a workspace file saved before the field existed still loads.
 
-`view` is which of the session's [tabs](session-workspace.md#what-is-remembered) were
-up: `{ tab, split, side, frac, order }`. Rust passes it through (`SavedTab.extra`);
-`readArrangement` (`lib/session-view.ts`) checks it field by field, so a missing or
+`view` is which of the session's [views](session-workspace.md#what-is-remembered) were
+up and where: `{ tree, order }`, `tree` being a tab's name or
+`{ dir: "row" | "col", frac, a, b }`. The earlier `{ tab, split, side, frac, order }`
+(two views at most) is read too. Rust passes it through (`SavedTab.extra`);
+`readArrangement` (`lib/session-view.ts`) checks it part by part, so a missing or
 damaged one falls back instead of failing the load. A session never shown has none.
 The arrangement *last used*, for new sessions, is in `localStorage`
 (`tmt.lastArrangement`). Shells and open files aren't saved: their processes and

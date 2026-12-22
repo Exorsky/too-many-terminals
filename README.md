@@ -60,8 +60,8 @@ shells work without either.
   be picked. Once a Qwen session exists, a small **C** or **Q** tags every session in the
   list and in the command palette.
 - **A session is one row of tabs:** Claude, Transcript, Shell, Changes, Files, Recap and
-  Details. Alt-click or drag one to put it beside the agent. Its native shells split inside
-  the Shell tab:
+  Details. Drag them to any side of each other to see several at once. The session's
+  native shells split inside the Shell tab:
   PowerShell or CMD on Windows, Zsh or Bash on macOS, Bash, Zsh or Fish on Linux.
 - **Read a session like a document.** The transcript renders beside the live terminal and
   follows along as the agent answers. It has Markdown with mermaid diagrams, a find bar and

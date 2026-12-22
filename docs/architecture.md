@@ -69,8 +69,8 @@ conversation. See [features/scratch-sessions.md](features/scratch-sessions.md).
   session header) read the same answers from it, which is what stops a session reading
   one way in the list and another in the header.
 - `src/lib/tabs.ts` owns the sessions, which one is on screen, and each one's workspace.
-  What a workspace shows (its tabs, a second view, its shells, its open files) is
-  `src/lib/session-view.ts` and `src/lib/shell-tree.ts`: pure state and geometry, so a
+  What a workspace shows (its views, its shells, its open files) is
+  `src/lib/session-view.ts` over `src/lib/split-tree.ts`: pure state and geometry, so a
   drop's preview and its result are the same calculation. See
   [features/session-workspace.md](features/session-workspace.md).
 - `src/lib/tasks.ts` owns the To-Do model and its store. `tasks.json` is opaque to Rust
