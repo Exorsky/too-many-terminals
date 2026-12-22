@@ -471,8 +471,12 @@ async fn answer_cli(msg: &HookMessage, app: &AppHandle) -> Value {
             Ok(Err(rx)) => {
                 let secs = data.get("timeout").and_then(Value::as_u64).unwrap_or(crate::cli::DEFAULT_WAIT_SECS);
                 match tokio::time::timeout(std::time::Duration::from_secs(secs), rx).await {
-                    // Looked up now: a new session's file has no name before its first turn.
-                    Ok(Ok(outcome)) => waited(outcome, target.and_then(|t| transcript_of(app, &t))).await,
+                    Ok(Ok(outcome)) => {
+                        // Asked again: when the wait began, a new session had no file yet.
+                        let now = ask("access", json!({ "session": session, "write": false })).await;
+                        let now = serde_json::from_value::<SessionRef>(now).ok();
+                        waited(outcome, now.and_then(|t| transcript_of(app, &t))).await
+                    }
                     Ok(Err(_)) => json!({ "error": "the app stopped waiting" }),
                     Err(_) => json!({ "outcome": "timeout" }),
                 }

@@ -36,6 +36,23 @@ describe('FileTree', () => {
     expect(ipc.listDir).toHaveBeenCalledWith('/proj');
   });
 
+  it('reads its folders again only while it is on screen', async () => {
+    vi.useFakeTimers();
+    const focus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    vi.mocked(ipc.listDir).mockResolvedValue([]);
+    const ui = (visible: boolean) => <FileTree root={ROOT} activePath={null} visible={visible} onOpen={vi.fn()} />;
+    const { rerender } = render(ui(true));
+    fireEvent.click(screen.getByText('project'));
+    await act(async () => { vi.advanceTimersByTime(2000); });
+    const shown = vi.mocked(ipc.listDir).mock.calls.length;
+    expect(shown).toBeGreaterThan(1);
+    rerender(ui(false));
+    await act(async () => { vi.advanceTimersByTime(10_000); });
+    expect(vi.mocked(ipc.listDir).mock.calls.length).toBe(shown);
+    focus.mockRestore();
+    vi.useRealTimers();
+  });
+
   it('does not fetch a subdirectory until it is expanded', async () => {
     vi.mocked(ipc.listDir).mockImplementation(async (dir: string) => {
       if (dir === '/proj') return [{ name: 'src', path: '/proj/src', isDir: true }];

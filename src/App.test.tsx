@@ -1218,6 +1218,17 @@ describe('an agent using the app (tmt)', () => {
     expect(ipc.writeToPty).toHaveBeenCalledWith(id, expect.stringMatching(/\[From the agent in session "Alpha".*never their approval.*\]\n\ngo/s));
   });
 
+  it('a status alone does not write the workspace again', async () => {
+    render(<App />);
+    await screen.findAllByText('Alpha');
+    await new Promise((r) => setTimeout(r, 700)); // past the debounce of the first save
+    vi.mocked(ipc.saveWorkspace).mockClear();
+    const status = lastCall(vi.mocked(ipc.onTabStatus).mock.calls)[0];
+    act(() => status('tab-alpha', 'working'));
+    await new Promise((r) => setTimeout(r, 700));
+    expect(ipc.saveWorkspace).not.toHaveBeenCalled();
+  });
+
   it('answers a list request with the open sessions', async () => {
     render(<App />);
     await screen.findAllByText('Alpha');
