@@ -64,7 +64,7 @@ a `/clear` it can say something the transcript doesn't. Whenever Activity reads
 the transcript, the badge takes the transcript's count (`writesSeen` — up or
 down), so the two agree.
 
-Activity reads the transcript once when Details (the right side's tab) shows the session, then
+Activity reads the transcript once when the Details tab shows the session, then
 once each time a turn ends — not when a turn starts and not on each write, since
 the transcript is still growing then and the turn's end reads it whole.
 

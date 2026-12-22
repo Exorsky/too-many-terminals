@@ -68,9 +68,11 @@ conversation. See [features/scratch-sessions.md](features/scratch-sessions.md).
   workspace-file migration — with no React in it. Three surfaces (sidebar, palette,
   session header) read the same answers from it, which is what stops a session reading
   one way in the list and another in the header.
-- `src/lib/tabs.ts` owns `{ tabs, selectedId }`. One selected session, not a grid: the
-  2x2 pane grid and its per-pane tab strips were removed in v0.25 — see
-  [features/panes.md](features/panes.md) for what that was and why it went.
+- `src/lib/tabs.ts` owns the sessions, which one is on screen, and each one's workspace.
+  What a workspace shows (its tabs, a second view, its shells, its open files) is
+  `src/lib/session-view.ts` and `src/lib/shell-tree.ts`: pure state and geometry, so a
+  drop's preview and its result are the same calculation. See
+  [features/session-workspace.md](features/session-workspace.md).
 - `src/lib/tasks.ts` owns the To-Do model and its store. `tasks.json` is opaque to Rust
   (`Vec<serde_json::Value>`, same pattern as `customThemes`), so a task growing a field
   is a one-file change.

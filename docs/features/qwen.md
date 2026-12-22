@@ -137,8 +137,8 @@ shape rather than colour because Claude's brand orange reads as the
 
 - **Sidebar rows and the command palette** tag every agent session, but only
   once a Qwen session exists. A Claude-only list looks as it always did.
-- **The session tab strip and Project Home** tag Qwen sessions.
-- **The pane tab** names the model ("Basalt", "openai/gpt-5"), not the CLI
+- **The title bar and Project Home** tag Qwen sessions.
+- **Its tab** (where Claude's says Claude) names the model ("Basalt", "openai/gpt-5"), not the CLI
   (`agentLabel`).
 - **Notifications** read "<model> · <name>", because they're read away from the app.
 - **The inspector** has Agent (with the server's short name, the part of its

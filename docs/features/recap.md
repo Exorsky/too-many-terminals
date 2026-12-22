@@ -1,28 +1,26 @@
 # Session recap
 
 With many sessions open it's easy to lose track of what each one did. The
-**Recap** section in the session tab strip, left of Split and Transcript and
-set off from them by a hairline, says it in one line, and in a few more in
-the **Recap** tab of the session's
-[right side](session-workspace.md#the-right-side), where clicking it takes you.
+recap says it in one line at the end of the session's tab strip, and in a few more
+in its **Recap** [tab](session-workspace.md#the-tabs), where clicking the line
+takes you.
 
 ## What you see
 
-- **The strip** shows `Recap`, the session's "now" line (what it's doing or
+- **The line** shows the session's "now" line (what it's doing or
   just finished), a primary dot when there is a recap you haven't opened yet,
   and `N topics` when the session has more than one open thread. A session
-  with nothing to say yet has no section: the empty state is absence. An
-  explained recap is only written when you open it, so the section is there
+  with nothing to say yet has no line: the empty state is absence. An
+  explained recap is only written when you open it, so the line is there
   from the first turn, and `+2` says its line is two turns old.
-- **The Recap tab** is where the right side opens for a session seen for the
-  first time, and where the strip's Recap line takes you (pressed again while
-  it's in front, it folds the right side). You read it and answer in the
-  terminal beside it. The tab is always there; with recaps off in Settings it
-  says so, and with nothing to say yet it says that. Focus mode hides the right
-  side. Its top line says how many newer turns the recap lacks, with
-  **Update** when the agent isn't in the middle of a turn. A topic's
-  `turns 4–5` opens the right side's Transcript tab at the first of them, so
-  you can see what a claim rests on.
+- **The Recap tab** opens only when you open it, by its tab or by the line
+  (pressed again, the line puts it away): never for a new session or after a
+  restart, because opening it may call a model. ⌥-click it to read beside the
+  terminal you answer in. With recaps off in Settings it says so, and with nothing
+  to say yet it says that. Its top line says how many newer turns the recap lacks,
+  with **Update** when the agent isn't in the middle of a turn. A topic's
+  `turns 4–5` opens the Transcript tab at the first of them, so you can see what a
+  claim rests on. **Ask** brings Claude on screen with the question in its input.
 - With **Detail: Explain** (the default) it is for
   answering the agent knowingly instead of just pressing Enter:
   - **Now** — where things stand, and what this is about for someone lost;
@@ -88,8 +86,8 @@ put in the terminal then would answer the prompt.
 ### When the model is called
 
 **Explain**: when the Recap tab comes on screen and turns happened since, and
-when you press Update. Since the right side opens on Recap by default, that
-is when you first look at a session. A Recap tab left on screen isn't rewritten at a turn's end: it would
+when you press Update. Coming back to a session whose Recap tab was left open
+doesn't count as opening it. A Recap tab left on screen isn't rewritten at a turn's end: it would
 change under you and cost a call each turn. The exception is a session with
 no explained recap yet, whose first is written as soon as no turn is running. Nothing else calls it, whatever Claude Code's own recap
 covers, since that one explains nothing. The rest of this section is **Short**.
@@ -172,8 +170,8 @@ Settings › General › **Recap**:
   `refresh_recap`.
 - `src/lib/recap.ts` — when to call the model (`needsRefresh`), which line the
   strip shows (`nowLine`), `useRecap`, the Ask questions (`askPrompt`).
-- `src/components/RecapSection.tsx` — the strip's section, and the Recap tab's
-  body, portaled into the right side's Recap view (`recapSlot` in `App`).
+- `src/components/RecapSection.tsx` — the strip's line, and the Recap tab's
+  body, portaled into it (`recapSlot` in `App`).
 - Fork: `recap::brief_prompt` and the `topic_brief` command; `--fork-session`
   in `claude.rs`; `forkable` and `forkPrompt` in `src/lib/recap.ts`;
   `handleForkTopic` in `App.tsx`.
@@ -207,7 +205,7 @@ than resuming the parent, and it shows no recap of the parent's.
 A fork is yours, not an agent's: a Qwen fork keeps its memory. A fork of a
 session in a worktree runs in the same worktree, on the same branch.
 
-Once a topic has its fork open in the strip, the panel shows a link to it —
+Once a topic has its fork, the panel shows a link to it —
 the fork session's name in place of the Fork button — so the topic is not
 forked twice and the session is one click away. The fork tab remembers the
 topic it came from (`Tab.fork.topic`: title and first turn, saved across
@@ -234,5 +232,5 @@ is first in the menu; the brief is for a session near its context limit.
   each answer in the dialog, would do.
 - **A permission prompt you refuse** ends the turn without Claude Code saying
   so: the recap waits for your next message.
-- **Pin** the recap beside the terminal as a pane.
+
 - Recaps of sessions you're not looking at: they catch up when you open them.

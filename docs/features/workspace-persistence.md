@@ -23,6 +23,14 @@ where you left off.
 `pinned` (see [Pinning a session](terminals.md#pinning-a-session)) defaults to `false` via
 `#[serde(default)]`, so a workspace file saved before the field existed still loads.
 
+`view` is which of the session's [tabs](session-workspace.md#what-is-remembered) were
+up: `{ tab, split, side, frac, order }`. Rust passes it through (`SavedTab.extra`);
+`readArrangement` (`lib/session-view.ts`) checks it field by field, so a missing or
+damaged one falls back instead of failing the load. A session never shown has none.
+The arrangement *last used*, for new sessions, is in `localStorage`
+(`tmt.lastArrangement`). Shells and open files aren't saved: their processes and
+edits are gone.
+
 `projects` is stored separately from `tabs` so a folder with zero open tabs still
 reappears as an (empty) group next launch. Exited tabs are dropped before saving. The
 frontend (`App.tsx`) debounces writes 300ms after any change to tabs/projects/collapsed,
@@ -67,7 +75,7 @@ lazy-wake effect).
 
 **Sleep** in the session menu does the same at once (`sleepOffScreen`, the path
 auto-sleep takes too). It's offered for a live, resumable Claude session that isn't the
-one on screen; one shown in a pane is left alone, since being on screen wakes it again.
+one on screen, since being on screen wakes it again.
 
 The threshold is user-configurable: **Settings → General → Sessions → Auto-sleep idle
 sessions** (`settings.autoSleepMinutes`, default 15 min; **Off** = 0 disables it entirely).

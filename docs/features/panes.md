@@ -1,10 +1,10 @@
 # Panes
 
-> **Panes live inside a session tab now.** The 2×2 grid came back after v0.25
-> as one global layout with a tab strip per pane; since the UI rethink each
-> session tab owns its own grid, the way a terminal's tab owns its splits. See
-> [session-workspace.md](session-workspace.md#tabs-and-splits) for the shipped
-> shape. The history below is kept because the reasoning is worth having.
+> **History.** The app has no panes any more: a session shows one or two of its
+> own views, and its shells split inside the Shell tab
+> ([session-workspace.md](session-workspace.md)). The 2×2 grid went in v0.25, came
+> back per session tab, and went again with the strip of sessions. The reasoning
+> below is kept because it is worth having.
 
 ## What it was
 
@@ -39,11 +39,9 @@ which session you're in is the product.
 
 ## What survives
 
-- **Terminal ↔ transcript split** survived this change as Preview/Split; since H2
-  step 1 the transcript is a tab of the session's
-  [right side](session-workspace.md#the-right-side) instead.
-- **Files tree ↔ editor split**, inside the Files tool.
-- `Seam.tsx`, the draggable hairline, now used by the sidebar and those two.
+- **Terminal ↔ transcript split** — ⌥-click the session's Transcript tab.
+- **Files tree ↔ editor split**, inside the Files tab.
+- `Seam.tsx`, the draggable hairline, now used by the sidebar, two views side by side, and two shells.
 
 ## If it comes back
 
