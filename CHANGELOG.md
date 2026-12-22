@@ -11,6 +11,8 @@ listed here; see `git log` for the full history.
 
 ## [Unreleased]
 
+## [0.39.0] - 2026-12-22
+
 ### Added
 
 - **All of a session's shells in one Shell tab**, as many as you like: ⌘D splits right and ⌘⇧D down (Ctrl+Shift+D / Ctrl+Shift+Alt+D on Windows/Linux), from another tab too. Drag a shell by its header to any side of another, double-click its name to rename it, × ends it, asking first while a command is running in it (macOS and Linux). A shell that has exited stays readable until you close it.
@@ -959,7 +961,8 @@ listed here; see `git log` for the full history.
 - The transcript reader now renders pipe tables, nested/checkbox lists,
   italics, autolinks, and horizontal rules.
 
-[Unreleased]: https://github.com/Exorsky/too-many-terminals/compare/v0.37.1...HEAD
+[Unreleased]: https://github.com/Exorsky/too-many-terminals/compare/v0.39.0...HEAD
+[0.39.0]: https://github.com/Exorsky/too-many-terminals/compare/v0.37.1...v0.39.0
 [0.37.1]: https://github.com/Exorsky/too-many-terminals/compare/v0.37.0...v0.37.1
 [0.37.0]: https://github.com/Exorsky/too-many-terminals/compare/v0.36.0...v0.37.0
 [0.36.0]: https://github.com/Exorsky/too-many-terminals/compare/v0.35.0...v0.36.0
