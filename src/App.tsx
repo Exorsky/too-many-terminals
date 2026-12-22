@@ -492,6 +492,7 @@ export default function App() {
       setReaderTarget(null);
       setProjectHome(false);
       setOnLogbook(false);
+      setHomeFile(null);
       startPty(tab);
       return tab;
     },
@@ -509,7 +510,7 @@ export default function App() {
     dir: string | null, kind: NewSessionKind = 'claude', name = '', prompt?: string,
     agentOpts: NewSessionAgent = { agent: lastAgent(), model: lastQwenModel() ?? undefined },
     /** `note` goes before the prompt, but not into a branch named from it. */
-    extra: { submit?: boolean; background?: boolean; parentId?: string; note?: string } = {},
+    extra: { submit?: boolean; background?: boolean; parentId?: string; note?: string; cwd?: string } = {},
   ): Promise<Tab | undefined> => {
     // "Own branch": the session runs in a worktree of the project on a branch
     // of its own, filed under the project all the same — see docs/features/qwen.md.
@@ -524,7 +525,7 @@ export default function App() {
         return;
       }
     }
-    const cwd = worktree?.path ?? dir ?? await ipc.createScratchDir(crypto.randomUUID().slice(0, 8)).catch(() => null);
+    const cwd = worktree?.path ?? extra.cwd ?? dir ?? await ipc.createScratchDir(crypto.randomUUID().slice(0, 8)).catch(() => null);
     if (!cwd) return;
 
     if (kind === 'shell') {
@@ -567,7 +568,7 @@ export default function App() {
       try {
         const tab = await newSession(dir, 'claude', req.name ?? '', req.prompt,
           { agent: req.agent, model: req.model ?? undefined, worktree: req.branch },
-          { submit: true, background: true, parentId: parent.id, note: agentNote(parent) });
+          { submit: true, background: true, parentId: parent.id, note: agentNote(parent), cwd: req.cwd ?? undefined });
         if (!tab) return reply({ error: 'couldn’t open the session' });
         openedRef.current.push(tab);
         return reply({ session: tab.id, agent: req.agent, branch: tab.worktree?.branch ?? null, cwd: tab.cwd });
@@ -653,16 +654,25 @@ export default function App() {
 
   // Persist the workspace (debounced) once the initial load has finished —
   // otherwise this would overwrite the saved state with the empty pre-load one.
+  // Compared first: `tabs` changes with every status, which isn't saved, and
+  // would both write the same file again and keep putting a real change off.
+  const savedRef = useRef('');
+  const saveTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(saveTimer.current), []);
   useEffect(() => {
     if (!workspaceLoaded) return;
-    const timer = setTimeout(() => {
-      const tabs = state.tabs.filter((t) => !t.exited && t.kind !== 'file').map((t) => {
-        const view = state.views[t.id];
-        return { ...toSavedTab(t), ...(view ? { view: arrangementOf(view) } : {}) };
-      });
-      ipc.saveWorkspace({ projects, collapsed: !sidebarOpen, tabs, sessionNames }).catch(() => {});
+    const tabs = state.tabs.filter((t) => !t.exited && t.kind !== 'file').map((t) => {
+      const view = state.views[t.id];
+      return { ...toSavedTab(t), ...(view ? { view: arrangementOf(view) } : {}) };
+    });
+    const workspace = { projects, collapsed: !sidebarOpen, tabs, sessionNames };
+    const json = JSON.stringify(workspace);
+    if (json === savedRef.current) return;
+    savedRef.current = json;
+    clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => {
+      ipc.saveWorkspace(workspace).catch(() => { savedRef.current = ''; });
     }, SAVE_DEBOUNCE_MS);
-    return () => clearTimeout(timer);
   }, [workspaceLoaded, state.tabs, state.views, projects, sidebarOpen, sessionNames]);
 
   useEffect(() => { saveLastArrangement(state.last); }, [state.last]);
@@ -986,7 +996,12 @@ export default function App() {
     dispatch({ type: 'view', action, size: viewsSize() });
     // Pressing the mouse in a view already put the keyboard there, maybe in a
     // field of its own; a seam moves on every pointer move.
-    if (!/^(focus|focusShell|resize|resizeShells|reorder)$/.test(action.type)) requestAnimationFrame(() => refocusRef.current());
+    if (/^(resize|resizeShells|reorder)$/.test(action.type)) return;
+    const pressed = action.type === 'focus' || action.type === 'focusShell';
+    requestAnimationFrame(() => {
+      // A press on a header lands on the panel itself, and its terminal must get the keys.
+      if (!pressed || document.activeElement?.matches('[role=tabpanel]')) refocusRef.current();
+    });
   }, [dispatch]);
   const refocusRef = useRef<() => void>(() => {});
   refocusRef.current = () => {
@@ -1085,9 +1100,12 @@ export default function App() {
     setView('sessions');
     setShowSettings(false);
     setShowArchive(false);
-    if (currentTabId) dispatch({ type: 'view', action: { type: 'openFile', file: { dir, path } }, size: viewsSize() });
-    else { setOnLogbook(false); setHomeFile({ dir, path }); }
-  }, [currentTabId, dispatch]);
+    setReaderTarget(null);
+    setProjectHome(false);
+    setOnLogbook(false);
+    if (state.current) dispatch({ type: 'view', action: { type: 'openFile', file: { dir, path } }, size: viewsSize() });
+    else setHomeFile({ dir, path });
+  }, [state.current, dispatch]);
 
   /** × on a shell ends it, asking first if a command runs in it. A shell session's own shell is the session, so that
    *  asks first, like any other way of closing one. */
@@ -1102,8 +1120,10 @@ export default function App() {
     ipc.killPty(id);
     disposeTerminal(id);
     spawnedRef.current.delete(id);
-    act({ type: 'closeShell', n });
-  }, [handleClose, act]);
+    // Its own session's: you may be in another by the time you answer.
+    dispatch({ type: 'view', tabId, action: { type: 'closeShell', n }, size: viewsSize() });
+    requestAnimationFrame(() => refocusRef.current());
+  }, [handleClose, dispatch]);
 
   const activeCanRead = activeTab?.kind === 'claude' && !!activeTab.resumeSessionId;
   const selectedTask = tasks.find((t) => t.id === selectedTaskId) ?? null;
@@ -1333,7 +1353,7 @@ export default function App() {
               // Not the bare id: the workspace beside it has that key.
               key={`recap:${activeTab.id}`}
               tab={activeTab} prefs={settings} slot={recapSlot}
-              open={onGrid && isShown(activeView, 'recap')} onOpen={() => act({ type: 'show', tab: 'recap' })}
+              open={onGrid && isShown(activeView, 'recap')} onOpen={() => act({ type: 'show', tab: 'recap' })} onFocus={() => act({ type: 'focus', tab: 'recap' })}
               onFork={(topic, mode) => handleForkTopic(activeTab, topic, mode)}
               forks={recapForks} onOpenFork={handleSelect}
               onAsk={(text) => {

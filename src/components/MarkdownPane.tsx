@@ -11,6 +11,8 @@ interface MarkdownPaneProps {
   error: string | null;
   /** The whole conversation, for "Copy all". */
   markdownText: string;
+  /** On screen: ⌘F is only its then. */
+  visible?: boolean;
   /** Fill the pane width instead of a centered reading measure. */
   fill?: boolean;
   /** The session's directory, so paths in replies resolve and link. */
@@ -27,7 +29,7 @@ interface MarkdownPaneProps {
  *  "Copy all" shows in the corner on hover. Opens at the bottom, so the newest
  *  turns are what you land on, and stays there as it grows. */
 export default function MarkdownPane({
-  turns, error, markdownText, fill = false, cwd, goTo, onWent, className,
+  turns, error, markdownText, visible = true, fill = false, cwd, goTo, onWent, className,
 }: MarkdownPaneProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   // Whether to keep the view pinned to the bottom. Starts true (open at bottom);
@@ -46,12 +48,13 @@ export default function MarkdownPane({
   }, []);
 
   // Runs before paint so the jump is invisible. Keyed on `turns`: fires on the
-  // initial load and on every refresh; re-pins to the end only when we're
+  // initial load, on every refresh and on coming back on screen (hidden, there
+  // is no end to scroll to); re-pins to the end only when we're
   // already following it.
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (el && turns && turns.length > 0 && stickToBottom.current) el.scrollTop = el.scrollHeight;
-  }, [turns]);
+  }, [turns, visible]);
 
   // After the pin to the end above, so it wins.
   useLayoutEffect(() => {
@@ -68,7 +71,7 @@ export default function MarkdownPane({
 
   return (
     <div className={cn('group/pane relative flex flex-col min-w-0 min-h-0', className)}>
-      <FindBar scrollRef={scrollRef} />
+      {visible && <FindBar scrollRef={scrollRef} />}
       <div ref={scrollRef} data-testid="transcript-scroll" className="flex-1 min-h-0 overflow-y-auto scrollbar-thin">
         <TranscriptStates turns={turns} error={error} />
         {turns && turns.length > 0 && <TranscriptDocument turns={turns} fill={fill} cwd={cwd} />}

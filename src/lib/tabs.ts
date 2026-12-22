@@ -2,7 +2,7 @@ import type { Tab, TabStatus } from '@/types';
 import {
   arrangementOf, DEFAULT_ARRANGEMENT, readArrangement, viewFor, viewReducer, type Arrangement, type SessionView, type ViewAction,
 } from './session-view';
-import type { Size } from './split-tree';
+import { leavesOf, type Size } from './split-tree';
 import { isUnnamed } from './sessions';
 
 export interface TabsState {
@@ -27,12 +27,14 @@ export function currentView(state: TabsState): SessionView | null {
 }
 
 /** Bring a session on screen. `fresh`: one never shown starts with the agent
- *  alone (Settings › Interface), keeping only your tab order. */
+ *  alone (Settings › Interface), keeping only your tab order. So does one that
+ *  would otherwise start with the agent off screen, because that is how you
+ *  left the last session: what you type must have somewhere to go. */
 function openSession(state: TabsState, tabId: string, fresh = false): TabsState {
   const tab = state.tabs.find((t) => t.id === tabId);
   if (!tab) return state;
   const view = state.views[tabId]
-    ?? viewFor(tab.kind, fresh ? { ...DEFAULT_ARRANGEMENT, order: state.last.order } : state.last);
+    ?? viewFor(tab.kind, fresh || !leavesOf(state.last.tree).includes('claude') ? { ...DEFAULT_ARRANGEMENT, order: state.last.order } : state.last);
   return {
     ...state,
     recent: [tabId, ...state.recent.filter((id) => id !== tabId)],
@@ -58,8 +60,9 @@ function purge(state: TabsState, tabId: string): TabsState {
 export type TabsAction =
   /** `view`: its saved arrangement, for a session restored at startup. */
   | { type: 'add'; tab: Tab; select?: boolean; fresh?: boolean; view?: unknown }
-  /** Something done in the workspace on screen; `size` is its content area's. */
-  | { type: 'view'; action: ViewAction; size?: Size }
+  /** Something done in a session's workspace, by default the one on screen;
+   *  `size` is its content area's. */
+  | { type: 'view'; tabId?: string; action: ViewAction; size?: Size }
   /** Take a session off the screen. It keeps running. */
   | { type: 'hide'; tabId: string }
   | { type: 'close'; tabId: string }
@@ -138,10 +141,11 @@ export function tabsReducer(state: TabsState, action: TabsAction): TabsState {
       return leave(state, action.tabId);
 
     case 'view': {
-      const view = currentView(state);
-      if (!view) return state;
+      const id = action.tabId ?? state.current;
+      const view = id ? state.views[id] : null;
+      if (!id || !view) return state;
       const next = viewReducer(view, action.action, action.size);
-      return next === view ? state : { ...state, views: { ...state.views, [state.current!]: next }, last: arrangementOf(next) };
+      return next === view ? state : { ...state, views: { ...state.views, [id]: next }, last: id === state.current ? arrangementOf(next) : state.last };
     }
 
     case 'rename':

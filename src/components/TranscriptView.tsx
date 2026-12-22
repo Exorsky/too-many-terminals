@@ -13,7 +13,7 @@ const LIVE_FOLLOW_MS = 1200;
  *  while it's on screen. */
 export default function TranscriptView({ session, visible, goTo, onWent }: {
   session: Tab;
-  /** On screen: only then is it read, and re-read on a tick. */
+  /** On screen: only then is it re-read on a tick. */
   visible: boolean;
   goTo?: { turn: number };
   onWent?: () => void;
@@ -22,7 +22,14 @@ export default function TranscriptView({ session, visible, goTo, onWent }: {
   const [reload, setReload] = useState(0);
   const readable = session.kind === 'claude' && !!session.resumeSessionId;
   const reading = readable && visible;
-  const { turns, error } = useTranscript(reading ? session.cwd : null, reading ? session.resumeSessionId : null, reload);
+  const { turns, error } = useTranscript(readable ? session.cwd : null, readable ? session.resumeSessionId : null, reload);
+
+  // Off screen it keeps what it had, and your place in it; back, it catches up.
+  const wasReading = useRef(reading);
+  useEffect(() => {
+    if (reading && !wasReading.current) setReload((k) => k + 1);
+    wasReading.current = reading;
+  }, [reading]);
   const markdown = useMemo(() => (turns ? transcriptToMarkdown(turns) : ''), [turns]);
 
   // Live-follow: re-read on a steady tick so new turns appear as Claude
@@ -32,7 +39,7 @@ export default function TranscriptView({ session, visible, goTo, onWent }: {
     const timer = setInterval(() => {
       // Never re-read out from under someone who is selecting text: WebKit
       // drops the selection the moment the nodes under it are replaced.
-      if (hasSelectionIn(rootRef.current)) return;
+      if (document.hidden || hasSelectionIn(rootRef.current)) return;
       setReload((k) => k + 1);
     }, LIVE_FOLLOW_MS);
     return () => clearInterval(timer);
@@ -51,6 +58,7 @@ export default function TranscriptView({ session, visible, goTo, onWent }: {
         turns={turns}
         error={error}
         markdownText={markdown}
+        visible={visible}
         fill
         cwd={session.cwd}
         goTo={goTo}

@@ -75,9 +75,8 @@ day Files has to react to something it isn't already displaying.
   can't hang the UI. This is a filename search, not a content search — there's
   no index, just bounded `list_dir` calls.
 - **Opening a file.** Clicking a file (in the tree or in search results) opens
-  it as a tab of `kind: 'file'` — the same `Tab`/`tabsReducer` every Claude and
-  shell tab uses, just with `path`/`dirty` fields and no pty behind it. Clicking
-  a file that's already open reuses that tab instead of duplicating it.
+  it in the session's Files tab, beside the tree. Clicking a file that's already
+  open goes to it instead of opening it twice.
 - **Editing.** Every open file tab gets its own `FileViewer`/`Editor`
   (CodeMirror 6) instance that stays mounted the whole time the tab is open —
   hidden via `display:none` when it isn't the active tab, exactly like
@@ -92,10 +91,10 @@ day Files has to react to something it isn't already displaying.
   in the app that overwrites arbitrary files, so that boundary is enforced on
   the Rust side, not trusted to the UI. A small header strip above the editor
   shows *Saved* / *Unsaved changes* / a save error.
-- **Closing a dirty tab** (the `×`, or removing its project folder) asks for
-  confirmation via `window.confirm` before discarding the edit — the one
-  confirmation dialog in the app, reserved for the one action that can silently
-  lose typed work.
+- **An unsaved edit is kept until you save it, discard it or quit**
+  (`src/lib/drafts.ts`): switching session, closing it or following a link
+  takes the editor away, not the text, which is there when the file is opened
+  again. Only the file's `×` discards it, and asks first.
 - **Markdown** (`.md`/`.mdx`) gets a small Source/Preview toggle in the header
   strip (or **Ctrl/Cmd+Shift+V**), refreshed ~300ms after you stop typing.
   Preview renders through the same `Markdown.tsx` component the session reader
@@ -138,10 +137,7 @@ day Files has to react to something it isn't already displaying.
 
 Deliberately left out — see the design notes for why each was cut:
 
-- **Persistence.** Open files don't survive a restart, or an unsaved edit a
-  switch to another session.
-- **File watching.** No live reload while a file tab is open; re-open the tab
-  to see external changes.
+- **Persistence.** Open files and unsaved edits don't survive a restart.
 - **File creation/deletion/rename from the explorer.** Only edits existing
   files opened from the tree or search.
 - **Content search, git status letters, tabs-within-the-explorer.** All

@@ -37,7 +37,6 @@ export default function PaneFile({ content, active, onOpenFile }: PaneFileProps)
           key={content.path}
           tab={tab}
           isVisible={active}
-          onDirtyChange={() => {}}
           onOpenFile={onOpenFile}
         />
       </div>

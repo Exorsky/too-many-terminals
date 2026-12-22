@@ -1,5 +1,7 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { X } from 'lucide-react';
+import { confirmAction } from '@/lib/confirm';
+import { draftOf, dropDraft } from '@/lib/drafts';
 import type { OpenDiff, OpenFile, SessionView } from '@/lib/session-view';
 import { useDragValue } from '@/lib/use-drag-value';
 import { cn, ICON_BUTTON } from '@/lib/utils';
@@ -52,6 +54,13 @@ export function OpenFiles({ files, active, visible, onPick, onClose, onOpenFile 
   onClose: (path: string) => void;
   onOpenFile: (dir: string, path: string) => void;
 }) {
+  const close = async (path: string, name: string) => {
+    if (draftOf(path) && !await confirmAction({
+      title: `Close ${name}?`, body: 'It has unsaved changes. Closing it discards them.', confirmLabel: 'Discard changes',
+    })) return;
+    dropDraft(path);
+    onClose(path);
+  };
   return (
     <>
       <div className="flex items-stretch h-7 shrink-0 border-b border-border bg-card overflow-x-auto scrollbar-thin">
@@ -68,10 +77,10 @@ export function OpenFiles({ files, active, visible, onPick, onClose, onOpenFile 
                 'flex items-center gap-1 shrink-0 pl-2.5 pr-1 max-w-[220px] border-r border-border text-[12px]',
                 on ? 'bg-background text-foreground' : 'text-muted-foreground hover:text-foreground hover:bg-hover',
               )}
-              onAuxClick={(e) => { if (e.button === 1) onClose(f.path); }}
+              onAuxClick={(e) => { if (e.button === 1) void close(f.path, name); }}
             >
               <button type="button" className="truncate border-none bg-transparent p-0 text-inherit font-inherit cursor-pointer" onClick={() => onPick(f)}>{name}</button>
-              <button type="button" aria-label={`Close ${name}`} className={cn(ICON_BUTTON, 'w-4 h-4')} onClick={() => onClose(f.path)}><X size={11} /></button>
+              <button type="button" aria-label={`Close ${name}`} className={cn(ICON_BUTTON, 'w-4 h-4')} onClick={() => { void close(f.path, name); }}><X size={11} /></button>
             </div>
           );
         })}
@@ -95,9 +104,11 @@ export function SessionFiles({ session, files, visible, onOpenFile, onClose }: {
   onOpenFile: (dir: string, path: string) => void;
   onClose: (path: string) => void;
 }) {
+  // The same array each time: a new one starts Find files over.
+  const folders = useMemo(() => [session.cwd], [session.cwd]);
   return (
     <ListAndReader
-      list={<FileExplorerPanel projects={[session.cwd]} activePath={files.active} onOpenFile={onOpenFile} />}
+      list={<FileExplorerPanel projects={folders} visible={visible} activePath={files.active} onOpenFile={onOpenFile} />}
       reader={files.open.length === 0 ? null : (
         <OpenFiles files={files.open} active={files.active} visible={visible} onPick={(f) => onOpenFile(f.dir, f.path)} onClose={onClose} onOpenFile={onOpenFile} />
       )}

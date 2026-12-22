@@ -216,6 +216,14 @@ export function answerCli(
       const tab = find();
       return 'error' in tab ? tab : { sessions: [sessionRef(tab, seen(tab))] };
     }
+    case 'search':
+      // The transcripts are searched by the backend, all projects at once;
+      // here is who may, and what the hits are called.
+      if (restricted) return { error: 'a Qwen session can use only the sessions it opened' };
+      return {
+        sessions: agents.filter((t) => t.resumeSessionId)
+          .map((t) => ({ session: t.id, name: t.name, sessionId: t.resumeSessionId, you: t.id === caller.id })),
+      };
     case 'access': {
       const tab = find();
       if ('error' in tab) return tab;

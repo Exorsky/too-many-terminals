@@ -79,6 +79,7 @@ vi.mock('@/lib/ipc', () => {
       { sessionId, preview: '', lastUsedIso: new Date().toISOString() }))),
     deleteSession: ok(undefined),
     readTranscript: ok([]),
+    transcriptStamp: ok(null),
   };
 });
 
@@ -1190,6 +1191,17 @@ describe('an agent using the app (tmt)', () => {
     expect(replies.filter((r) => r.error)).toEqual([{ error: expect.stringContaining('still working') }]);
   });
 
+  it('--cwd runs it in that folder, filed under the same project', async () => {
+    render(<App />);
+    await screen.findAllByText('Alpha');
+    await act(() => listener<ipc.CliStartRequest>(ipc.onCliStart)({
+      requestId: 'r', parentTabId: 'tab-alpha', agent: 'claude', model: null, name: 'job', branch: false, cwd: '/wt/fix', prompt: 'go',
+    }));
+    expect(lastCall(vi.mocked(ipc.cliReply).mock.calls)[1]).toMatchObject({ cwd: '/wt/fix' });
+    expect(lastCall(vi.mocked(ipc.spawnPty).mock.calls)[0]).toMatchObject({ cwd: '/wt/fix' });
+    expect(sessionRow('job')).toBeTruthy();
+  });
+
   it('keeps the prompt back while the folder waits to be trusted', async () => {
     render(<App />);
     await screen.findAllByText('Alpha');
@@ -1204,6 +1216,17 @@ describe('an agent using the app (tmt)', () => {
     act(() => status(id, 'idle', undefined));
     // And then says whose it is.
     expect(ipc.writeToPty).toHaveBeenCalledWith(id, expect.stringMatching(/\[From the agent in session "Alpha".*never their approval.*\]\n\ngo/s));
+  });
+
+  it('a status alone does not write the workspace again', async () => {
+    render(<App />);
+    await screen.findAllByText('Alpha');
+    await new Promise((r) => setTimeout(r, 700)); // past the debounce of the first save
+    vi.mocked(ipc.saveWorkspace).mockClear();
+    const status = lastCall(vi.mocked(ipc.onTabStatus).mock.calls)[0];
+    act(() => status('tab-alpha', 'working'));
+    await new Promise((r) => setTimeout(r, 700));
+    expect(ipc.saveWorkspace).not.toHaveBeenCalled();
   });
 
   it('answers a list request with the open sessions', async () => {

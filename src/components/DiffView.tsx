@@ -71,6 +71,28 @@ export default function DiffView({ dir, path, commit, onOpenFile, onClose }: {
   const lines = useMemo(() => parseDiff(text ?? ''), [text]);
   const added = lines.filter((l) => l.kind === 'add').length;
   const deleted = lines.filter((l) => l.kind === 'del').length;
+  // Thousands of rows, and the app renders on every status of every session.
+  const rows = useMemo(() => lines.map((l, i) => (
+    l.kind === 'hunk' || l.kind === 'meta' ? (
+      <div key={i} className="px-3 py-0.5 border-y border-border bg-raised text-[11px] text-muted-foreground whitespace-pre">{l.text}</div>
+    ) : (
+      <div
+        key={i}
+        data-diff-line={l.kind}
+        className={cn(
+          'grid grid-cols-[44px_44px_1fr] whitespace-pre',
+          l.kind === 'add' && 'bg-[color-mix(in_srgb,var(--cyan)_10%,transparent)]',
+          l.kind === 'del' && 'bg-[color-mix(in_srgb,var(--destructive)_11%,transparent)]',
+        )}
+      >
+        <span className="pr-2.5 text-right text-faint select-none">{l.oldNo ?? ''}</span>
+        <span className="pr-2.5 text-right text-faint select-none">{l.newNo ?? ''}</span>
+        <span className={cn('pr-4', l.kind === 'ctx' ? 'text-dim' : 'text-foreground')}>
+          <span className="select-none text-muted-foreground">{l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ' '}</span>{l.text}
+        </span>
+      </div>
+    )
+  )), [lines]);
   const root = status?.root ?? dir;
   const abs = `${root.replace(/[\\/]+$/, '')}/${path}`;
 
@@ -100,27 +122,7 @@ export default function DiffView({ dir, path, commit, onOpenFile, onClose }: {
           <div className="p-4 text-muted-foreground">No changes.</div>
         ) : (
           <div className="min-w-max">
-            {lines.map((l, i) => (
-              l.kind === 'hunk' || l.kind === 'meta' ? (
-                <div key={i} className="px-3 py-0.5 border-y border-border bg-raised text-[11px] text-muted-foreground whitespace-pre">{l.text}</div>
-              ) : (
-                <div
-                  key={i}
-                  data-diff-line={l.kind}
-                  className={cn(
-                    'grid grid-cols-[44px_44px_1fr] whitespace-pre',
-                    l.kind === 'add' && 'bg-[color-mix(in_srgb,var(--cyan)_10%,transparent)]',
-                    l.kind === 'del' && 'bg-[color-mix(in_srgb,var(--destructive)_11%,transparent)]',
-                  )}
-                >
-                  <span className="pr-2.5 text-right text-faint select-none">{l.oldNo ?? ''}</span>
-                  <span className="pr-2.5 text-right text-faint select-none">{l.newNo ?? ''}</span>
-                  <span className={cn('pr-4', l.kind === 'ctx' ? 'text-dim' : 'text-foreground')}>
-                    <span className="select-none text-muted-foreground">{l.kind === 'add' ? '+' : l.kind === 'del' ? '−' : ' '}</span>{l.text}
-                  </span>
-                </div>
-              )
-            ))}
+            {rows}
           </div>
         )}
       </div>

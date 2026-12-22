@@ -7,12 +7,13 @@ import FileTree, { RevealMenu } from './FileTree';
 interface FileExplorerPanelProps {
   projects: string[];
   activePath: string | null;
+  visible?: boolean;
   onOpenFile: (dir: string, path: string) => void;
 }
 
 /** The Files tab's tree: one lazily-loaded tree per folder (the
  *  session's own), plus a bounded filename search across them. */
-export default function FileExplorerPanel({ projects, activePath, onOpenFile }: FileExplorerPanelProps) {
+export default function FileExplorerPanel({ projects, activePath, visible = true, onOpenFile }: FileExplorerPanelProps) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<FileMatch[] | null>(null);
 
@@ -70,6 +71,7 @@ export default function FileExplorerPanel({ projects, activePath, onOpenFile }: 
               key={dir}
               root={{ name: folderName(dir), path: dir, isDir: true }}
               activePath={activePath}
+              visible={visible}
               onOpen={(path) => onOpenFile(dir, path)}
             />
           ))

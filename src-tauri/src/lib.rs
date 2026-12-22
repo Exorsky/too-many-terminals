@@ -107,6 +107,7 @@ pub fn run() {
             commands::list_sessions,
             commands::delete_session,
             commands::read_transcript,
+            commands::transcript_stamp,
             commands::search_transcripts,
             commands::export_session,
             commands::import_session,

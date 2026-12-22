@@ -263,10 +263,11 @@ pub(crate) fn is_prompt(record: &Value) -> bool {
 const USAGE: &str = "\
 usage: tmt list [--grep TEXT] [--all]
        tmt recap [<session> | --grep TEXT | --all]
+       tmt search <text…>
        tmt todo list [--all]
        tmt todo add <title…> [--note TEXT] [--due DATE] [--priority low|medium|high] [--tag TAG]…
        tmt todo edit <id> [--title TEXT] [--note TEXT] [--due DATE|none] [--priority …] [--tag TAG]…
-       tmt start [--agent claude|qwen] [--model ID] [--branch] [--name NAME] <prompt… | ->
+       tmt start [--agent claude|qwen] [--model ID] [--branch | --cwd DIR] [--name NAME] <prompt… | ->
        tmt wait <session> [--timeout SECONDS]
        tmt read <session>
        tmt send <session> <text… | ->
@@ -279,14 +280,20 @@ list   the person's sessions, latest first: id, name, state, when last active,
        in all; --grep finds older ones by name or project, --all gives every one.
 recap  where those sessions stand; with a session, all that is known of it.
        Nothing is written anew: `behind` says how many turns it lacks.
+search which past conversations contain this text, latest first, in every
+       project: a snippet, how many messages match, and the transcript file, for
+       reading around it. One phrase, any case; not what tools printed. 20 at
+       most. Claude's sessions only.
 todo   the person's To-Do list. DATE is YYYY-MM-DD or YYYY-MM-DDTHH:MM, local
        time. --tag replaces the tags on edit. Only the person completes or
        deletes a To-Do.
 start  opens a session beside this one (same project) and submits the prompt;
-       `-` reads it from stdin. --branch runs it in a worktree of its own.
+       `-` reads it from stdin. --branch runs it in a worktree of its own,
+       --cwd in a folder that exists (a worktree you made, say).
        Prints {\"session\": id, \"branch\": …, \"cwd\": …}.
 wait   blocks until that session's turn ends. Prints {\"outcome\": \"done\" |
-       \"needs_input\" | \"exited\" | \"timeout\", …}. needs_input means a
+       \"needs_input\" | \"exited\" | \"timeout\", …}; done comes with its \"answer\",
+       so no `read` is needed. needs_input means a
        permission prompt, or a folder to trust: the person answers it in the app. Each turn's end is
        reported once; waiting again waits for the next. --timeout defaults to
        3600 seconds.
@@ -311,9 +318,10 @@ sessions and their To-Do list. You can use it through the `tmt` command (`\"$TMT
 program if `tmt` isn't found; `tmt help` lists every option):
 - `tmt list [--grep TEXT]`: their sessions, the state of each and what it is asking
 - `tmt recap [session]`: where the sessions stand; `tmt read <session>`: a session's last answer
+- `tmt search <text>`: past conversations that mention it, instead of grepping ~/.claude/projects
 - `tmt todo list`, `tmt todo add <title> [--note …] [--due YYYY-MM-DD]`, `tmt todo edit <id> …`
-- `tmt start [--agent claude|qwen] [--name …] <prompt>`: hand a task to a new session they can watch; \
-then run `tmt wait <session>` in the background, `tmt read` its answer, `tmt send` a follow-up
+- `tmt start [--agent claude|qwen] [--name …] [--cwd DIR] <prompt>`: hand a task to a new session they can watch; \
+then run `tmt wait <session>` in the background (it prints the answer), `tmt send` a follow-up
 Use it when they ask about their sessions or To-Dos, or want work split up. Open sessions only when \
 they asked for it or agreed: each one spends their usage limit. When you notice follow-up work outside \
 the current task, offer to add it as a To-Do. Completing a To-Do and answering a permission prompt are \
@@ -340,7 +348,7 @@ pub fn without_agent_note(prompt: &str) -> &str {
 pub fn cli_args(args: &[String]) -> Option<&[String]> {
     match args.get(1).map(String::as_str) {
         Some("--tmt") => Some(&args[2..]),
-        Some("start" | "wait" | "read" | "send" | "list" | "recap" | "todo" | "models" | "ask" | "help") => Some(&args[1..]),
+        Some("start" | "wait" | "read" | "send" | "list" | "recap" | "search" | "todo" | "models" | "ask" | "help") => Some(&args[1..]),
         _ => None,
     }
 }
@@ -386,7 +394,7 @@ fn request(args: &[String]) -> Result<(&'static str, Value), String> {
     let (verb, rest) = args.split_first().ok_or(USAGE)?;
     match verb.as_str() {
         "start" => {
-            let (mut agent, mut model, mut name, mut branch) = ("claude".to_string(), None, None, false);
+            let (mut agent, mut model, mut name, mut branch, mut cwd) = ("claude".to_string(), None, None, false, None);
             let mut words: Vec<String> = Vec::new();
             let mut it = rest.iter();
             while let Some(a) = it.next() {
@@ -395,11 +403,15 @@ fn request(args: &[String]) -> Result<(&'static str, Value), String> {
                     "--model" => model = Some(it.next().cloned().ok_or("--model needs a value")?),
                     "--name" => name = Some(it.next().cloned().ok_or("--name needs a value")?),
                     "--branch" => branch = true,
+                    "--cwd" => cwd = Some(folder(it.next().ok_or("--cwd needs a folder")?)?),
                     _ => words.push(a.clone()),
                 }
             }
             if agent != "claude" && agent != "qwen" {
                 return Err(format!("unknown agent {agent} (claude or qwen)"));
+            }
+            if branch && cwd.is_some() {
+                return Err("--branch makes a folder of its own; give it or --cwd, not both".into());
             }
             let prompt = if words == ["-"] {
                 let mut s = String::new();
@@ -411,7 +423,7 @@ fn request(args: &[String]) -> Result<(&'static str, Value), String> {
             if prompt.trim().is_empty() {
                 return Err("start needs a prompt".into());
             }
-            Ok(("cli:start", json!({ "agent": agent, "model": model, "name": name, "branch": branch, "prompt": prompt })))
+            Ok(("cli:start", json!({ "agent": agent, "model": model, "name": name, "branch": branch, "cwd": cwd, "prompt": prompt })))
         }
         "wait" => {
             let (session, timeout) = match rest {
@@ -446,6 +458,10 @@ fn request(args: &[String]) -> Result<(&'static str, Value), String> {
             [session] if !session.starts_with("--") => Ok(("cli:recap", json!({ "session": session }))),
             _ => Ok(("cli:recap", which_sessions(rest)?)),
         },
+        "search" => match rest.join(" ").trim() {
+            text if text.chars().count() < 2 => Err("search needs a text of two characters or more".into()),
+            text => Ok(("cli:search", json!({ "text": text }))),
+        },
         "todo" => todo_request(rest),
         "models" => match rest {
             [] => Ok(("cli:models", json!({}))),
@@ -454,6 +470,17 @@ fn request(args: &[String]) -> Result<(&'static str, Value), String> {
         "ask" => ask_request(rest),
         _ => Err(USAGE.into()),
     }
+}
+
+/// An existing folder, absolute: the app doesn't run where the caller does.
+fn folder(path: &str) -> Result<String, String> {
+    let dir = std::env::current_dir().map_err(|e| e.to_string())?.join(path);
+    if !dir.is_dir() {
+        return Err(format!("--cwd: {path} is not a folder"));
+    }
+    // Not `canonicalize`: on Windows that gives a `\\\\?\\` path.
+    let clean: std::path::PathBuf = dir.components().collect();
+    Ok(clean.to_string_lossy().into_owned())
 }
 
 /// `--all` and `--grep TEXT`, which `list` and `recap` share.
@@ -783,6 +810,27 @@ mod tests {
         // A mistyped flag isn't swallowed into the title.
         assert!(request(&s(&["todo", "add", "Fix it", "--prio", "high"])).is_err());
         assert!(request(&s(&["todo", "add"])).is_err());
+    }
+
+    #[test]
+    fn start_takes_a_folder_that_exists_or_a_branch_not_both() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().to_string_lossy().into_owned();
+        let (_, data) = request(&s(&["start", "--cwd", &path, "go"])).unwrap();
+        assert_eq!(data["cwd"], json!(path));
+        assert_eq!(data["prompt"], "go");
+        let (_, data) = request(&s(&["start", "--cwd", "src", "go"])).unwrap();
+        assert!(std::path::Path::new(data["cwd"].as_str().unwrap()).is_absolute());
+        assert!(request(&s(&["start", "--cwd", "/no/such/dir", "go"])).unwrap_err().contains("not a folder"));
+        assert!(request(&s(&["start", "--cwd", &path, "--branch", "go"])).unwrap_err().contains("not both"));
+        assert_eq!(request(&s(&["start", "go"])).unwrap().1["cwd"], Value::Null);
+    }
+
+    #[test]
+    fn search_takes_one_phrase() {
+        assert_eq!(request(&s(&["search", "oauth2", "proxy"])).unwrap(), ("cli:search", json!({ "text": "oauth2 proxy" })));
+        assert!(request(&s(&["search"])).is_err());
+        assert!(request(&s(&["search", "x"])).is_err());
     }
 
     #[test]

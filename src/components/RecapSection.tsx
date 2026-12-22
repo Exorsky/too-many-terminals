@@ -12,7 +12,7 @@ import type { Recap, RecapTopic, SessionRecap, Tab } from '@/types';
  *  See docs/features/recap.md. */
 export type OnFork = (topic: RecapTopic, mode: ForkMode) => Promise<void>;
 
-export default function RecapSection({ tab, prefs, slot, open, onOpen, onFork, forks, onOpenFork, onAsk, onOpenTurn }: {
+export default function RecapSection({ tab, prefs, slot, open, onOpen, onFocus, onFork, forks, onOpenFork, onAsk, onOpenTurn }: {
   tab: Tab | undefined; prefs: RecapPrefs;
   /** The Recap tab, where the body goes. */
   slot?: HTMLElement | null;
@@ -20,6 +20,9 @@ export default function RecapSection({ tab, prefs, slot, open, onOpen, onFork, f
   open: boolean;
   /** Show the Recap tab. */
   onOpen: () => void;
+  /** Pressed inside it. It is drawn through a portal, so the tab's own panel
+   *  never hears of the press. */
+  onFocus?: () => void;
   onFork?: OnFork;
   /** Sessions forked from this tab's session, to link a forked topic to its fork. */
   forks?: Tab[];
@@ -63,7 +66,7 @@ export default function RecapSection({ tab, prefs, slot, open, onOpen, onFork, f
     !prefs.recapEnabled ? (
       <p className="m-0 p-4 text-[12.5px] text-muted-foreground">Recaps are off: Settings › Recap.</p>
     ) : (
-      <RecapPanel behind={view?.recap ? view.turns - view.recap.turns : 0} busy={busy} onUpdate={canUpdate ? update : undefined}>
+      <RecapPanel onFocus={onFocus} behind={view?.recap ? view.turns - view.recap.turns : 0} busy={busy} onUpdate={canUpdate ? update : undefined}>
         {!busy && !error && !view?.recap && !view?.away && !(explain && view && view.turns > 0) ? (
           <p className="m-0 text-muted-foreground">Nothing to recap yet.</p>
         ) : (
@@ -90,11 +93,11 @@ const newer = (n: number) => `${n} newer ${n === 1 ? 'turn' : 'turns'}`;
 
 /** The Recap tab: a line of what it lacks and Update stay in sight while you
  *  scroll. */
-function RecapPanel({ behind, busy, onUpdate, children }: {
-  behind: number; busy: boolean; onUpdate?: () => void; children: React.ReactNode;
+function RecapPanel({ behind, busy, onUpdate, onFocus, children }: {
+  behind: number; busy: boolean; onUpdate?: () => void; onFocus?: () => void; children: React.ReactNode;
 }) {
   return (
-    <section aria-label="Session recap" className="flex flex-col flex-1 min-h-0 text-[12.5px]">
+    <section aria-label="Session recap" onMouseDownCapture={onFocus} className="flex flex-col flex-1 min-h-0 text-[12.5px]">
       {(busy || behind > 0 || onUpdate) && (
         <div className="flex items-center gap-2 h-8 px-3 shrink-0 border-b border-border text-[11.5px] text-muted-foreground">
           <span className="flex items-center gap-1.5">

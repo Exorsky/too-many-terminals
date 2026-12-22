@@ -249,6 +249,27 @@ describe('each session has its own workspace', () => {
   });
 });
 
+describe('a session other than the one you left', () => {
+  const add = (state: TabsState, id: string) => tabsReducer(state, { type: 'add', tab: makeTab(id, { kind: 'claude' }) });
+
+  it('starts with the agent on screen, even if you left the last one without', () => {
+    const state = act(add(initialTabsState, 'a'), { type: 'show', tab: 'transcript' });
+    expect(shown(state)).toEqual(['transcript']);
+    expect(shown(add(state, 'b'))).toEqual(['claude']);
+    // The one you left is as you left it.
+    expect(shown(tabsReducer(add(state, 'b'), { type: 'select', tabId: 'a' }))).toEqual(['transcript']);
+  });
+
+  it('is the one an action names, not the one on screen', () => {
+    let state = act(add(initialTabsState, 'a'), { type: 'newShell', edge: 'right' });
+    state = act(add(state, 'b'), { type: 'newShell', edge: 'right' });
+    const b = state.views.b;
+    state = tabsReducer(state, { type: 'view', tabId: 'a', action: { type: 'closeShell', n: 1 } });
+    expect(state.views.a.shells.tree).toBeNull();
+    expect(state.views.b).toBe(b);
+  });
+});
+
 describe('what a session is asking', () => {
   it('names the command a permission prompt is about', () => {
     expect(askDetail('Claude needs your permission to use Bash', 'running api jira POST /x'))

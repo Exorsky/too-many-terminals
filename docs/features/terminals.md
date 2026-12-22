@@ -261,5 +261,4 @@ uses too: overlay, titled header with ✕, body, footer bar and the two footer b
 Manual PTY verification checklist: docs/development.md.
 
 See also: [workspace persistence](workspace-persistence.md) for how open tabs survive
-an app restart, and [file explorer](file-explorer.md) for `TabBar` — the strip above the
-content pane holding every tab you've gone into (sessions, shells and files).
+an app restart, and [session workspace](session-workspace.md) for the session's own tabs.

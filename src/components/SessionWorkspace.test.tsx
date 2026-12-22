@@ -284,6 +284,13 @@ describe('shells', () => {
     expect(box(shell(3))).toEqual({ left: '0%', top: '50%', width: '50%', height: '50%' });
   });
 
+  it('splits the one its button names, from the keyboard too', () => {
+    render(<Workspace start={two} />); // Shell 2 has the keyboard
+    fireEvent.click(screen.getByLabelText('Split Shell down')); // no mouse press before it
+    expect(box(shell(1))).toEqual({ left: '0%', top: '0%', width: '50%', height: '50%' });
+    expect(box(shell(2)).height).toBe('100%');
+  });
+
   it('is renamed in its header; Escape keeps the old name', () => {
     render(<Workspace start={two} />);
     fireEvent.click(screen.getByLabelText('Rename Shell 2'));

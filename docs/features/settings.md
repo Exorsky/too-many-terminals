@@ -71,8 +71,7 @@ Three switches and two dropdowns:
 ## Recap
 
 One switch — **Show recaps** (`recapEnabled`, default `true`) — for the
-recap's line in the tab strip and its Recap tab. Off: no line, no model
-calls, and the controls below it are disabled.
+session's Recap tab. Off: no recaps, no model calls, and the controls below it are disabled.
 
 - **Use Claude Code's own recap** (`recapUseAwaySummary`, default `true`) —
   the summary Claude Code writes into the transcript when you come back.

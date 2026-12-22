@@ -315,6 +315,8 @@ export interface CliStartRequest {
   model: string | null;
   name: string | null;
   branch: boolean;
+  /** `--cwd`: an existing folder to run in, checked by the CLI. */
+  cwd?: string | null;
   prompt: string;
 }
 
@@ -329,7 +331,7 @@ export interface CliRequest {
   requestId: string;
   /** The session whose agent asks. */
   tabId: string;
-  op: 'list' | 'todo' | 'recap' | 'access' | 'caller' | 'approve';
+  op: 'list' | 'todo' | 'recap' | 'search' | 'access' | 'caller' | 'approve';
   data: Record<string, unknown> | null;
 }
 
@@ -383,6 +385,11 @@ export function deleteSession(projectDir: string, sessionId: string): Promise<vo
 }
 
 /** Full transcript of a past session, parsed into ordered turns for reading. */
+/** Changes when the transcript does; null when there is none. One `stat`. */
+export function transcriptStamp(projectDir: string, sessionId: string): Promise<string | null> {
+  return invoke('transcript_stamp', { projectDir, sessionId });
+}
+
 export function readTranscript(projectDir: string, sessionId: string): Promise<TranscriptTurn[]> {
   return invoke('read_transcript', { projectDir, sessionId });
 }

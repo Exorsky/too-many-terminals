@@ -52,8 +52,7 @@ pub struct AppSettings {
     pub jira_prompt_templates: BTreeMap<String, String>,
     /// Project directories pinned to the project rail, in the user's order.
     pub pinned_projects: Vec<String>,
-    /// Show the recap section in the tab strip, left of Split. Off: no
-    /// section, no model calls. Defaults to true.
+    /// Show the recap in its tab. Off: no recaps, no model calls. Defaults to true.
     pub recap_enabled: bool,
     /// Use the summary Claude Code writes into the transcript when you come
     /// back. Free: nothing is called. Defaults to true.

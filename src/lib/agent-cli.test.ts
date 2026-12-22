@@ -18,7 +18,7 @@ const other = tab('other', { status: 'requires_response', statusDetail: 'Permiss
 const qwen = tab('qwen', { agent: 'qwen' });
 const tabs = [me, mine, other, qwen, tab('old', { archived: true }), tab('shell', { kind: 'zsh' as Tab['kind'] })];
 
-const ask = (tabId: string, op: 'list' | 'todo' | 'recap' | 'access', data: Record<string, unknown> = {}, all = tabs) =>
+const ask = (tabId: string, op: 'list' | 'todo' | 'recap' | 'search' | 'access', data: Record<string, unknown> = {}, all = tabs) =>
   answerCli({ tabId, op, data }, all) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 beforeEach(() => resetTasksForTest());
@@ -31,6 +31,17 @@ describe('tmt list', () => {
     expect(sessions[1]).toMatchObject({ openedByYou: true, state: 'working', doing: 'running pnpm test' });
     expect(sessions[2]).toMatchObject({ state: 'needs the person', asking: 'Permission · git push' });
     expect(ask('me', 'list', { all: true }).sessions).toHaveLength(5);
+  });
+});
+
+describe('tmt search', () => {
+  it('names the hits for a Claude session, and is closed to a Qwen one', () => {
+    const { sessions } = ask('me', 'search');
+    expect(sessions).toContainEqual({ session: 'me', name: 'me', sessionId: 'sess-me', you: true });
+    expect(sessions).toContainEqual({ session: 'old', name: 'old', sessionId: 'sess-old', you: false });
+    expect(ask('qwen', 'search').error).toMatch(/Qwen/);
+    const child = tab('child', { parentId: 'qwen' });
+    expect(ask('child', 'search', {}, [...tabs, child]).error).toMatch(/Qwen/);
   });
 });
 

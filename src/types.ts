@@ -73,8 +73,6 @@ export interface Tab {
   dormant?: boolean;
   /** Absolute file path — set only for kind === 'file'. */
   path?: string;
-  /** True when a file tab has unsaved editor changes. */
-  dirty?: boolean;
   /** User-pinned to the sidebar's Pinned section, independent of folder or status. */
   pinned?: boolean;
   /** HEAD of the session's repo when it started: what the Changes panel's
@@ -353,7 +351,7 @@ export interface AppSettings {
   jiraPromptTemplates?: Record<string, string>;
   /** Project directories pinned to the project rail, in the user's order. */
   pinnedProjects?: string[];
-  /** Show the recap: its line in the tab strip and its tab. Off: no recaps,
+  /** Show the recap in its tab. Off: no recaps,
    *  no model calls. */
   recapEnabled: boolean;
   /** Use the summary Claude Code writes into the transcript when you come
