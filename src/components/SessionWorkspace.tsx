@@ -146,15 +146,12 @@ export default function SessionWorkspace({
               className={cn('absolute overflow-hidden outline-none', rect && 'flex flex-col', t !== 'claude' && t !== 'shell' && 'bg-card')}
               onMouseDownCapture={() => onAction({ type: 'focus', tab: t })}
             >
-              {/* With several shells the focused one says so itself. */}
-              {focused && !(t === 'shell' && shells.length > 1) && (
-                <span data-focus-line className="absolute inset-x-0 top-0 z-10 h-0.5 bg-primary pointer-events-none" />
-              )}
               {/* A shell's own header is the Shell view's. */}
               {up.length > 1 && t !== 'shell' && (
                 <ViewMenu tab={t} view={view} canPlace={canPlace} onAction={onAction}>
                   <div
                     data-view-header
+                    data-focused={focused || undefined}
                     draggable
                     title={`Drag to move ${name(t)}`}
                     onDragStart={(e) => {
@@ -170,7 +167,7 @@ export default function SessionWorkspace({
                       focused ? 'text-foreground' : 'text-muted-foreground',
                     )}
                   >
-                    <GripVertical size={11} className="shrink-0 text-muted-foreground" />
+                    <GripVertical size={11} className={cn('shrink-0', focused ? 'text-primary' : 'text-muted-foreground')} />
                     <span className="truncate">{name(t)}</span>
                     <button
                       type="button"

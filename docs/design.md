@@ -433,10 +433,11 @@ With one terminal on screen, which one has the keyboard is never a question.
 With four, it is the only question that matters — in a text editor a misplaced
 keystroke lands in an undoable buffer, here it lands in a live Claude session.
 
-The answer is **subtraction, not addition**. A 2px `primary` line runs along the
-top of the focused view and under its tab, two ends of one statement, and nowhere
-else; its name is bright and the others' are muted. The other open tabs are
-*raised*, not orange. A lone view has no line: there is nothing to tell apart.
+The answer is **subtraction, not addition**. The focused view's name is bright, in
+its header and on its tab, and its header's grip is `primary`; the others' are
+muted. A 2px `primary` line along the view and another under its tab came first,
+and two lines a few pixels apart read as noise. The other open tabs are *raised*,
+not orange. A lone view has no mark: there is nothing to tell apart.
 
 The alternatives were both additions that this system forbids: a border or ring
 around the terminal wraps a thing in its own tinted bordered card (the rule

@@ -90,11 +90,11 @@ export default function ShellGrid({ session, view, visible, focused, canPlace, o
             className="absolute flex flex-col min-w-0 min-h-0 overflow-hidden"
             onMouseDownCapture={() => onAction({ type: 'focusShell', n })}
           >
-            {active && several && <span data-focus-line className="absolute inset-x-0 top-0 z-10 h-0.5 bg-primary" />}
             {(several || beside) && (
             <ViewMenu tab="shell" view={view} canPlace={canPlace} onAction={onAction}>
             <div
               data-shell-header
+              data-focused={active || undefined}
               draggable={renaming !== n}
               title={several ? `Drag to move ${name}` : 'Drag to move Shell'}
               onDragStart={(e) => {
@@ -111,7 +111,7 @@ export default function ShellGrid({ session, view, visible, focused, canPlace, o
                 active ? 'text-foreground' : 'text-muted-foreground',
               )}
             >
-              <GripVertical size={11} className="shrink-0 text-muted-foreground" />
+              <GripVertical size={11} className={cn('shrink-0', active ? 'text-primary' : 'text-muted-foreground')} />
               {renaming === n ? (
                 <input
                   autoFocus

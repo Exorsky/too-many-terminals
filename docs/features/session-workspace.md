@@ -47,8 +47,8 @@ it and Transcript at full height on the right is three views and two seams.
   up, a click gives it the keyboard.
 - **⌥-click** (Alt-click) opens it beside and replaces nothing. It shares the other
   views' room before Claude's, in the first place that fits.
-- **Every view on screen has its tab raised**; the one with the keyboard also has a
-  2px primary line, on its tab and along its own top.
+- **Every view on screen has its tab raised**; the one with the keyboard has the
+  brighter name, on its tab and its header, and a primary grip in the header.
 - **×** at the strip's right end goes back to Claude alone.
 
 **Headers.** With two or more views up each has a 24px header: grip, name, ×. The ×

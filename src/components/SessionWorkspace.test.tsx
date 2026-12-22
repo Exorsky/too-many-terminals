@@ -80,9 +80,8 @@ describe('the strip', () => {
     fireEvent.click(tab('Claude'));
     expect(open()).toEqual(['claude', 'shell']);
     expect(screen.getByTestId('term-s').dataset.focused).toBe('true');
-    expect(document.querySelectorAll('[data-focus-tab]')).toHaveLength(1);
-    expect(tab('Claude').querySelector('[data-focus-tab]')).not.toBeNull();
-    expect(view('claude').querySelector('[data-focus-line]')).not.toBeNull();
+    expect(document.querySelectorAll('[data-focused]:is([data-view-header], [data-shell-header])')).toHaveLength(1);
+    expect(view('claude').querySelector('[data-view-header][data-focused]')).not.toBeNull();
   });
 
   it('works from the keyboard', () => {

@@ -20,7 +20,7 @@ export const tabKey = (i: number) => (IS_MAC ? `⌘${i + 1}` : `Ctrl+Shift+${i +
 /** The session's own tabs: Claude · Transcript · Shell · Changes · Files ·
  *  Recap · Details. A click shows a view, ⌥-click opens it beside, a drag puts
  *  it anywhere. Every view on screen has its tab raised; the one with the
- *  keyboard also has the primary line its view has. No × on a tab: these views
+ *  keyboard has the brighter name, as its header does. No × on a tab: these views
  *  always live here. See docs/features/session-workspace.md. */
 export default function SessionTabs({ session, view, name, changes, dragging, canPlace, onAction, onDrag, onDropped, leading, trailing }: {
   session: Tab;
@@ -105,7 +105,6 @@ export default function SessionTabs({ session, view, name, changes, dragging, ca
               )}
             >
               {dropAt?.before === t && line}
-              {several && view.focus === t && <span data-focus-tab className="absolute inset-x-1.5 bottom-0 h-0.5 rounded-full bg-primary" />}
               <GripVertical size={10} className="absolute left-px opacity-0 group-hover:opacity-100 text-muted-foreground pointer-events-none" />
               {Icon
                 ? <Icon size={12} className="shrink-0" />
