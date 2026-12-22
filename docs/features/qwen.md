@@ -137,8 +137,8 @@ shape rather than colour because Claude's brand orange reads as the
 
 - **Sidebar rows and the command palette** tag every agent session, but only
   once a Qwen session exists. A Claude-only list looks as it always did.
-- **The session tab strip and Project Home** tag Qwen sessions.
-- **The pane tab** names the model ("Basalt", "openai/gpt-5"), not the CLI
+- **The title bar and Project Home** tag Qwen sessions.
+- **Its tab** (where Claude's says Claude) names the model ("Basalt", "openai/gpt-5"), not the CLI
   (`agentLabel`).
 - **Notifications** read "<model> · <name>", because they're read away from the app.
 - **The inspector** has Agent (with the server's short name, the part of its
@@ -162,6 +162,10 @@ reusing someone else's work.
 - **On by default** when another agent session is already live in that
   project. Two sessions in one folder is exactly when agents edit the same
   files.
+- **Only in a git repo.** A project folder outside any repo (the existing git
+  status says so) doesn't show the checkbox, the same as the Inbox. `worktree.rs`
+  refuses it too, before git runs, so `tmt start --branch` there gets
+  "<folder> is not a git repository" rather than git's own message.
 - **`.env`** is read from the project (`env_dir`), because a worktree has none
   of its own (it's git-ignored). Installed dependencies (`node_modules`…)
   aren't copied: the agent installs them.

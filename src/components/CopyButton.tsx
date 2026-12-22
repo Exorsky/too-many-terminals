@@ -3,10 +3,11 @@ import { Check, Copy } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 /** Copies `text` to the clipboard and flips to a check for a beat. Used for
- *  per-turn copy and the bar/toolbar "Copy all". */
-export default function CopyButton({ text, label, className }: {
+ *  per-turn copy and "Copy all". `iconOnly` moves the label to the tooltip. */
+export default function CopyButton({ text, label, iconOnly = false, className }: {
   text: string;
   label: string;
+  iconOnly?: boolean;
   className?: string;
 }) {
   const [done, setDone] = useState(false);
@@ -27,6 +28,8 @@ export default function CopyButton({ text, label, className }: {
   return (
     <button
       onClick={(e) => { e.stopPropagation(); copy(); }}
+      aria-label={iconOnly ? label : undefined}
+      title={iconOnly ? label : undefined}
       className={cn(
         'inline-flex items-center gap-1.5 text-[12px] rounded-md border px-2 py-1 cursor-pointer font-inherit transition-colors',
         done
@@ -36,7 +39,7 @@ export default function CopyButton({ text, label, className }: {
       )}
     >
       {done ? <Check size={12} /> : <Copy size={12} />}
-      {done ? 'Copied' : label}
+      {!iconOnly && (done ? 'Copied' : label)}
     </button>
   );
 }

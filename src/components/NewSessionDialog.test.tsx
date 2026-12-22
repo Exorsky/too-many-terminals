@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('@/lib/ipc');
 
 import * as ipc from '@/lib/ipc';
+import { resetGitForTest } from '@/lib/git';
 import { clearIssueCache } from '@/lib/jira';
 import { patchSettings, resetSettingsForTest } from '@/lib/settings-store';
 import type { Tab } from '@/types';
@@ -19,6 +20,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   resetSettingsForTest();
   clearIssueCache();
+  resetGitForTest();
+  vi.mocked(ipc.gitStatus).mockResolvedValue({
+    root: '/p', branch: 'main', head: null, upstream: null, ahead: 0, behind: 0, files: [],
+  });
   vi.mocked(ipc.saveSettings).mockResolvedValue();
   vi.mocked(ipc.jiraIssue).mockResolvedValue({
     key: 'ITA-7', summary: 'Rotate cert', status: 'Open', statusCategory: 'new',
@@ -155,11 +160,20 @@ describe('New session with Qwen', () => {
     expect(onStart).toHaveBeenCalledWith('/p', 'claude', '', undefined, { agent: 'claude', worktree: false });
   });
 
-  it('ticks "Own branch" when another session is already live in that project', () => {
+  it('ticks "Own branch" when another session is already live in that project', async () => {
     const onStart = renderPlain([tab('a', 'busy')]);
-    expect(screen.getByRole('checkbox')).toBeChecked();
+    expect(await screen.findByRole('checkbox')).toBeChecked();
     fireEvent.click(screen.getByRole('button', { name: 'Start session' }));
     expect(onStart).toHaveBeenCalledWith('/p', 'claude', '', undefined, { agent: 'claude', worktree: true });
+  });
+
+  it('offers no branch in a folder outside any git repo, even with a session live there', async () => {
+    vi.mocked(ipc.gitStatus).mockResolvedValue(null);
+    const onStart = renderPlain([tab('a', 'busy')]);
+    await waitFor(() => expect(ipc.gitStatus).toHaveBeenCalledWith('/p'));
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Start session' }));
+    expect(onStart).toHaveBeenCalledWith('/p', 'claude', '', undefined, { agent: 'claude', worktree: false });
   });
 
   it('offers no branch in the Inbox — there is no repo to branch', () => {

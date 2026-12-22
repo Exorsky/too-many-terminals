@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import type { PathInfo } from '@/lib/ipc';
 import { clickPathLink, findPaths, hidePathCard, outermost, showPathCard, statPaths, type PathMatch, type PathTarget } from '@/lib/path-links';
 import { useSettings } from '@/lib/settings-store';
@@ -60,7 +60,7 @@ function PathSpan({ target, children }: { target: PathTarget; children: string }
 /** Plain text — a tool call's command line — with the paths in it that exist
  *  on disk as links: hover for the card, click pins it, ⌘-click opens. The
  *  same detector and existence check as the terminal (see path-links.md). */
-export default function PathText({ text, cwd }: { text: string; cwd?: string }) {
+function PathText({ text, cwd }: { text: string; cwd?: string }) {
   const { pathLinksEnabled } = useSettings();
   const base = cwd && pathLinksEnabled ? (commandCwd(text) ?? cwd) : null;
   const found = useMemo(() => (base ? candidates(text) : []), [text, base]);
@@ -90,3 +90,5 @@ export default function PathText({ text, cwd }: { text: string; cwd?: string }) 
   parts.push(text.slice(at));
   return <>{parts}</>;
 }
+
+export default memo(PathText);

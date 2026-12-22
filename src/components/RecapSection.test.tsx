@@ -4,7 +4,8 @@ import { render, screen, fireEvent, waitFor, cleanup } from '@testing-library/re
 vi.mock('@/lib/ipc');
 
 import * as ipc from '@/lib/ipc';
-import RecapSection from './RecapSection';
+import { useState, type ComponentProps } from 'react';
+import RecapSectionImpl from './RecapSection';
 import type { RecapPrefs } from '@/lib/recap';
 import type { Recap, SessionRecap, Tab } from '@/types';
 
@@ -26,10 +27,24 @@ const recap: Recap = {
   turns: 6, model: 'Haiku', at: '',
 };
 
-// An open panel is remembered per session: shut it, so tests start alike.
+// The app's right side: remembers per session whether its Recap tab is up,
+// and the tab's body exists only while it is.
+const openIn = new Set<string>();
+function RecapSection(props: Omit<ComponentProps<typeof RecapSectionImpl>, 'open' | 'onOpen'>) {
+  const id = props.tab?.id ?? '';
+  const [open, setOpen] = useState(openIn.has(id));
+  // Stands in for the tab.
+  const toggle = () => setOpen((o) => { openIn[o ? 'delete' : 'add'](id); return !o; });
+  return (
+    <>
+      <button onClick={toggle}>Recap</button>
+      <RecapSectionImpl {...props} open={open} onOpen={toggle} slot={open ? props.slot : null} />
+    </>
+  );
+}
+
 afterEach(() => {
-  const close = screen.queryByRole('button', { name: 'Close recap' });
-  if (close) fireEvent.click(close);
+  openIn.clear();
   cleanup();
 });
 beforeEach(() => {
@@ -38,11 +53,11 @@ beforeEach(() => {
 });
 
 describe('RecapSection', () => {
-  it('shows the now line and open topics; the panel has the whole recap', async () => {
+  it('shows the whole recap in its tab, and nothing before that', async () => {
     vi.mocked(ipc.sessionRecap).mockResolvedValue({ recap, away: null, turns: 6 } satisfies SessionRecap);
     render(<RecapSection tab={tab} slot={document.body} prefs={prefs} />);
-    expect(await screen.findByText('Model picker works; tests pass')).toBeTruthy();
-    expect(screen.getByText('2 topics')).toBeTruthy();
+    await waitFor(() => expect(ipc.sessionRecap).toHaveBeenCalled());
+    expect(screen.queryByText('Model picker works; tests pass')).toBeNull();
     expect(ipc.refreshRecap).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: /Recap/ }));
@@ -55,7 +70,7 @@ describe('RecapSection', () => {
     vi.mocked(ipc.sessionRecap).mockResolvedValue({ recap: { ...recap, turns: 4 }, away: null, turns: 6 });
     vi.mocked(ipc.refreshRecap).mockResolvedValue({ ...recap, now: 'Recap designed' });
     render(<RecapSection tab={tab} slot={document.body} prefs={prefs} />);
-    expect(await screen.findByText('Recap designed')).toBeTruthy();
+    await waitFor(() => expect(ipc.refreshRecap).toHaveBeenCalled());
     expect(ipc.refreshRecap).toHaveBeenCalledWith('t1', 'claude', 'D:/p', 's1', 'haiku', false, '', false);
 
     fireEvent.click(screen.getByRole('button', { name: /Recap/ }));
@@ -68,7 +83,7 @@ describe('RecapSection', () => {
     vi.mocked(ipc.refreshRecap).mockResolvedValue({ ...recap, now: 'Caught up' });
     const lazy = { ...prefs, recapOwn: 'onOpen' as const };
     const { rerender } = render(<RecapSection tab={{ ...tab, status: 'working' }} slot={document.body} prefs={lazy} />);
-    expect(await screen.findByText('Model picker works; tests pass')).toBeTruthy();
+    await waitFor(() => expect(ipc.sessionRecap).toHaveBeenCalledTimes(1));
     rerender(<RecapSection tab={tab} slot={document.body} prefs={lazy} />); // the turn ends
     await waitFor(() => expect(ipc.sessionRecap).toHaveBeenCalledTimes(2));
     expect(ipc.refreshRecap).not.toHaveBeenCalled();
@@ -105,15 +120,16 @@ describe('RecapSection', () => {
   it('waits out a permission prompt: the turn is not over', async () => {
     vi.mocked(ipc.sessionRecap).mockResolvedValue({ recap: { ...recap, turns: 4 }, away: null, turns: 6 });
     render(<RecapSection tab={{ ...tab, status: 'requires_response' }} slot={document.body} prefs={prefs} />);
+    fireEvent.click(screen.getByRole('button', { name: /Recap/ }));
     expect(await screen.findByText('Model picker works; tests pass')).toBeTruthy();
     expect(ipc.refreshRecap).not.toHaveBeenCalled();
   });
 
-  it('a failed first recap shows, rather than leaving no section', async () => {
+  it('a failed first recap says why', async () => {
     vi.mocked(ipc.sessionRecap).mockResolvedValue({ recap: null, away: null, turns: 2 });
     vi.mocked(ipc.refreshRecap).mockRejectedValue('no model nope in ~/.qwen/settings.json');
     render(<RecapSection tab={tab} slot={document.body} prefs={prefs} />);
-    expect(await screen.findByText('couldn’t write one')).toBeTruthy();
+    await waitFor(() => expect(ipc.refreshRecap).toHaveBeenCalled());
     fireEvent.click(screen.getByRole('button', { name: /Recap/ }));
     expect((await screen.findByRole('alert')).textContent).toContain('no model nope');
   });
@@ -224,18 +240,27 @@ describe('RecapSection', () => {
         fireEvent.click(await screen.findByRole('button', { name: /Recap/ }));
         expect(await screen.findByText('A read-only tool.')).toBeTruthy();
         expect(screen.queryByRole('button', { name: /^Ask about/ })).toBeNull();
-        fireEvent.click(screen.getByRole('button', { name: 'Close recap' }));
+        fireEvent.click(screen.getByRole('button', { name: /Recap/ }));
         cleanup();
       }
     });
   });
 
-  it('is absent with nothing to say, and when switched off', async () => {
+  it('a press inside it says so: the tab it is drawn in never hears of it', async () => {
+    vi.mocked(ipc.sessionRecap).mockResolvedValue({ recap, away: null, turns: 6 });
+    const onFocus = vi.fn();
+    render(<RecapSection tab={tab} slot={document.body} prefs={prefs} onFocus={onFocus} />);
+    fireEvent.click(screen.getByRole('button', { name: /Recap/ }));
+    fireEvent.mouseDown(await screen.findByText('Picker lists your models'));
+    expect(onFocus).toHaveBeenCalled();
+  });
+
+  it('says so with nothing to recap, and when switched off', async () => {
     vi.mocked(ipc.sessionRecap).mockResolvedValue({ recap: null, away: null, turns: 0 });
-    const { container, rerender } = render(<RecapSection tab={tab} slot={document.body} prefs={prefs} />);
-    await waitFor(() => expect(ipc.sessionRecap).toHaveBeenCalled());
-    expect(container.innerHTML).toBe('');
+    const { rerender } = render(<RecapSection tab={tab} slot={document.body} prefs={prefs} />);
+    fireEvent.click(screen.getByRole('button', { name: /Recap/ }));
+    expect(await screen.findByText('Nothing to recap yet.')).toBeTruthy();
     rerender(<RecapSection tab={tab} slot={document.body} prefs={{ ...prefs, recapEnabled: false }} />);
-    expect(container.innerHTML).toBe('');
+    expect(screen.getByText(/Recaps are off/)).toBeTruthy();
   });
 });

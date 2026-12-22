@@ -1,10 +1,10 @@
 # Home screen
 
-> **Also a tab.** Click the usage meter in the title bar and the logbook opens as
-> its own tab at the leading edge of the session strip, beside whatever you have
-> open — not only when nothing is. See [usage-meter.md](usage-meter.md).
+> **Also from the usage meter.** Click it in the title bar, then *Open the logbook*:
+> the same screen, over the session you were in, with × to go back. See
+> [usage-meter.md](usage-meter.md).
 
-What fills the terminal pane when no tab is open. Instead of a line of grey
+What fills the main area when no session is on screen. Instead of a line of grey
 text, Home draws a **metrics dashboard built from your own session history** —
 a quiet readout of how much you've worked and what Claude did, in the app's own
 dark/monospace vocabulary. Everything is read locally from the transcripts

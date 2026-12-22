@@ -3,8 +3,8 @@ import * as ipc from '@/lib/ipc';
 import { getSettings, loadSettings, patchSettings, resetSettingsForTest, DEFAULT_SETTINGS } from './settings-store';
 
 /** Fields added after these fixtures were written. */
-const { agentControl, newTabPosition, pathLinksEnabled, jiraEnabled, jiraBaseUrl, jiraProjectKeys, jiraTokenVar, recapEnabled, recapUseAwaySummary, watchingStatus, limitedStatus, recapOwn, recapDetail, recapModel, recapLanguage, recapTopics, providers } = DEFAULT_SETTINGS;
-const NEW_DEFAULTS = { agentControl, newTabPosition, pathLinksEnabled, jiraEnabled, jiraBaseUrl, jiraProjectKeys, jiraTokenVar, recapEnabled, recapUseAwaySummary, watchingStatus, limitedStatus, recapOwn, recapDetail, recapModel, recapLanguage, recapTopics, providers };
+const { agentControl, pathLinksEnabled, jiraEnabled, jiraBaseUrl, jiraProjectKeys, jiraTokenVar, recapEnabled, recapUseAwaySummary, watchingStatus, limitedStatus, recapOwn, recapDetail, recapModel, recapLanguage, recapTopics, providers, newSessionKeepsView, claudeBar } = DEFAULT_SETTINGS;
+const NEW_DEFAULTS = { agentControl, pathLinksEnabled, jiraEnabled, jiraBaseUrl, jiraProjectKeys, jiraTokenVar, recapEnabled, recapUseAwaySummary, watchingStatus, limitedStatus, recapOwn, recapDetail, recapModel, recapLanguage, recapTopics, providers, newSessionKeepsView, claudeBar };
 
 vi.mock('@/lib/ipc');
 
@@ -20,12 +20,12 @@ describe('settings-store', () => {
     vi.mocked(ipc.loadSettings).mockResolvedValue({ selectedThemeId: 'amber' } as never);
     const loaded = await loadSettings();
     expect(loaded.selectedThemeId).toBe('amber');
-    expect(loaded.showMarkdownToggle).toBe(true);
+    expect(loaded.claudeBar).toBe(true);
   });
 
   it('loads exactly once even if called concurrently', async () => {
     vi.mocked(ipc.loadSettings).mockResolvedValue({
-      selectedThemeId: 'default', customThemes: [], showMarkdownToggle: true, notificationsEnabled: true, autoSleepMinutes: 15, usageRefreshSeconds: 60, compactList: false, ...NEW_DEFAULTS,
+      selectedThemeId: 'default', customThemes: [], notificationsEnabled: true, autoSleepMinutes: 15, usageRefreshSeconds: 60, compactList: false, ...NEW_DEFAULTS,
     });
     await Promise.all([loadSettings(), loadSettings(), loadSettings()]);
     expect(ipc.loadSettings).toHaveBeenCalledOnce();
@@ -33,13 +33,13 @@ describe('settings-store', () => {
 
   it('merges a patch over current settings without dropping other fields', () => {
     patchSettings({ selectedThemeId: 'violet' });
-    patchSettings({ showMarkdownToggle: false });
+    patchSettings({ compactList: false });
     // The theme write and the pref write both survive.
     expect(getSettings().selectedThemeId).toBe('violet');
-    expect(getSettings().showMarkdownToggle).toBe(false);
+    expect(getSettings().compactList).toBe(false);
     // Persisted the full merged object each time.
     expect(ipc.saveSettings).toHaveBeenLastCalledWith(
-      expect.objectContaining({ selectedThemeId: 'violet', showMarkdownToggle: false }),
+      expect.objectContaining({ selectedThemeId: 'violet', compactList: false }),
     );
   });
 });

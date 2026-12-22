@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { askPrompt, forkable, forkOf, forkPrompt, isUnresolvedCopy, lineBehind, needsRefresh, nowLine, recapKey, type RecapPrefs } from './recap';
+import { askPrompt, forkable, forkOf, forkPrompt, isUnresolvedCopy, needsRefresh, recapKey, type RecapPrefs } from './recap';
 import type { Recap, RecapTopic, SessionRecap, Tab } from '@/types';
 
 const prefs: RecapPrefs = {
@@ -62,11 +62,6 @@ describe('an explained recap', () => {
     expect(needsRefresh(done(3, 3), explain, false, 'asked')).toBe(false);
     expect(needsRefresh(done(4, 3), explain, false, 'asked')).toBe(true);
   });
-  it('the strip says how far behind its line is', () => {
-    expect(lineBehind(done(5, 3), explain)).toBe(2);
-    expect(lineBehind(view(5, 3, 5), explain)).toBe(0); // Claude's newer summary speaks
-    expect(lineBehind(null, explain)).toBe(0);
-  });
 });
 
 describe('askPrompt', () => {
@@ -77,19 +72,6 @@ describe('askPrompt', () => {
     expect(p).not.toContain('\n');
     expect(p.length).toBeLessThan(500);
     expect(askPrompt('steps', 'a', '')).toContain('the language I write in');
-  });
-});
-
-describe('nowLine', () => {
-  it('the newer of the two recaps speaks', () => {
-    expect(nowLine(view(3, 3, 2), prefs)).toBe('Fixing the hook');
-    expect(nowLine(view(4, 2, 4), prefs)).toBe('Built the picker.');
-    expect(nowLine(view(4, 2, 4), { ...prefs, recapUseAwaySummary: false })).toBe('Fixing the hook');
-  });
-
-  it('nothing to say is null, so the section hides', () => {
-    expect(nowLine(null, prefs)).toBeNull();
-    expect(nowLine(view(2), prefs)).toBeNull();
   });
 });
 

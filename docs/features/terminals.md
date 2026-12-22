@@ -1,10 +1,5 @@
 # Terminals
 
-> The tab strip described here is now **per pane** — the window can hold up to
-> four, each with its own strip and active tab. The app-wide `barTabIds` list is
-> gone; a pane's `tabIds` is its strip. See [panes.md](panes.md).
-
-
 ## The session list
 
 One shape in every scope: the [project rail](#the-project-rail) picks **all sessions**, the
@@ -39,7 +34,10 @@ In **All sessions** a row's second line names its project; inside one project it
 
 If none of a project's sessions is on screen when you pick it, the main area shows the
 project's page (`ProjectHome.tsx`): New Claude session / Shell / Open folder and the three
-most recent sessions to pick up. It goes away as soon as a session opens.
+most recent sessions to pick up. It goes away as soon as a session opens. The open
+session's views stay mounted underneath, so their box is its own stacking context
+(`isolate`): xterm's layers carry z-indexes of their own, and without it its transparent link
+canvas sat over the page and took every click.
 
 This replaced "going into" a project: the sidebar switched to a mode with a tinted header in
 the project's colour, a 2px stripe, `‹ All`, its own ⋯, the folder path and a filter, while
@@ -147,7 +145,7 @@ New items. `ProjectMenuItems` is the one list both places render.
 
 ## Starting a session
 
-The dashed **`+`** in the sidebar header, ⌘N, or the `+` at the start of the tab strip opens
+The dashed **`+`** in the sidebar header, ⌘N, or the `+` in the title bar while the sidebar is hidden opens
 the New session dialog, pointed at the scope the rail has selected. ⌘N twice starts Claude
 there. A session can be:
 
@@ -181,13 +179,13 @@ stays, so where you are and where you can go are still one click away.
 ## The session menu
 
 Everything you can do to one session is one menu, `SessionMenu.tsx`: **Edit…**, **Pin**,
-**Move to project…**, **Create To-Do…**, **Open beside current**, **Open directory**,
+**Move to project…**, **Create To-Do…**, **Take off screen** (the session on screen; it keeps running), **Open directory**,
 **Open in VS Code** and **Export session…** (Claude sessions with a transcript), **Archive**,
 **Close session**. It opens from:
 
 - the ⋯ that appears on a sidebar row's hover, or a right-click on the row;
-- the ▾ on the current session tab, or a right-click on any tab;
-- ⋯ in the session details panel's header.
+- the ▾ beside the session's name in the title bar, or a right-click there;
+- ⋯ in the Details tab's header.
 
 The actions themselves are one `SessionActions` object built in `App.tsx`. There used to be
 three hand-kept copies — the row's ⋯, a ⋯ at the tab strip's end, and an Actions list in the
@@ -263,5 +261,4 @@ uses too: overlay, titled header with ✕, body, footer bar and the two footer b
 Manual PTY verification checklist: docs/development.md.
 
 See also: [workspace persistence](workspace-persistence.md) for how open tabs survive
-an app restart, and [file explorer](file-explorer.md) for `TabBar` — the strip above the
-content pane holding every tab you've gone into (sessions, shells and files).
+an app restart, and [session workspace](session-workspace.md) for the session's own tabs.

@@ -48,6 +48,22 @@ format) is kept current as work lands, not reconstructed at release time:
   cutting a release from the commits since the last version tag:
   `git log vX.Y.Z..HEAD --oneline --no-merges`, grouped the same way.
 
+## Branches: features gather in a release branch
+
+Several updates ship together, not one release per feature:
+
+- `main` holds only released code: every commit on it is a tagged version.
+- `release/X.Y` (e.g. `release/0.38`) is the next release, cut from `main`.
+  Each feature or fix is a `feat/…` / `fix/…` branch off `release/X.Y`, merged
+  back into it with `--no-ff` once done (`Merge branch 'feat/…': <what it does>`).
+  Its `CHANGELOG.md` line goes under `## [Unreleased]` as usual. CI runs on
+  every push to `release/**`.
+- When the batch is ready, cut the release (below) on `release/X.Y`, merge it
+  into `main` with `--no-ff`, and tag that merge commit. Then open the next
+  `release/X.Y` from `main`.
+- An urgent fix that can't wait: `fix/…` off `main`, released as a patch
+  (`vX.Y.Z+1`) the same way, then merged into the open `release/X.Y` too.
+
 ## Release process (SemVer)
 
 Version source of truth: `src-tauri/tauri.conf.json` → `version`.

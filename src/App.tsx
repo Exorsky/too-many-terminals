@@ -1,19 +1,17 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
-import { BarChart3, PanelLeft, PanelRight, Search } from 'lucide-react';
+import { BarChart3, PanelLeft, Plus, Search, X } from 'lucide-react';
 import CommandPalette from '@/components/CommandPalette';
-import FileExplorerPanel, { FilesEdge } from '@/components/FileExplorerPanel';
+import TranscriptView from '@/components/TranscriptView';
 import HomeScreen from '@/components/HomeScreen';
-import PaneFile from '@/components/PaneFile';
-import PaneTabs from '@/components/PaneTabs';
-import SessionTabs from '@/components/SessionTabs';
+import { OpenFiles, SessionChanges, SessionFiles } from '@/components/SessionReading';
+import SessionTitle from '@/components/SessionTitle';
+import { shellPty } from '@/components/ShellGrid';
 import IssueCard from '@/components/IssueCard';
 import PathCard from '@/components/PathCard';
 import JiraView from '@/components/JiraView';
-import DiffView from '@/components/DiffView';
-import { refreshGit } from '@/lib/git';
+import { refreshGit, useGitStatus } from '@/lib/git';
 import { jiraOn } from '@/lib/jira';
 import UsageMeter from '@/components/UsageMeter';
-import PaneDropZones from '@/components/PaneDropZones';
 import SessionHistoryPanel from '@/components/SessionHistoryPanel';
 import SessionInspector from '@/components/SessionInspector';
 import SessionReader from '@/components/SessionReader';
@@ -27,14 +25,8 @@ import SettingsView, { type SettingsCategory } from '@/components/SettingsView';
 import TaskInspector from '@/components/TaskInspector';
 import TodoView from '@/components/TodoView';
 import RecapSection from '@/components/RecapSection';
-import SessionControls, { type MarkdownView, type SessionMode, type SplitDirection } from '@/components/SessionControls';
 import { disposeTerminal, focusTerminal, terminalCache, trimScrollback, writeToTerminal } from '@/components/terminalCache';
 import * as ipc from '@/lib/ipc';
-import { isPaneDrag, FILE_MIME, TAB_MIME, VIEW_MIME, type FileDragPayload, type ViewDragPayload } from '@/lib/dnd';
-import {
-  activeContent, contentKey, findPane, paneRect, panesOf, seamBands, sessionContent,
-  visibleSessionIds, type Edge, type Pane, type PaneContent,
-} from '@/lib/panes';
 import {
   agentOf, bySessionOrder, learnSessionNames, limitedDetail, restoreTab, shellPtyId, toSavedTab, UNNAMED_QWEN, UNNAMED_SESSION,
 } from '@/lib/sessions';
@@ -43,7 +35,9 @@ import { getSettings, patchSettings, useSettings } from '@/lib/settings-store';
 import { forkPrompt, isUnresolvedCopy, recapKey, type ForkMode } from '@/lib/recap';
 import { agentNote, answerCli, startRefusal, staysAwake } from '@/lib/agent-cli';
 import { addTask, linkSession, loadTasks, updateTask, useTasks } from '@/lib/tasks';
-import { activeTabId, askDetail, currentLayout, initialTabsState, sessionModeOf, tabsReducer } from '@/lib/tabs';
+import { askDetail, currentView, initialTabsState, tabsReducer } from '@/lib/tabs';
+import { arrangementOf, isShown, loadLastArrangement, saveLastArrangement, tabsOf, type OpenFile, type ViewAction } from '@/lib/session-view';
+import { leavesOf } from '@/lib/split-tree';
 import { useDragValue } from '@/lib/use-drag-value';
 import { cn, folderName, ICON_BUTTON } from '@/lib/utils';
 import { projectHue } from '@/types';
@@ -79,40 +73,6 @@ const IS_MAC = typeof navigator !== 'undefined' && /Mac/i.test(navigator.userAge
 
 const MIN_SIDEBAR = 220;
 const MAX_SIDEBAR = 400;
-
-/** Would splitting this pane off what's being dragged leave it with nothing?
- *  Then there is no split to make — the pane would empty and collapse straight
- *  back. Only true when that tab is the pane's *only* tab. */
-function splitWouldEmpty(pane: Pane, content: PaneContent | null | undefined): boolean {
-  return !!content && pane.contents.length === 1
-    && contentKey(pane.contents[0]) === contentKey(content);
-}
-
-/** What a drag is carrying, as pane content. Three sources, one shape: a
- *  sidebar row sends a bare session id (meaning its Claude view), a tool tab
- *  sends the session/tool pair, and the file explorer sends a path. */
-function readDragContent(dt: DataTransfer): PaneContent | null {
-  const view = dt.getData(VIEW_MIME);
-  if (view) {
-    try {
-      const { sessionId, tool } = JSON.parse(view) as ViewDragPayload;
-      return { kind: 'session', sessionId, tool };
-    } catch {
-      return null; // a malformed payload can only come from another app
-    }
-  }
-  const file = dt.getData(FILE_MIME);
-  if (file) {
-    try {
-      const { dir, path } = JSON.parse(file) as FileDragPayload;
-      return { kind: 'file', dir, path };
-    } catch {
-      return null;
-    }
-  }
-  const sessionId = dt.getData(TAB_MIME);
-  return sessionId ? sessionContent(sessionId) : null;
-}
 
 /** Wraps text in the terminal's bracketed-paste markers, so a multi-line block
  *  lands in Claude Code's prompt as one paste instead of one submitted line per
@@ -173,7 +133,7 @@ function useSessionHistory(dirs: string[], refreshKey: number) {
 }
 
 export default function App() {
-  const [state, dispatch] = useReducer(tabsReducer, initialTabsState);
+  const [state, dispatch] = useReducer(tabsReducer, initialTabsState, (s) => ({ ...s, last: loadLastArrangement() }));
   const [shellOptions, setShellOptions] = useState<ShellOption[]>([]);
   const [projects, setProjects] = useState<string[]>([]);
   // Session id → name, accumulated from every session that ever carried a real
@@ -207,41 +167,23 @@ export default function App() {
   const newDefaultDirRef = useRef<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [sidebarWidth, setSidebarWidth] = useState(268);
-  const [inspectorOpen, setInspectorOpen] = useState(false);
-  // Three states, not two. `peek` lays the explorer over the grid instead of
-  // beside it, which is the whole point: docking it is a layout change, so
-  // every open and close resizes every terminal on screen. An overlay costs
-  // none of that — and peeking is what you do to grab one file and go.
-  const [filesMode, setFilesMode] = useState<'hidden' | 'peek' | 'pinned'>('hidden');
-  const [filesWidth, setFilesWidth] = useState(260);
-  const filesPanelRef = useRef<HTMLDivElement>(null);
-  const filesPinned = filesMode === 'pinned';
   const [focusMode, setFocusMode] = useState(false);
-  // The logbook (HomeScreen's usage dashboard) as a tab of its own, opened from
-  // the usage meter. Not a session, so it lives here rather than in the tabs
-  // reducer: `logbookOpen` keeps it on the strip, `onLogbook` puts it on screen.
-  const [logbookOpen, setLogbookOpen] = useState(false);
+  // The logbook (HomeScreen's usage dashboard), opened from the usage meter:
+  // a screen over the session you were in, left by its × or by any session.
   const [onLogbook, setOnLogbook] = useState(false);
+  /** The workspace's content area: what fits in it depends on its size. */
+  const viewsRef = useRef<HTMLDivElement>(null);
+  const viewsSize = () => viewsRef.current?.getBoundingClientRect();
+  /** A file opened with no session on screen; shown in Home's place. */
+  const [homeFile, setHomeFile] = useState<OpenFile | null>(null);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
   const [historyKey, setHistoryKey] = useState(0);
 
   // --- per-session view state ---------------------------------------------
-  // Which tool is showing is a property of the *pane*, not of the session —
-  // that is what lets one pane show Claude while another shows the same
-  // session's shell. It lives in `state.layout`.
-  const [mdTabs, setMdTabs] = useState<Map<string, SessionMode>>(new Map());
-  const setSessionMode = (tabId: string, mode: SessionMode) => setMdTabs((prev) => {
-    const next = new Map(prev);
-    if (mode === 'terminal') next.delete(tabId);
-    else next.set(tabId, mode);
-    return next;
-  });
   /** The turn a recap's topic asked the transcript to show. */
   const [goTo, setGoTo] = useState<{ tabId: string; turn: number } | null>(null);
-  /** The column right of the session, where its Recap panel goes. */
+  /** The Recap tab, where RecapSection puts the recap. */
   const [recapSlot, setRecapSlot] = useState<HTMLElement | null>(null);
-  const [mdView, setMdView] = useState<MarkdownView>('rendered');
-  const [splitDirection, setSplitDirection] = useState<SplitDirection>('right');
 
   useEffect(() => {
     ipc.listShells().then(setShellOptions).catch(() => {});
@@ -249,11 +191,10 @@ export default function App() {
     void loadTasks();
   }, []);
 
-  const currentTabId = onLogbook ? null : activeTabId(state);
-  const layout = currentLayout(state);
-  const newTabPositionRef = useRef(settings.newTabPosition);
-  newTabPositionRef.current = settings.newTabPosition;
-  const activeTab = state.tabs.find((t) => t.id === currentTabId) ?? null;
+  const currentTabId = onLogbook ? null : state.current;
+  const freshRef = useRef(false);
+  freshRef.current = !settings.newSessionKeepsView;
+  const activeTab = state.tabs.find((t) => t.id === state.current) ?? null;
   // Forks of the active session's recap: a topic already taken to a session
   // links to it in the Recap panel instead of offering Fork again.
   const activeRecapId = activeTab ? recapKey(activeTab)?.sessionId : null;
@@ -263,7 +204,7 @@ export default function App() {
   const jiraActive = jiraOn(settings);
   // Jira switched off while My issues is up: back to the sessions.
   useEffect(() => { if (view === 'jira' && !jiraActive) setView('sessions'); }, [view, jiraActive]);
-  /** The panes are on screen: Sessions, and not covered by the logbook tab. */
+  /** The session is on screen: not covered by another view or the logbook. */
   const onGrid = onSessions && !onLogbook;
 
   // Every directory that might hold a transcript we care about: the open
@@ -306,7 +247,9 @@ export default function App() {
       // A kill we issued for sleep — swallow it; the session lives on dormant.
       if (sleepingRef.current.delete(tabId)) return;
       // A session's shell tool exiting is not the session exiting.
-      if (tabId.includes('::shell')) { spawnedRef.current.delete(tabId); return; }
+      // It stays marked as spawned: its last output is there to read until you
+      // close it, and looking at it must not start another.
+      if (tabId.includes('::shell')) return;
       dispatch({ type: 'exited', tabId });
     });
     return () => { unlisten.then((fn) => fn()); };
@@ -458,7 +401,7 @@ export default function App() {
 
   /** Spawns a session's shell tool: a second pty in the same directory, with
    *  no session record of its own. Idempotent via the same `spawnedRef`. */
-  const startShell = useCallback((tab: Tab, n?: number) => {
+  const startShell = useCallback((tab: Tab, n: number) => {
     const id = shellPtyId(tab.id, n);
     if (spawnedRef.current.has(id)) return;
     const shell = shellOptions[0];
@@ -508,6 +451,8 @@ export default function App() {
         submit?: boolean;
         /** Open it without switching to it — an agent opened it, not you. */
         background?: boolean;
+        /** Start with the agent alone, whatever the last arrangement. */
+        alone?: boolean;
         /** The session whose agent opened this one. */
         parentId?: string;
         /** A fork of a recap topic; `copy` starts it as a copy of
@@ -533,7 +478,7 @@ export default function App() {
       };
       if (opts.prompt) pendingPromptRef.current.set(tab.id, opts.prompt);
       if (opts.prompt && opts.submit) submitPromptRef.current.add(tab.id);
-      dispatch(opts.background ? { type: 'add', tab, select: false } : { type: 'add', tab, at: newTabPositionRef.current });
+      dispatch(opts.background ? { type: 'add', tab, select: false } : { type: 'add', tab, fresh: opts.alone || freshRef.current });
       // Where the repo stood when this session began — "This session" in the
       // Changes panel is everything after it. Outside a repo: nothing.
       void Promise.resolve().then(() => ipc.gitHead(atCwd)).then((oid) => { if (oid) dispatch({ type: 'gitStart', tabId: tab.id, oid }); }).catch(() => {});
@@ -547,6 +492,7 @@ export default function App() {
       setReaderTarget(null);
       setProjectHome(false);
       setOnLogbook(false);
+      setHomeFile(null);
       startPty(tab);
       return tab;
     },
@@ -564,7 +510,7 @@ export default function App() {
     dir: string | null, kind: NewSessionKind = 'claude', name = '', prompt?: string,
     agentOpts: NewSessionAgent = { agent: lastAgent(), model: lastQwenModel() ?? undefined },
     /** `note` goes before the prompt, but not into a branch named from it. */
-    extra: { submit?: boolean; background?: boolean; parentId?: string; note?: string } = {},
+    extra: { submit?: boolean; background?: boolean; parentId?: string; note?: string; cwd?: string } = {},
   ): Promise<Tab | undefined> => {
     // "Own branch": the session runs in a worktree of the project on a branch
     // of its own, filed under the project all the same — see docs/features/qwen.md.
@@ -579,7 +525,7 @@ export default function App() {
         return;
       }
     }
-    const cwd = worktree?.path ?? dir ?? await ipc.createScratchDir(crypto.randomUUID().slice(0, 8)).catch(() => null);
+    const cwd = worktree?.path ?? extra.cwd ?? dir ?? await ipc.createScratchDir(crypto.randomUUID().slice(0, 8)).catch(() => null);
     if (!cwd) return;
 
     if (kind === 'shell') {
@@ -590,12 +536,11 @@ export default function App() {
 
     // A name given up front sticks: the auto-namer only names unnamed sessions.
     const tab = spawnSessionAt(cwd, 'claude', null, name || (agentOpts.agent === 'qwen' ? UNNAMED_QWEN : UNNAMED_SESSION), {
-      projectDir: dir, prompt: prompt && `${extra.note ?? ''}${prompt}`, agent: agentOpts.agent, model: agentOpts.model, worktree, ...extra,
+      projectDir: dir, prompt: prompt && `${extra.note ?? ''}${prompt}`, agent: agentOpts.agent, model: agentOpts.model, worktree, alone: kind === 'both', ...extra,
     });
-    // "Claude + Shell" is the layout decided up front: the second pane is put
-    // there now rather than being something you go and add afterwards.
-    // SessionWorkspace spawns the shell's pty as soon as its pane mounts.
-    if (kind === 'both') dispatch({ type: 'splitShell', edge: 'right' });
+    // "Claude + Shell" is the layout decided up front: the Shell tab is beside
+    // Claude from the start rather than something you go and add afterwards.
+    if (kind === 'both') dispatch({ type: 'view', action: { type: 'beside', tab: 'shell' }, size: viewsSize() });
     return tab;
   }, [spawnSessionAt, shellOptions, dispatch]);
 
@@ -623,7 +568,7 @@ export default function App() {
       try {
         const tab = await newSession(dir, 'claude', req.name ?? '', req.prompt,
           { agent: req.agent, model: req.model ?? undefined, worktree: req.branch },
-          { submit: true, background: true, parentId: parent.id, note: agentNote(parent) });
+          { submit: true, background: true, parentId: parent.id, note: agentNote(parent), cwd: req.cwd ?? undefined });
         if (!tab) return reply({ error: 'couldn’t open the session' });
         openedRef.current.push(tab);
         return reply({ session: tab.id, agent: req.agent, branch: tab.worktree?.branch ?? null, cwd: tab.cwd });
@@ -693,7 +638,7 @@ export default function App() {
       setProjects(ws.projects);
       setSessionNames(ws.sessionNames ?? {});
       for (const saved of ws.tabs) {
-        dispatch({ type: 'add', tab: restoreTab(saved), select: false });
+        dispatch({ type: 'add', tab: restoreTab(saved), select: false, view: saved.view });
       }
     }).catch(() => {}).finally(() => {
       if (!cancelled) setWorkspaceLoaded(true);
@@ -709,14 +654,28 @@ export default function App() {
 
   // Persist the workspace (debounced) once the initial load has finished —
   // otherwise this would overwrite the saved state with the empty pre-load one.
+  // Compared first: `tabs` changes with every status, which isn't saved, and
+  // would both write the same file again and keep putting a real change off.
+  const savedRef = useRef('');
+  const saveTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(saveTimer.current), []);
   useEffect(() => {
     if (!workspaceLoaded) return;
-    const timer = setTimeout(() => {
-      const tabs = state.tabs.filter((t) => !t.exited && t.kind !== 'file').map(toSavedTab);
-      ipc.saveWorkspace({ projects, collapsed: !sidebarOpen, tabs, sessionNames }).catch(() => {});
+    const tabs = state.tabs.filter((t) => !t.exited && t.kind !== 'file').map((t) => {
+      const view = state.views[t.id];
+      return { ...toSavedTab(t), ...(view ? { view: arrangementOf(view) } : {}) };
+    });
+    const workspace = { projects, collapsed: !sidebarOpen, tabs, sessionNames };
+    const json = JSON.stringify(workspace);
+    if (json === savedRef.current) return;
+    savedRef.current = json;
+    clearTimeout(saveTimer.current);
+    saveTimer.current = setTimeout(() => {
+      ipc.saveWorkspace(workspace).catch(() => { savedRef.current = ''; });
     }, SAVE_DEBOUNCE_MS);
-    return () => clearTimeout(timer);
-  }, [workspaceLoaded, state.tabs, projects, sidebarOpen, sessionNames]);
+  }, [workspaceLoaded, state.tabs, state.views, projects, sidebarOpen, sessionNames]);
+
+  useEffect(() => { saveLastArrangement(state.last); }, [state.last]);
 
   // --- projects -----------------------------------------------------------
 
@@ -756,6 +715,7 @@ export default function App() {
     setReaderTarget(null);
     setProjectHome(false);
     setOnLogbook(false);
+    setHomeFile(null);
     // An agent session whose process has ended (killed with the app, `/exit`,
     // a crash) shows only its last words — "resume with claude --resume …".
     // Opening it resumes it in place instead, as History does: back to
@@ -765,7 +725,7 @@ export default function App() {
       spawnedRef.current.delete(tabId);
       dispatch({ type: 'sleep', tabId });
     }
-    dispatch({ type: 'select', tabId, at: newTabPositionRef.current });
+    dispatch({ type: 'select', tabId, fresh: freshRef.current });
   }, [dispatch]);
 
   // A removed project can't stay the scope, or the sidebar would show an
@@ -779,12 +739,12 @@ export default function App() {
    *  sidebar that says this one would be the confusion P3 exists to remove. */
   const handleScopeChange = useCallback((next: string) => {
     setScopeRaw(next);
-    const current = state.tabs.find((t) => t.id === activeTabId(state));
+    const current = state.tabs.find((t) => t.id === state.current);
     setProjectHome(next !== ALL && !(current && inScope(current, next)));
     setShowSettings(false); setShowArchive(false); setReaderTarget(null); setView('sessions');
   }, [state]);
 
-  /** Kill every shell a session has open — its own and each split's. */
+  /** Kill every shell a session has open. */
   const killShells = useCallback((tabId: string) => {
     for (const id of [...spawnedRef.current]) {
       if (!id.startsWith(`${tabId}::shell`)) continue;
@@ -833,12 +793,6 @@ export default function App() {
     pendingPromptRef.current.delete(tabId);
     submitPromptRef.current.delete(tabId);
     killShells(tabId);
-    setMdTabs((prev) => {
-      if (!prev.has(tabId)) return prev;
-      const next = new Map(prev);
-      next.delete(tabId);
-      return next;
-    });
     dispatch({ type: 'close', tabId });
     if (tab?.worktree && tab.projectDir) void dropWorktree(tab.projectDir, tab.worktree);
   }, [dispatch, state.tabs, killShells, dropWorktree]);
@@ -979,19 +933,12 @@ export default function App() {
 
   // --- visibility, waking, auto-sleep -------------------------------------
 
-  /** Every session with a live terminal on screen — one per pane, not just the
-   *  focused one. A session reading its transcript full-screen is excluded: its
-   *  terminal is hidden and needs no live process behind it. */
-  const visible = useMemo(() => {
-    if (!onSessions || onLogbook) return new Set<string>();
-    const ids = visibleSessionIds(layout);
-    for (const id of ids) {
-      const tab = state.tabs.find((t) => t.id === id);
-      if (!tab || tab.archived) { ids.delete(id); continue; }
-      if (sessionModeOf(tab, mdTabs, settings.showMarkdownToggle) === 'markdown') ids.delete(id);
-    }
-    return ids;
-  }, [onSessions, onLogbook, layout, state.tabs, mdTabs, settings.showMarkdownToggle]);
+  /** The session on screen, whichever of its views is up: it is awake, and it
+   *  can say it needs you right there (the dot, the bar). */
+  const visible = useMemo(
+    () => new Set(onGrid && activeTab && !activeTab.archived ? [activeTab.id] : []),
+    [onGrid, activeTab],
+  );
   visibleTabIdsRef.current = visible;
 
   useEffect(() => {
@@ -1029,14 +976,52 @@ export default function App() {
     return () => clearInterval(timer);
   }, [sleepOffScreen]);
 
+  // Its shells: each number in the Shell tab gets its pty once.
+  const activeView = activeTab ? currentView(state) : null;
+  const shellTree = activeView?.shells.tree ?? null;
+  useEffect(() => {
+    if (!activeTab) return;
+    for (const n of leavesOf(shellTree)) if (n > 0) startShell(activeTab, n);
+  }, [activeTab, shellTree, startShell]);
+
   // --- keyboard -----------------------------------------------------------
 
-  const openRef = useRef(state.open);
-  openRef.current = state.open;
   /** Keyboard navigation, read through a ref by the one key listener:
    *  'settings', 'waiting' (the session that most recently started waiting
    *  on you — cmux's "jump to latest unread"), or a session id. */
   const keyNavRef = useRef<(target: string) => void>(() => {});
+  /** Does something in the workspace on screen, then gives the keyboard to the
+   *  terminal that should have it: a click on a tab leaves it on the tab. */
+  const act = useCallback((action: ViewAction) => {
+    dispatch({ type: 'view', action, size: viewsSize() });
+    // Pressing the mouse in a view already put the keyboard there, maybe in a
+    // field of its own; a seam moves on every pointer move.
+    if (/^(resize|resizeShells|reorder)$/.test(action.type)) return;
+    const pressed = action.type === 'focus' || action.type === 'focusShell';
+    requestAnimationFrame(() => {
+      // A press on a header lands on the panel itself, and its terminal must get the keys.
+      if (!pressed || document.activeElement?.matches('[role=tabpanel]')) refocusRef.current();
+    });
+  }, [dispatch]);
+  const refocusRef = useRef<() => void>(() => {});
+  refocusRef.current = () => {
+    if (!onGrid || !activeTab || !activeView) return;
+    if (activeView.focus === 'claude') focusTerminal(activeTab.id);
+    else if (activeView.focus === 'shell') focusTerminal(shellPty(activeTab.id, activeView.shells.focused));
+    else {
+      // Off the terminal, so keys scroll what you opened; not out of a field in it.
+      const panel = viewsRef.current?.querySelector<HTMLElement>(`[data-view="${activeView.focus}"]`);
+      if (panel && !panel.contains(document.activeElement)) panel.focus({ preventScroll: true });
+    }
+  };
+  /** The same, from the key listener: only with the session on screen. A digit picks a tab. */
+  const viewKeyRef = useRef<(action: ViewAction | number) => void>(() => {});
+  viewKeyRef.current = (what) => {
+    if (!onGrid || projectPage || !activeView) return;
+    if (typeof what !== 'number') { act(what); return; }
+    const tab = tabsOf(activeView)[what - 1];
+    if (tab) act({ type: 'show', tab });
+  };
   keyNavRef.current = (target) => {
     if (target === 'settings') { setShowSettings(true); setShowArchive(false); setReaderTarget(null); return; }
     if (target === 'waiting') {
@@ -1066,21 +1051,23 @@ export default function App() {
       // memory outlives a release note.
       else if (key === 'k' || (key === 'p' && e.shiftKey)) { e.preventDefault(); setPaletteOpen((v) => !v); }
       else if (key === 'b' && !e.shiftKey) { e.preventDefault(); setSidebarOpen((v) => !v); }
-      else if (key === 'i' && !e.shiftKey) { e.preventDefault(); setInspectorOpen((v) => !v); }
+      else if (key === 'i' && !e.shiftKey) { e.preventDefault(); viewKeyRef.current({ type: 'toggle', tab: 'details' }); }
       else if (key === 'f' && e.shiftKey) { e.preventDefault(); setFocusMode((v) => !v); }
       // Terminal-standard splits. On macOS ⌘ never reaches the pty; elsewhere
       // Ctrl+D is EOF, so the split lives on Ctrl+Shift+D instead.
       else if (key === 'd' && (IS_MAC ? e.metaKey : e.shiftKey)) {
         e.preventDefault();
         const down = IS_MAC ? e.shiftKey : e.altKey;
-        dispatch({ type: 'splitShell', edge: down ? 'bottom' : 'right' });
+        viewKeyRef.current({ type: 'newShell', edge: down ? 'bottom' : 'right' });
       }
       else if (key === ',' && !e.shiftKey) { e.preventDefault(); keyNavRef.current('settings'); }
       else if (key === 'u' && e.shiftKey) { e.preventDefault(); keyNavRef.current('waiting'); }
-      // ⌘1…9 picks a tab by position — ⌘1 is the newest when tabs open on the left.
-      else if (IS_MAC && e.metaKey && !e.shiftKey && /^[1-9]$/.test(e.key)) {
-        const id = openRef.current[Number(e.key) - 1];
-        if (id) { e.preventDefault(); keyNavRef.current(id); }
+      // ⌘1…7 picks one of the session's tabs. Elsewhere Ctrl+digit is a control
+      // character the terminal needs (Ctrl+4 is SIGQUIT), so it takes Shift
+      // too, which changes `key` to the symbol: read the physical key.
+      else if (IS_MAC ? e.metaKey && !e.shiftKey : e.shiftKey) {
+        const digit = /^Digit([1-7])$/.exec(e.code)?.[1] ?? (/^[1-7]$/.test(e.key) ? e.key : null);
+        if (digit) { e.preventDefault(); viewKeyRef.current(Number(digit)); }
       }
     };
     window.addEventListener('keydown', onKey, true);
@@ -1101,163 +1088,50 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [focusMode]);
 
-  // A peek closes on losing focus — Escape or a click outside — and never on
-  // the pointer leaving. Reaching a file deep in the tree walks the cursor past
-  // the panel's edges, and a mouseleave rule would cancel the errand halfway.
-  useEffect(() => {
-    if (filesMode !== 'peek') return;
-    // A menu opened from the tree (Show in Finder) is portaled outside the
-    // panel. Treating a click on it as "outside" unmounted the tree — and the
-    // menu with it — before the item could fire; Escape in it closed the whole
-    // panel instead of just the menu.
-    const menuOpen = () => document.querySelector('[role="menu"]') !== null;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !menuOpen()) setFilesMode('hidden'); };
-    const onDown = (e: PointerEvent) => {
-      const target = e.target as Element | null;
-      if (target?.closest('[data-files-panel]') || target?.closest('[data-files-edge]')) return;
-      if (target?.closest('[role="menu"]')) return;
-      setFilesMode('hidden');
-    };
-    document.addEventListener('keydown', onKey);
-    // Capture, so a click that opens something else still dismisses first.
-    document.addEventListener('pointerdown', onDown, true);
-    return () => {
-      document.removeEventListener('keydown', onKey);
-      document.removeEventListener('pointerdown', onDown, true);
-    };
-  }, [filesMode]);
-
-  const [draggingFilesSeam, startFilesSeam] = useDragValue(
-    (e) => {
-      const panel = filesPanelRef.current;
-      if (!panel) return null;
-      return panel.getBoundingClientRect().right - e.clientX;
-    },
-    (width) => setFilesWidth(Math.min(480, Math.max(200, width))),
-  );
-
   const [draggingSidebar, startSidebarSeam] = useDragValue(
     (e) => e.clientX,
     (x) => setSidebarWidth(Math.min(MAX_SIDEBAR, Math.max(MIN_SIDEBAR, x))),
   );
 
-  // --- the pane grid ------------------------------------------------------
+  // --- the session's workspace --------------------------------------------
 
-  const focusedPaneContent = activeContent(findPane(layout, layout.focusedPaneId));
-  const gridRef = useRef<HTMLDivElement>(null);
-  const panes = panesOf(layout.grid).length;
-
-  // What's being dragged right now, if anything — one window listener rather
-  // than a flag threaded through every drag source. The drop zones only mount
-  // while this is set, so they never sit between the pointer and a terminal.
-  //
-  // `dragstart` must be BUBBLE phase: React attaches its handlers at the root
-  // container, so a source only calls `setData` as the event bubbles, and a
-  // capture-phase listener here would read an empty `types`.
-  const [drag, setDrag] = useState<PaneContent | null>(null);
-  const dragging = drag !== null;
-  useEffect(() => {
-    const onStart = (e: DragEvent) => {
-      if (!e.dataTransfer || !isPaneDrag(e.dataTransfer.types)) return;
-      setDrag(readDragContent(e.dataTransfer));
-    };
-    const onEnd = () => setDrag(null);
-    window.addEventListener('dragstart', onStart);
-    window.addEventListener('dragend', onEnd, true);
-    return () => {
-      window.removeEventListener('dragstart', onStart);
-      window.removeEventListener('dragend', onEnd, true);
-    };
-  }, []);
-
-  /** A view dropped on a pane: an edge splits it off, the centre shows it in
-   *  that pane instead. `splitPane` degrades to a plain show when the pane has
-   *  no room, so there is nothing to check for here. */
-  const handleDropView = useCallback((content: PaneContent, paneId: string, zone: Edge | 'center') => {
-    setDrag(null);
-    setFilesMode((m) => (m === 'peek' ? 'hidden' : m));
-    const pane = findPane(layout, paneId);
-    // Splitting a pane off the very thing it is showing would empty it and
-    // collapse it right back — the same pane, a new id, and its terminal
-    // remounted for nothing.
-    if (zone !== 'center' && pane && splitWouldEmpty(pane, content)) return;
-    dispatch(zone === 'center'
-      ? { type: 'showIn', content, paneId }
-      : { type: 'splitTo', content, paneId, edge: zone });
-  }, [layout, dispatch]);
-
-  /** "Put this on the workspace", with no question about where. The menus use
-   *  this; drag is for when you care about the geometry. */
-  const addToWorkspace = useCallback((content: PaneContent) => {
+  /** Opens a file in the session's Files tab, or on Home with no session up. */
+  const openFile = useCallback((dir: string, path: string) => {
     setView('sessions');
     setShowSettings(false);
     setShowArchive(false);
-    setFilesMode((m) => (m === 'peek' ? 'hidden' : m));
-    dispatch({ type: 'addToWorkspace', content });
-  }, [dispatch]);
+    setReaderTarget(null);
+    setProjectHome(false);
+    setOnLogbook(false);
+    if (state.current) dispatch({ type: 'view', action: { type: 'openFile', file: { dir, path } }, size: viewsSize() });
+    else setHomeFile({ dir, path });
+  }, [state.current, dispatch]);
 
-  const [draggingCol, startColSeam] = useDragValue(
-    (e) => {
-      const g = gridRef.current;
-      if (!g) return null;
-      const r = g.getBoundingClientRect();
-      return (e.clientX - r.left) / r.width;
-    },
-    (frac) => dispatch({ type: 'seam', axis: 'col', frac }),
-  );
-  const [draggingRow, startRowSeam] = useDragValue(
-    (e) => {
-      const g = gridRef.current;
-      if (!g) return null;
-      const r = g.getBoundingClientRect();
-      return (e.clientY - r.top) / r.height;
-    },
-    (frac) => dispatch({ type: 'seam', axis: 'row', frac }),
-  );
+  /** × on a shell ends it, asking first if a command runs in it. A shell session's own shell is the session, so that
+   *  asks first, like any other way of closing one. */
+  const closeShell = useCallback(async (tabId: string, n: number, name: string) => {
+    if (n === 0) { void handleClose(tabId); return; }
+    const id = shellPtyId(tabId, n);
+    if (await ipc.ptyBusy(id).catch(() => false) && !await confirmAction({
+      title: `End ${name}?`,
+      body: 'A command is still running in it. Ending the shell stops it.',
+      confirmLabel: 'End shell',
+    })) return;
+    ipc.killPty(id);
+    disposeTerminal(id);
+    spawnedRef.current.delete(id);
+    // Its own session's: you may be in another by the time you answer.
+    dispatch({ type: 'view', tabId, action: { type: 'closeShell', n }, size: viewsSize() });
+    requestAnimationFrame(() => refocusRef.current());
+  }, [handleClose, dispatch]);
 
-  // An L-shaped grid splits only one of its rows, so the vertical seam has to
-  // stop at the row that isn't split (and vice versa).
-  const bands = seamBands(layout.grid);
-  const colSeamShown = bands.vertical[0] || bands.vertical[1];
-  const rowSeamShown = bands.horizontal[0] || bands.horizontal[1];
-
-  /** How many panes each open tab holds, for the strip's badge. */
-  const paneCounts = useMemo(() => {
-    const out: Record<string, number> = {};
-    for (const id of state.open) {
-      const l = state.layouts[id];
-      if (l) out[id] = panesOf(l.grid).length;
-    }
-    return out;
-  }, [state.open, state.layouts]);
-  const activeCanRead = settings.showMarkdownToggle && activeTab?.kind === 'claude' && !!activeTab.resumeSessionId;
-  const activeMode = sessionModeOf(activeTab, mdTabs, settings.showMarkdownToggle);
-
-  /** Close one view. A split's shell is *gone* when its pane closes — like
-   *  closing a split in any terminal — while Claude, Files or another
-   *  session's view only leave the screen. */
-  const handleCloseView = useCallback((key: string) => {
-    for (const p of layout.panes) {
-      const c = p.contents.find((x) => contentKey(x) === key);
-      if (c?.kind === 'session' && c.tool === 'shell' && c.n) {
-        const id = shellPtyId(c.sessionId, c.n);
-        ipc.killPty(id);
-        disposeTerminal(id);
-        spawnedRef.current.delete(id);
-      }
-    }
-    dispatch({ type: 'closeView', key });
-  }, [layout, dispatch]);
-
+  const activeCanRead = activeTab?.kind === 'claude' && !!activeTab.resumeSessionId;
   const selectedTask = tasks.find((t) => t.id === selectedTaskId) ?? null;
   const linkedTasks = useMemo(
     () => (currentTabId ? tasks.filter((t) => t.sessionIds.includes(currentTabId)) : []),
     [tasks, currentTabId],
   );
   const sessions = useMemo(() => state.tabs.filter((t) => t.kind !== 'file'), [state.tabs]);
-  /** Which file the explorer should mark as open — the focused pane's, if it
-   *  is showing one. */
-  const activeFilePath = focusedPaneContent?.kind === 'file' ? focusedPaneContent.path : null;
   const sidebarShown = sidebarOpen && !focusMode;
   /** The destinations at the foot of the project rail. */
   const nav = {
@@ -1267,11 +1141,14 @@ export default function App() {
     library: () => { setShowArchive((v) => !v); setShowSettings(false); setView('sessions'); },
     settings: () => { setSettingsCategory(undefined); setShowSettings((v) => !v); setShowArchive(false); setView('sessions'); },
   };
-  const inspectorShown = inspectorOpen && !focusMode && activeTab !== null && onSessions;
+  /** The project page is up, over whatever session is on screen. */
+  const projectPage = onSessions && projectHome && scope !== ALL;
+  const activeGit = useGitStatus(onGrid && activeTab ? activeTab.cwd : null);
   const pinnedProjects = settings.pinnedProjects ?? [];
 
+
   /** Everything a session can have done to it — one object, handed to the
-   *  sidebar row, the tab and the inspector, which all open the same menu. */
+   *  sidebar row, the title bar and the inspector, which all open the same menu. */
   const sessionActions: SessionActions = {
     rename: (tabId, name) => dispatch({ type: 'rename', tabId, name }),
     setProject: (tabId, projectDir) => dispatch({ type: 'setProject', tabId, projectDir }),
@@ -1280,10 +1157,7 @@ export default function App() {
       if (tab) dispatch({ type: 'pin', tabId, pinned: !tab.pinned });
     },
     createTask: handleCreateTaskFromSession,
-    openBeside: (tabId) => {
-      const tab = state.tabs.find((t) => t.id === tabId);
-      if (tab) addToWorkspace(sessionContent(tabId, tab.kind === 'claude' ? 'claude' : 'shell'));
-    },
+    hide: (tabId) => dispatch({ type: 'hide', tabId }),
     openDirectory: (dir) => ipc.openDirectory(dir),
     openInVscode: handleOpenInVscode,
     sleep: (tabId) => { void sleepOffScreen(tabId); },
@@ -1299,6 +1173,8 @@ export default function App() {
     importSession: (dir) => { void handleImportSession(dir); },
     remove: (dir) => { void handleRemoveProject(dir); },
   };
+
+  const title = activeTab && <SessionTitle session={activeTab} projects={projects} actions={sessionActions} />;
 
   return (
     <div className="relative flex flex-col h-screen bg-background text-foreground">
@@ -1323,9 +1199,28 @@ export default function App() {
           >
             <PanelLeft size={15} />
           </button>
+          {/* With the sidebar away, so is its New session button. */}
+          {!sidebarOpen && (
+            <button type="button" aria-label="New session" title="New session  ⌘N" className={cn(ICON_BUTTON, 'w-7 h-7')} onClick={() => setNewOpen(true)}>
+              <Plus size={15} />
+            </button>
+          )}
+          {/* Which session you are in. Kept clear of the centred search. */}
+          <div className="flex items-center min-w-0 max-w-[calc(50vw-min(190px,20vw)-140px)]">
+            {onGrid && !projectPage && title}
+            {onSessions && onLogbook && (
+              <div className="flex items-center gap-2 text-[13px] font-semibold">
+                <BarChart3 size={13} className="shrink-0 text-muted-foreground" />
+                Logbook
+                <button type="button" aria-label="Close the logbook" title="Close the logbook" className={cn(ICON_BUTTON, 'w-5 h-5')} onClick={() => setOnLogbook(false)}>
+                  <X size={12} />
+                </button>
+              </div>
+            )}
+          </div>
           {/* The one search: jump to any session or project. Centred on the
               window, not on what's left over, so it doesn't drift as the two
-              ends change width. Where you are is the rail's and the tab's job. */}
+              ends change width. */}
           <button
             type="button"
             aria-label="Search sessions"
@@ -1340,26 +1235,9 @@ export default function App() {
           <div className="ml-auto flex items-center gap-1.5">
             <UsageMeter
               tabs={state.tabs}
-              onOpenLogbook={() => { nav.sessions(); setProjectHome(false); setLogbookOpen(true); setOnLogbook(true); }}
+              onOpenLogbook={() => { nav.sessions(); setProjectHome(false); setOnLogbook(true); }}
               onOpenProviders={() => { setSettingsCategory('providers'); setShowSettings(true); setShowArchive(false); setView('sessions'); }}
             />
-            {/* The window's right edge toggles the window's right panel, as
-                the left corner toggles the left one. */}
-            {onSessions && activeTab && (
-              <>
-                <span className="w-px h-4 bg-border" aria-hidden="true" />
-                <button
-                  type="button"
-                  aria-label="Session details"
-                  aria-pressed={inspectorShown}
-                  title="Session details  ⌘I"
-                  className={cn(ICON_BUTTON, 'w-7 h-7', inspectorShown && 'bg-selected text-foreground')}
-                  onClick={() => setInspectorOpen((v) => !v)}
-                >
-                  <PanelRight size={15} />
-                </button>
-              </>
-            )}
           </div>
         </header>
       )}
@@ -1400,7 +1278,7 @@ export default function App() {
                 projectActions={projectActions}
                 onOpenNewSession={() => setNewOpen(true)}
                 onSelect={handleSelect}
-                onOpenCalls={(id) => { handleSelect(id); setInspectorOpen(true); }}
+                onOpenCalls={(id) => { handleSelect(id); act({ type: 'show', tab: 'details' }); }}
                 modelCalls={approvals.size ? [...modelCalls, ...[...approvals.values()].map((ap): CallRow => ({
                   id: ap.requestId, tabId: ap.tabId, name: ap.name, state: 'waiting', makesImages: false, startedAt: Date.now(), cost: ap.estimate,
                 }))] : modelCalls}
@@ -1416,230 +1294,91 @@ export default function App() {
         )}
 
         <main className="relative flex flex-col flex-1 min-w-0 min-h-0" data-terminal-area>
-          {onSessions && (state.open.length > 0 || logbookOpen) && (
-            <SessionTabs
-              extra={logbookOpen ? {
-                label: 'Logbook',
-                icon: <BarChart3 size={13} className="shrink-0" />,
-                active: onLogbook,
-                onSelect: () => setOnLogbook(true),
-                onClose: () => { setLogbookOpen(false); setOnLogbook(false); },
-              } : null}
-              open={state.open}
-              tabs={state.tabs}
-              current={state.current}
-              paneCounts={paneCounts}
-              onSelect={handleSelect}
-              onHide={(id) => {
-                // A tab's splits go with it — like closing a terminal tab —
-                // so a later split starts a fresh shell, not this one again.
-                killShells(id);
-                dispatch({ type: 'hide', tabId: id });
-              }}
-              onNew={() => setNewOpen(true)}
-              projects={projects}
-              actions={sessionActions}
-              trailing={focusMode || !activeTab ? undefined : (
-                <>
-                  <RecapSection
-                    key={activeTab.id} tab={activeTab} prefs={settings} slot={recapSlot}
-                    onFork={(topic, mode) => handleForkTopic(activeTab, topic, mode)}
-                    forks={recapForks} onOpenFork={handleSelect}
-                    onAsk={(text) => {
-                      // The question goes to the terminal: bring it back if
-                      // another view or the transcript stands in its place.
-                      dispatch({ type: 'addToWorkspace', content: sessionContent(activeTab.id) });
-                      if (activeMode === 'markdown') setSessionMode(activeTab.id, 'terminal');
-                      deliverPrompt(activeTab, text);
-                      focusTerminal(activeTab.id);
-                    }}
-                    onOpenTurn={activeCanRead && activeTab.agent !== 'qwen' ? (turn) => {
-                      if (activeMode === 'terminal') setSessionMode(activeTab.id, 'markdown');
-                      dispatch({ type: 'addToWorkspace', content: sessionContent(activeTab.id) });
-                      setMdView('rendered');
-                      setGoTo({ tabId: activeTab.id, turn });
-                    } : undefined}
-                  />
-                  <SessionControls
-                    canRead={!!activeCanRead}
-                    mode={activeMode}
-                    splitDirection={splitDirection}
-                    onSetMode={(mode) => setSessionMode(activeTab.id, mode)}
-                    onSetSplitDirection={setSplitDirection}
-                    onSplitShell={(edge) => dispatch({ type: 'splitShell', edge })}
-                  />
-                </>
+          {activeTab && activeView && (
+            <SessionWorkspace
+              key={activeTab.id}
+              session={activeTab}
+              view={activeView}
+              box={viewsRef}
+              active={onGrid}
+              changes={activeGit?.files.length ?? 0}
+              claudeBar={settings.claudeBar}
+              onAction={act}
+              onInterrupt={() => dispatch({ type: 'interrupt', tabId: activeTab.id })}
+              onCloseShell={(n) => { void closeShell(activeTab.id, n, activeView.shells.names[n] ?? 'Shell'); }}
+              overClaude={approvals.has(activeTab.id) && (
+                <ApprovalCard approval={approvals.get(activeTab.id)!} onDecide={(d) => decide(approvals.get(activeTab.id)!, d)} />
               )}
+              leading={focusMode && <div className="mr-2 max-w-[40%] min-w-0">{title}</div>}
+              views={{
+                transcript: (
+                  <TranscriptView
+                    session={activeTab}
+                    visible={onGrid && isShown(activeView, 'transcript')}
+                    goTo={goTo?.tabId === activeTab.id ? goTo : undefined}
+                    onWent={() => setGoTo(null)}
+                  />
+                ),
+                changes: (
+                  <SessionChanges
+                    session={activeTab} diff={activeView.diff}
+                    onOpenDiff={(diff) => act({ type: 'openDiff', diff })}
+                    onCloseDiff={() => act({ type: 'closeDiff' })}
+                    onOpenFile={openFile}
+                  />
+                ),
+                files: (
+                  <SessionFiles
+                    session={activeTab} files={activeView.files} visible={onGrid && isShown(activeView, 'files')}
+                    onOpenFile={openFile} onClose={(path) => act({ type: 'closeFile', path })}
+                  />
+                ),
+                recap: <div ref={setRecapSlot} className="flex flex-col flex-1 min-h-0" />,
+                details: (
+                  <SessionInspector
+                    session={activeTab}
+                    projects={projects}
+                    lastUsedAt={activeTab.resumeSessionId ? lastUsed.get(activeTab.resumeSessionId) : undefined}
+                    linkedTasks={linkedTasks}
+                    actions={sessionActions}
+                    onOpenTask={(taskId) => { setSelectedTaskId(taskId); setView('todo'); }}
+                    onWritesSeen={(count) => dispatch({ type: 'writesSeen', tabId: activeTab.id, count })}
+                  />
+                ),
+              }}
             />
           )}
-          <div className="flex flex-1 min-h-0">
-          <div className="relative flex-1 min-w-0">
-          {/* The current tab's panes. A tab is a session; its splits live here,
-              and switching tabs swaps the whole layout. Drag a pane's header
-              onto another pane's edge to re-split, or a sidebar row onto an
-              edge to put another session beside this one. */}
-          {onSessions && onLogbook && (
-            <div className="absolute inset-0 z-10 bg-background">
-              <HomeScreen projects={projects} onAddProject={handleAddProject} onOpenSession={handleResumeSession} />
+          {activeTab?.kind === 'claude' && activeView && (
+            <RecapSection
+              // Not the bare id: the workspace beside it has that key.
+              key={`recap:${activeTab.id}`}
+              tab={activeTab} prefs={settings} slot={recapSlot}
+              open={onGrid && isShown(activeView, 'recap')} onOpen={() => act({ type: 'show', tab: 'recap' })} onFocus={() => act({ type: 'focus', tab: 'recap' })}
+              onFork={(topic, mode) => handleForkTopic(activeTab, topic, mode)}
+              forks={recapForks} onOpenFork={handleSelect}
+              onAsk={(text) => {
+                // The question goes to Claude's input: bring it on screen.
+                act({ type: 'show', tab: 'claude' });
+                deliverPrompt(activeTab, text);
+              }}
+              onOpenTurn={activeCanRead && activeTab.agent !== 'qwen' ? (turn) => {
+                act({ type: 'show', tab: 'transcript' });
+                setGoTo({ tabId: activeTab.id, turn });
+              } : undefined}
+            />
+          )}
+          {onSessions && (onLogbook || !activeTab) && (
+            <div className="absolute inset-0 flex flex-col bg-background">
+              {homeFile && !onLogbook ? (
+                <OpenFiles
+                  files={[homeFile]} active={homeFile.path} visible
+                  onPick={() => {}} onClose={() => setHomeFile(null)} onOpenFile={openFile}
+                />
+              ) : (
+                <HomeScreen projects={projects} onAddProject={handleAddProject} onOpenSession={handleResumeSession} />
+              )}
             </div>
           )}
-          <div
-            ref={gridRef}
-            className={cn('absolute inset-0 grid', !onGrid && 'hidden')}
-            style={{
-              gridTemplateColumns: `${layout.colFrac}fr ${1 - layout.colFrac}fr`,
-              gridTemplateRows: `${layout.rowFrac}fr ${1 - layout.rowFrac}fr`,
-            }}
-          >
-            {panesOf(layout.grid).map((paneId) => {
-              const pane = findPane(layout, paneId);
-              if (!pane) return null;
-              const rect = paneRect(layout.grid, paneId);
-              const focused = paneId === layout.focusedPaneId;
-              const active = activeContent(pane);
-              // A lone pane showing one thing needs no header: the tab above
-              // already says what it is.
-              const header = panes > 1 || pane.contents.length > 1;
-
-              return (
-                <div
-                  key={paneId}
-                  data-pane={paneId}
-                  className={cn(
-                    'relative flex flex-col min-w-0 min-h-0 overflow-hidden',
-                    panes > 1 && 'border-r border-b border-border',
-                  )}
-                  style={{
-                    gridRow: `${rect.row + 1} / span ${rect.rowSpan}`,
-                    gridColumn: `${rect.col + 1} / span ${rect.colSpan}`,
-                  }}
-                  onMouseDownCapture={() => dispatch({ type: 'focusPane', paneId })}
-                >
-                  {header && (
-                    <PaneTabs
-                      contents={pane.contents}
-                      activeKey={pane.activeKey}
-                      tabs={state.tabs}
-                      ownSessionId={state.current}
-                      paneFocused={focused}
-                      onActivate={(key) => dispatch({ type: 'activateTab', paneId, key })}
-                      onClose={handleCloseView}
-                      onDrop={(dropped, beforeKey) =>
-                        dispatch({ type: 'showIn', content: dropped, paneId, beforeKey })}
-                    />
-                  )}
-
-                  <div className="relative flex-1 min-h-0">
-                    {pane.contents.length === 0 ? (
-                      <div className="absolute inset-0">
-                        <HomeScreen projects={projects} onAddProject={handleAddProject} onOpenSession={handleResumeSession} />
-                      </div>
-                    ) : (
-                      // Every tab stays mounted and the inactive ones hide:
-                      // unmounting one would drop its xterm buffer and re-wrap
-                      // the whole scrollback on the way back.
-                      pane.contents.map((content) => {
-                        const key = contentKey(content)!;
-                        const shown = key === contentKey(active);
-                        return (
-                          <div
-                            key={key}
-                            className={cn('absolute inset-0 flex', !shown && 'invisible pointer-events-none')}
-                          >
-                            {content.kind === 'file' ? (
-                              <PaneFile
-                                content={content}
-                                active={onGrid && shown}
-                                onOpenFile={(dir, path) =>
-                                  dispatch({ type: 'showIn', content: { kind: 'file', dir, path }, paneId })}
-                              />
-                            ) : content.kind === 'diff' ? (
-                              <DiffView
-                                dir={content.dir}
-                                path={content.path}
-                                commit={content.commit}
-                                onOpenFile={(dir, path) =>
-                                  dispatch({ type: 'showIn', content: { kind: 'file', dir, path }, paneId })}
-                              />
-                            ) : (
-                              (() => {
-                                const session = state.tabs.find((t) => t.id === content.sessionId);
-                                if (!session) return null;
-                                const approval = approvals.get(session.id);
-                                return (
-                                  <>
-                                  <SessionWorkspace
-                                    session={session}
-                                    tool={content.tool}
-                                    shellN={content.n}
-                                    active={onGrid && shown}
-                                    paneFocused={focused}
-                                    mode={sessionModeOf(session, mdTabs, settings.showMarkdownToggle)}
-                                    splitDirection={splitDirection}
-                                    mdView={mdView}
-                                    onSetMdView={setMdView}
-                                    showMarkdownToggle={settings.showMarkdownToggle}
-                                    goTo={goTo?.tabId === session.id ? goTo : undefined}
-                                    onWent={() => setGoTo(null)}
-                                    onInterrupt={() => dispatch({ type: 'interrupt', tabId: session.id })}
-                                    onNeedShell={() => startShell(session, content.n)}
-                                  />
-                                  {approval && <ApprovalCard approval={approval} onDecide={(d) => decide(approval, d)} />}
-                                  </>
-                                );
-                              })()
-                            )}
-                          </div>
-                        );
-                      })
-                    )}
-                    {dragging && (
-                      <PaneDropZones
-                        canSplit={{
-                          vertical: rect.colSpan > 1 && !splitWouldEmpty(pane, drag),
-                          horizontal: rect.rowSpan > 1 && !splitWouldEmpty(pane, drag),
-                        }}
-                        onDropContent={(dropped, zone) => handleDropView(dropped, paneId, zone)}
-                      />
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-
-            {colSeamShown && (
-              <Seam
-                orientation="vertical"
-                dragging={draggingCol}
-                onStart={startColSeam}
-                className="absolute"
-                style={{
-                  left: `${layout.colFrac * 100}%`,
-                  top: bands.vertical[0] ? 0 : `${layout.rowFrac * 100}%`,
-                  bottom: bands.vertical[1] ? 0 : `${(1 - layout.rowFrac) * 100}%`,
-                }}
-              />
-            )}
-            {rowSeamShown && (
-              <Seam
-                orientation="horizontal"
-                dragging={draggingRow}
-                onStart={startRowSeam}
-                className="absolute"
-                style={{
-                  top: `${layout.rowFrac * 100}%`,
-                  left: bands.horizontal[0] ? 0 : `${layout.colFrac * 100}%`,
-                  right: bands.horizontal[1] ? 0 : `${(1 - layout.colFrac) * 100}%`,
-                }}
-              />
-            )}
-            {(draggingCol || draggingRow) && (
-              <div className={cn('fixed inset-0 z-50', draggingCol ? 'cursor-col-resize' : 'cursor-row-resize')} />
-            )}
-          </div>
-          </div>
-          <div ref={setRecapSlot} className={cn('flex shrink-0 min-h-0', !onGrid && 'hidden')} />
-          </div>
 
           {view === 'jira' && jiraActive && !overlaysUp && (
             <div className="absolute inset-0 flex bg-background">
@@ -1713,74 +1452,13 @@ export default function App() {
           )}
           {showSettings && (
             <div className="absolute inset-0 bg-background">
-              <SettingsView key={settingsCategory} initialCategory={settingsCategory} onOpenFile={(dir, path) => addToWorkspace({ kind: 'file', dir, path })} />
+              <SettingsView key={settingsCategory} initialCategory={settingsCategory} onOpenFile={openFile} />
             </div>
           )}
         </main>
 
-        {inspectorShown && activeTab && (
-          <SessionInspector
-            session={activeTab}
-            projects={projects}
-            lastUsedAt={activeTab.resumeSessionId ? lastUsed.get(activeTab.resumeSessionId) : undefined}
-            linkedTasks={linkedTasks}
-            actions={sessionActions}
-            onClose={() => setInspectorOpen(false)}
-            onOpenTask={(taskId) => { setSelectedTaskId(taskId); setView('todo'); }}
-            onWritesSeen={(count) => dispatch({ type: 'writesSeen', tabId: activeTab.id, count })}
-          />
-        )}
-        {/* The file explorer, back on the right edge where it was. Docked it
-            takes a column; peeked it lays over the grid, which is the mode
-            that matters — you come here to grab one file and drag it into a
-            pane, and the terminal must not rewrap for that. */}
-        {!filesPinned && onSessions && <FilesEdge onPeek={() => setFilesMode('peek')} />}
-        {filesPinned && (
-          <>
-            <Seam
-              orientation="vertical"
-              dragging={draggingFilesSeam}
-              onStart={startFilesSeam}
-              className="relative shrink-0"
-            />
-            <div
-              ref={filesPanelRef}
-              data-files-panel
-              style={{ width: filesWidth }}
-              className="shrink-0 border-l border-border overflow-hidden"
-            >
-              <FileExplorerPanel
-                projects={projects}
-                activePath={activeFilePath}
-                onOpenFile={(dir, path) => addToWorkspace({ kind: 'file', dir, path })}
-                pinned
-                onTogglePin={() => setFilesMode('peek')}
-                session={onSessions ? activeTab : null}
-                onOpenDiff={(dir, path, commit) => addToWorkspace({ kind: 'diff', dir, path, commit })}
-              />
-            </div>
-          </>
-        )}
       </div>
 
-      {filesMode === 'peek' && (
-        <div
-          data-files-panel
-          style={{ width: filesWidth }}
-          className="absolute right-0 top-0 bottom-0 z-40 border-l border-border bg-card overflow-hidden shadow-[-18px_0_34px_-18px_rgba(0,0,0,0.9)]"
-        >
-          <FileExplorerPanel
-            projects={projects}
-            activePath={activeFilePath}
-            onOpenFile={(dir, path) => addToWorkspace({ kind: 'file', dir, path })}
-            pinned={false}
-            onTogglePin={() => setFilesMode('pinned')}
-            session={onSessions ? activeTab : null}
-            onOpenDiff={(dir, path, commit) => addToWorkspace({ kind: 'diff', dir, path, commit })}
-          />
-        </div>
-      )}
-      {draggingFilesSeam && <div className="fixed inset-0 z-50 cursor-col-resize" />}
       {draggingSidebar && <div className="fixed inset-0 z-50 cursor-col-resize" />}
       <CommandPalette
         open={paletteOpen}
@@ -1807,7 +1485,7 @@ export default function App() {
         sessions={sessions}
         onNewSession={(key, summary) => { setNewIssue({ key, summary }); setNewOpen(true); }}
       />
-      <PathCard onOpenFile={(dir, path) => addToWorkspace({ kind: 'file', dir, path })} />
+      <PathCard onOpenFile={openFile} />
       <ConfirmDialog />
       <Notice />
     </div>

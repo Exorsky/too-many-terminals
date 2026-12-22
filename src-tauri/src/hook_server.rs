@@ -336,6 +336,75 @@ fn recaps(app: &AppHandle, sessions: Vec<SessionRef>, full: bool) -> Value {
     json!({ "recaps": list })
 }
 
+/// `tmt search`: the History search, with each hit's session in the app (when
+/// it is there) and where its transcript is. `sessions` is what the frontend
+/// says this caller may see; the caller's own conversation is left out.
+fn search(text: &str, sessions: &[SearchRef]) -> Value {
+    const LIMIT: usize = 20;
+    let Some(root) = crate::session_history::projects_root() else { return json!({ "error": "no home folder" }) };
+    let own = sessions.iter().find(|s| s.you).and_then(|s| s.session_id.as_deref());
+    // One more than the limit for the caller's own, one to know there are more.
+    let mut hits = crate::session_history::search_transcripts(&root, text, LIMIT + 2);
+    hits.retain(|h| Some(h.session_id.as_str()) != own);
+    let more = hits.len() > LIMIT;
+    hits.truncate(LIMIT);
+    let rows: Vec<Value> = hits
+        .iter()
+        .map(|h| {
+            let file = root.join(crate::session_history::encode_project_dir(&h.project_dir)).join(format!("{}.jsonl", h.session_id));
+            let mut row = json!({
+                "project": h.project_dir, "lastActive": h.last_used_iso, "by": h.role,
+                "snippet": h.snippet, "matches": h.match_count, "transcript": file,
+            });
+            if let Some(s) = sessions.iter().find(|s| s.session_id.as_deref() == Some(&h.session_id)) {
+                row["session"] = json!(s.session);
+                row["name"] = json!(s.name);
+            }
+            row
+        })
+        .collect();
+    let mut answer = json!({ "hits": rows });
+    if more {
+        answer["more"] = json!("older ones not shown; a longer phrase narrows it");
+    }
+    answer
+}
+
+/// A session of the app, to name a search hit by.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SearchRef {
+    session: String,
+    name: String,
+    session_id: Option<String>,
+    #[serde(default)]
+    you: bool,
+}
+
+/// A session's last answer. Right after its turn ends the text may still be on
+/// its way to the file, so it is given a few seconds.
+async fn answer_of(path: &std::path::Path) -> Option<String> {
+    for _ in 0..10 {
+        if let Some(text) = std::fs::read_to_string(path).ok().as_deref().and_then(crate::cli::last_reply) {
+            return Some(text);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
+    None
+}
+
+/// How a wait ended, as the caller reads it: a finished turn brings its answer.
+async fn waited(outcome: crate::cli::Outcome, transcript: Option<std::path::PathBuf>) -> Value {
+    let done = outcome == crate::cli::Outcome::Done;
+    let mut reply = serde_json::to_value(outcome).unwrap_or(Value::Null);
+    if let Some(path) = transcript.filter(|_| done) {
+        if let Some(text) = answer_of(&path).await {
+            reply["answer"] = json!(text);
+        }
+    }
+    reply
+}
+
 async fn answer_cli(msg: &HookMessage, app: &AppHandle) -> Value {
     if !crate::commands::agent_control() {
         return json!({ "error": "the person turned this off (Settings › Sessions › Let agents use the app)" });
@@ -369,6 +438,17 @@ async fn answer_cli(msg: &HookMessage, app: &AppHandle) -> Value {
         }
         "cli:list" => ask("list", data).await,
         "cli:todo" => ask("todo", data).await,
+        "cli:search" => {
+            let reply = ask("search", json!({})).await;
+            if reply.get("error").is_some() {
+                return reply;
+            }
+            let sessions: Vec<SearchRef> = serde_json::from_value(reply["sessions"].clone()).unwrap_or_default();
+            let text = data.get("text").and_then(Value::as_str).unwrap_or_default().to_string();
+            tauri::async_runtime::spawn_blocking(move || search(&text, &sessions))
+                .await
+                .unwrap_or_else(|e| json!({ "error": e.to_string() }))
+        }
         "cli:recap" => {
             let full = data.get("session").is_some();
             let reply = ask("recap", data).await;
@@ -387,11 +467,16 @@ async fn answer_cli(msg: &HookMessage, app: &AppHandle) -> Value {
         }
         "cli:wait" => match cli.wait(session) {
             Err(e) => json!({ "error": e }),
-            Ok(Ok(outcome)) => serde_json::to_value(outcome).unwrap_or(Value::Null),
+            Ok(Ok(outcome)) => waited(outcome, target.and_then(|t| transcript_of(app, &t))).await,
             Ok(Err(rx)) => {
                 let secs = data.get("timeout").and_then(Value::as_u64).unwrap_or(crate::cli::DEFAULT_WAIT_SECS);
                 match tokio::time::timeout(std::time::Duration::from_secs(secs), rx).await {
-                    Ok(Ok(outcome)) => serde_json::to_value(outcome).unwrap_or(Value::Null),
+                    Ok(Ok(outcome)) => {
+                        // Asked again: when the wait began, a new session had no file yet.
+                        let now = ask("access", json!({ "session": session, "write": false })).await;
+                        let now = serde_json::from_value::<SessionRef>(now).ok();
+                        waited(outcome, now.and_then(|t| transcript_of(app, &t))).await
+                    }
                     Ok(Err(_)) => json!({ "error": "the app stopped waiting" }),
                     Err(_) => json!({ "outcome": "timeout" }),
                 }
@@ -420,16 +505,10 @@ async fn answer_cli(msg: &HookMessage, app: &AppHandle) -> Value {
         }
         "cli:read" => match target.and_then(|t| transcript_of(app, &t)) {
             None => json!({ "error": format!("no transcript for session {session} yet") }),
-            Some(path) => {
-                // Right after `wait`, the answer may still be on its way to the file.
-                for _ in 0..10 {
-                    if let Some(text) = std::fs::read_to_string(&path).ok().as_deref().and_then(crate::cli::last_reply) {
-                        return json!({ "text": text });
-                    }
-                    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-                }
-                json!({ "error": "no answer in the transcript yet" })
-            }
+            Some(path) => match answer_of(&path).await {
+                Some(text) => json!({ "text": text }),
+                None => json!({ "error": "no answer in the transcript yet" }),
+            },
         },
         "cli:models" => models(app, &msg.tab_id).await,
         "cli:ask" => ask_model(app, &msg.tab_id, &data).await,

@@ -11,7 +11,7 @@ job.
 | Surface | What |
 |---|---|
 | Session row (sidebar), second line | `⑂ branch ● ↑2 ↓1` after what Claude is doing / the project. Hidden in the compact list |
-| Session tab, inspector | the branch, via the row and the inspector's Branch line |
+| Details | the branch (Branch line) |
 | File explorer | A letter per changed file — M modified, A added, U untracked, R renamed, C conflict — and a dot on every folder with a change below it |
 
 `GitBranch` renders the label: the branch (or `detached abc1234`), a `●` when
@@ -26,9 +26,9 @@ tree lists what's on disk.
 
 ## Changes
 
-The right-edge explorer (pinned or peeked) gets a **Files | Changes** switch
-when the session on screen is in a repo; the Changes tab counts the changed
-files. `ChangesPanel` has three scopes:
+**Changes** is one of the session's
+[tabs](session-workspace.md#the-tabs), beside Files; its label
+counts the changed files, and outside a repo it says so. `ChangesPanel` has three scopes:
 
 - **This session** — what changed since the session started: uncommitted
   files first (that's what still needs you), then the session's commits,
@@ -51,12 +51,11 @@ files. `ChangesPanel` has three scopes:
 Each file shows its `+/−` and a five-cell bar, so the big changes stand out
 without reading numbers. Release and merge commits are one quiet line.
 
-Selecting a file opens its **diff** as a pane beside the session (`DiffView`,
-a `diff` pane content: `{ dir, path, commit }`). Files and diffs gather in one
-reading pane rather than each splitting off another. The diff is read-only,
+Selecting a file opens its **diff** beside the list (`DiffView`), one at a time.
+The diff is read-only,
 numbered on both sides, capped at 400 KB; a working-tree diff follows the
 folder's git status, so it updates when a run ends. **Open file** opens the
-file in the editor.
+file in the Files tab.
 
 ## Asking git as little as possible
 
@@ -88,7 +87,7 @@ file in the editor.
 - `src/lib/git.ts` (+ tests) — per-folder cache, refresh rules, tree marks
 - `src/components/GitBranch.tsx` (+ tests) — the label and mark colors
 - `src/components/ChangesPanel.tsx` (+ tests) — scopes, commit list, graph
-- `src/components/DiffView.tsx` — the diff pane (`parseDiff` tested with the panel)
+- `src/components/DiffView.tsx` — the diff (`parseDiff` tested with the panel)
 - `src/lib/git-graph.ts` (+ tests) — graph lanes
 - Wiring: `SessionsSidebar.tsx` (row), `App.tsx` (refresh when a
   run ends), `FileTree.tsx` (marks)

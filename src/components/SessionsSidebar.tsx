@@ -2,7 +2,6 @@ import { Fragment, useEffect, useMemo, useState } from 'react';
 import { ChevronRight, Loader2, Lock, MoreHorizontal, Pencil, Pin, Plus } from 'lucide-react';
 import { forSession, type CallRow } from '@/lib/model-calls';
 import { usd } from './ApprovalCard';
-import { TAB_MIME } from '@/lib/dnd';
 import { useSettings } from '@/lib/settings-store';
 import {
   agentOf, bySessionOrder, familyGroups, nestChildren, rowDetail, compactAge, recencyOf, sessionGroup, sessionState, STATE_DOT, STATE_LABEL,
@@ -132,14 +131,6 @@ function SessionRow({
       onClick={() => onSelect(tab.id)}
       onDoubleClick={() => setEditing(true)}
       onContextMenu={(e) => { e.preventDefault(); setMenu(true); }}
-      // Drag a session onto a pane's edge to split, or its middle to show it
-      // there. `setData` has to run in the bubble phase, which is what a React
-      // handler gives us — see PaneDropZones.test.tsx.
-      draggable
-      onDragStart={(e) => {
-        e.dataTransfer.effectAllowed = 'move';
-        e.dataTransfer.setData(TAB_MIME, tab.id);
-      }}
     >
       {selected && <span className="absolute left-0 top-1 bottom-1 w-0.5 rounded-full bg-primary" />}
       {/* The elbow from the opener's dot down to this row's: which session

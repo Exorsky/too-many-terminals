@@ -12,9 +12,9 @@ Feature and architecture docs live in `docs/` — **keep them updated when featu
   vocabulary, shape rules, the status vocabulary, and when to reach for a tab strip vs. a
   left rail vs. a menu vs. a context menu
 - [docs/features/terminals.md](docs/features/terminals.md) — sidebar (folders, pinning, drag-reorder), tabs, PTY spawning per OS
-- [docs/features/panes.md](docs/features/panes.md) — the split-pane grid's history; panes now live inside each session tab (see session-workspace.md)
-- [docs/features/session-workspace.md](docs/features/session-workspace.md) — session tabs that own their splits, shortcuts, inspector, focus mode
-- [docs/features/file-explorer.md](docs/features/file-explorer.md) — file tree + CodeMirror editor docked to the right edge
+- [docs/features/panes.md](docs/features/panes.md) — history: the split-pane grid and why it went (see session-workspace.md for what replaced it)
+- [docs/features/session-workspace.md](docs/features/session-workspace.md) — one session on screen: its strip of tabs, views split and dragged around, shells, the "Claude asks" bar, shortcuts, focus mode
+- [docs/features/file-explorer.md](docs/features/file-explorer.md) — file tree + CodeMirror editor, the session's Files tab
 - [docs/features/markdown-preview.md](docs/features/markdown-preview.md) — the shared Markdown renderer: file-opening links, anchors, mermaid diagrams
 - [docs/features/home-screen.md](docs/features/home-screen.md) — idle Home: a metrics dashboard built from your session history
 - [docs/features/attention-inbox.md](docs/features/attention-inbox.md) — the session ledger: live counts that filter the list (waiting / running / just finished / pinned)
@@ -27,7 +27,7 @@ Feature and architecture docs live in `docs/` — **keep them updated when featu
 - [docs/features/session-history.md](docs/features/session-history.md) — past-session browsing/resume
 - [docs/features/vscode-handoff.md](docs/features/vscode-handoff.md) — hand a live session off to the VS Code Claude Code extension
 - [docs/features/session-transfer.md](docs/features/session-transfer.md) — export/import a session to hand a shift to another machine
-- [docs/features/recap.md](docs/features/recap.md) — the Recap section left of Split: what a session did, where it stands, its topics
+- [docs/features/recap.md](docs/features/recap.md) — the recap line in the tab strip and the Recap tab: what a session did, where it stands, its topics
 - [docs/features/session-reader.md](docs/features/session-reader.md) — reading a past session as rendered Markdown
 - [docs/features/usage-meter.md](docs/features/usage-meter.md) — official 5h/7d rate-limit percentages
 - [docs/features/workspace-persistence.md](docs/features/workspace-persistence.md) — restoring folder/tabs across restarts
@@ -49,6 +49,7 @@ Feature and architecture docs live in `docs/` — **keep them updated when featu
 
 ## Conventions
 
+- **Branches:** `main` holds released code only. New work branches off the open `release/X.Y` (currently `release/0.38`, check `git branch -r --list 'origin/release/*'`) and merges back into it with `--no-ff`; never branch off or commit to `main`. Several updates ship together: the release is cut on `release/X.Y`, merged into `main` and tagged there. See [docs/development.md](docs/development.md#branches-features-gather-in-a-release-branch).
 - **Conventional commits** (`feat:`, `fix:`, `docs:`, `test:`, `chore:`, `build:`); scope by area (`pty`, `ui`, `tabs`, `history`, `usage`).
 - **SemVer** `Major.Minor.Patch`. The version source of truth is `src-tauri/tauri.conf.json`; keep `package.json` and `src-tauri/Cargo.toml` in sync when bumping (see docs/development.md).
 - **`CHANGELOG.md`** — every user-facing `feat`/`fix` gets a line under `## [Unreleased]` (Added/Changed/Fixed) when it's committed, not deferred to release time. Cutting a release retitles `[Unreleased]` to the new version + date and opens a fresh empty `[Unreleased]` above it — never skip this step when bumping the version.

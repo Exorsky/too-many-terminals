@@ -1,5 +1,5 @@
-// A session's recap: what it did and where it stands, shown in the tab strip
-// left of Split. The text comes from the backend (src-tauri/src/recap.rs):
+// A session's recap: what it did and where it stands, shown in its
+// Recap tab. The text comes from the backend (src-tauri/src/recap.rs):
 // Claude Code's own away summary, free, and our own recap from the model the
 // user picked in Settings › Recap. See docs/features/recap.md.
 import { useEffect, useRef, useState } from 'react';
@@ -27,26 +27,6 @@ export function needsRefresh(view: SessionRecap, prefs: RecapPrefs, working: boo
   if ((view.recap?.turns ?? 0) >= view.turns) return false;
   if (prefs.recapOwn === 'always') return true;
   return !(prefs.recapUseAwaySummary && view.away && view.away.turn >= view.turns);
-}
-
-/** The one line the tab strip shows: our recap's "now", else the first
- *  sentence of Claude's own summary, else nothing (the section hides). */
-export function nowLine(view: SessionRecap | null, prefs: RecapPrefs): string | null {
-  if (!view) return null;
-  const own = view.recap?.now?.trim();
-  const away = prefs.recapUseAwaySummary ? view.away?.text.trim() : undefined;
-  // The newer of the two speaks: an away summary written after our recap
-  // knows more than it does.
-  if (own && !(away && view.away!.turn > (view.recap?.turns ?? 0))) return own;
-  if (away) return away.split(/(?<=[.!?])\s/)[0];
-  return own || null;
-}
-
-/** How many turns the line in the strip is behind, when it's our recap's: an
- *  explained one waits for you to open it. */
-export function lineBehind(view: SessionRecap | null, prefs: RecapPrefs): number {
-  if (!view?.recap || nowLine(view, prefs) !== view.recap.now.trim()) return 0;
-  return Math.max(0, view.turns - view.recap.turns);
 }
 
 /** The sections of an explained recap you can ask about, and the question

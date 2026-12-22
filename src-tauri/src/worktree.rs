@@ -60,7 +60,12 @@ fn branch_exists(repo: &Path, branch: &str) -> bool {
 /// Makes a worktree for `repo` on a new branch from its current HEAD. A slug
 /// already taken (by a folder or a branch) gets `-2`, `-3`… rather than
 /// reusing someone else's work.
+/// A folder outside any repo is refused up front, in words, rather than with
+/// git's "fatal: not a git repository" (and before `~/.tmt/worktrees` is touched).
 pub fn create(home: &Path, repo: &Path, name: &str) -> Result<Worktree, String> {
+    if crate::git::toplevel(repo).is_none() {
+        return Err(format!("{} is not a git repository", repo.display()));
+    }
     let base = slug(name);
     let dir = root(home, repo);
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -129,6 +134,16 @@ mod tests {
         assert_eq!(slug("  PROJ-12 · fix  it "), "proj-12-fix-it");
         assert_eq!(slug("Сводка логов"), "session");
         assert!(slug(&"a".repeat(100)).len() <= 40);
+    }
+
+    #[test]
+    fn a_folder_outside_any_repo_gets_no_worktree() {
+        let tmp = tempfile::tempdir().unwrap();
+        let folder = tmp.path().join("notes");
+        std::fs::create_dir(&folder).unwrap();
+        let err = create(tmp.path(), &folder, "x").unwrap_err();
+        assert_eq!(err, format!("{} is not a git repository", folder.display()));
+        assert!(!tmp.path().join(".tmt").exists());
     }
 
     /// A real repo: create, see work appear, refuse to drop it, force it.

@@ -1,9 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { AlignLeft, ArrowRight, Braces, FileText, RefreshCw, X } from 'lucide-react';
+import { useEffect, useMemo, useRef } from 'react';
+import { ArrowRight, FileText, X } from 'lucide-react';
 import type { SessionHistoryEntry } from '@/types';
 import { transcriptToMarkdown } from '@/lib/transcript';
 import { useTranscript } from '@/lib/use-transcript';
-import { cn } from '@/lib/utils';
 import CopyButton from './CopyButton';
 import FindBar from './FindBar';
 import TranscriptDocument from './TranscriptDocument';
@@ -16,20 +15,16 @@ interface SessionReaderProps {
   onResume: (projectDir: string, entry: SessionHistoryEntry) => void;
 }
 
-type View = 'rendered' | 'raw';
-
 function folderName(dir: string): string {
   return dir.split(/[/\\]/).filter(Boolean).pop() ?? dir;
 }
 
 /** Full-pane reader opened from Session History — its own toolbar (title, meta,
- *  toggle, copy, refresh, resume, close) over the shared transcript document.
+ *  copy, resume, close) over the shared transcript document.
  *  The in-place tab reader lives in `MarkdownPane` instead. */
 export default function SessionReader({ projectDir, entry, onClose, onResume }: SessionReaderProps) {
-  const [view, setView] = useState<View>('rendered');
-  const [reloadKey, setReloadKey] = useState(0);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const { turns, error } = useTranscript(projectDir, entry.sessionId, reloadKey);
+  const { turns, error } = useTranscript(projectDir, entry.sessionId, 0);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -63,31 +58,6 @@ export default function SessionReader({ projectDir, entry, onClose, onResume }: 
 
         <div className="flex-1" />
 
-        <div className="flex items-center gap-0.5 p-0.5 rounded-md border border-border bg-background">
-          {(['rendered', 'raw'] as View[]).map((v) => (
-            <button
-              key={v}
-              onClick={() => setView(v)}
-              className={cn(
-                'inline-flex items-center gap-1.5 text-[13px] px-2.5 py-1 rounded-[5px] cursor-pointer font-inherit transition-colors',
-                view === v
-                  ? (v === 'rendered' ? 'bg-secondary text-cyan' : 'bg-secondary text-foreground')
-                  : 'text-muted-foreground hover:text-foreground',
-              )}
-            >
-              {v === 'rendered' ? <AlignLeft size={12} /> : <Braces size={12} />}
-              {v === 'rendered' ? 'Rendered' : 'Raw'}
-            </button>
-          ))}
-        </div>
-
-        <button
-          onClick={() => setReloadKey((k) => k + 1)}
-          title="Re-read (a live session keeps growing)"
-          className="flex items-center justify-center w-7 h-7 rounded-md text-muted-foreground hover:text-foreground hover:bg-selected cursor-pointer bg-transparent border border-border"
-        >
-          <RefreshCw size={12} />
-        </button>
         <CopyButton text={fullMarkdown} label="Copy all" />
         <button
           onClick={() => onResume(projectDir, entry)}
@@ -106,7 +76,7 @@ export default function SessionReader({ projectDir, entry, onClose, onResume }: 
 
       <div ref={scrollRef} className="flex-1 overflow-y-auto scrollbar-thin">
         <TranscriptStates turns={turns} error={error} />
-        {turns && turns.length > 0 && <TranscriptDocument turns={turns} view={view} cwd={projectDir} />}
+        {turns && turns.length > 0 && <TranscriptDocument turns={turns} cwd={projectDir} />}
       </div>
     </div>
   );

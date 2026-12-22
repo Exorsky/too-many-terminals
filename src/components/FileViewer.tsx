@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AlignLeft, Braces, Check, TriangleAlert } from 'lucide-react';
+import { draftOf, dropDraft, keepDraft } from '@/lib/drafts';
 import * as ipc from '@/lib/ipc';
 import { resolveFrom, splitHref } from '@/lib/paths';
 import { usePollWhileFocused } from '@/lib/use-poll';
@@ -31,7 +32,6 @@ function rememberedView(): MdView {
 interface FileViewerProps {
   tab: Tab;
   isVisible: boolean;
-  onDirtyChange: (tabId: string, dirty: boolean) => void;
   /** Opens a file the preview linked to, as a tab — same call the explorer makes. */
   onOpenFile?: (dir: string, path: string) => void;
 }
@@ -42,11 +42,14 @@ interface FileViewerProps {
  *  a Source/Preview toggle; everything else is just the editor. Mirrors
  *  Terminal.tsx's "always mounted, display:none when hidden" pattern so
  *  per-tab state (undo history, cursor, dirty text) survives a tab switch. */
-export default function FileViewer({ tab, isVisible, onDirtyChange, onOpenFile }: FileViewerProps) {
+export default function FileViewer({ tab, isVisible, onOpenFile }: FileViewerProps) {
   const path = tab.path!;
   const [content, setContent] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
+  /** There is typing the file doesn't have. The text itself is in `lib/drafts`,
+   *  which outlives this component. */
+  const [dirty, setDirty] = useState(() => !!draftOf(path));
   /** The file changed on disk while this tab had unsaved edits, so it was left
    *  alone. Never overwrite typing to win a race with another writer. */
   const [staleOnDisk, setStaleOnDisk] = useState(false);
@@ -98,8 +101,13 @@ export default function FileViewer({ tab, isVisible, onDirtyChange, onOpenFile }
       .then((text) => {
         if (cancelled) return;
         onDisk.current = text;
-        setContent(text);
-        setPreviewText(text);
+        // Typing left here before, in another session or before a detour.
+        const draft = draftOf(path);
+        const shown = draft?.text ?? text;
+        if (draft) setStaleOnDisk(draft.base !== text);
+        typed.current = shown;
+        setContent(shown);
+        setPreviewText(shown);
       })
       .catch((e) => { if (!cancelled) setLoadError(typeof e === 'string' ? e : 'Could not read this file'); });
     return () => { cancelled = true; clearTimeout(previewTimer.current); };
@@ -116,8 +124,9 @@ export default function FileViewer({ tab, isVisible, onDirtyChange, onOpenFile }
     typed.current = text;
     setStaleOnDisk(false);
     editorRef.current?.replaceText(text);
-    onDirtyChange(tab.id, false);
-  }, [tab.id, onDirtyChange]);
+    dropDraft(path);
+    setDirty(false);
+  }, [path]);
 
   // A file open in a tab is usually a file some session in the next pane is
   // busy rewriting. Re-read it while it is on screen so it updates in place,
@@ -128,7 +137,7 @@ export default function FileViewer({ tab, isVisible, onDirtyChange, onOpenFile }
         if (text === onDisk.current) return;
         onDisk.current = text;
         // Unsaved edits outrank the disk: say so and let the choice be made.
-        if (tab.dirty) { setStaleOnDisk(true); return; }
+        if (draftOf(path)) { setStaleOnDisk(true); return; }
         setContent(text);
         setPreviewText(text);
         typed.current = text;
@@ -138,13 +147,14 @@ export default function FileViewer({ tab, isVisible, onDirtyChange, onOpenFile }
   }, isVisible && content !== null);
 
   const handleChange = useCallback((text: string) => {
-    onDirtyChange(tab.id, true);
+    keepDraft(path, { text, base: draftOf(path)?.base ?? onDisk.current ?? '' });
+    setDirty(true);
     if (!isMd) return;
     typed.current = text;
     if (view === 'source') return; // nothing is looking at the preview — don't re-render it
     clearTimeout(previewTimer.current);
     previewTimer.current = setTimeout(() => setPreviewText(text), PREVIEW_DEBOUNCE_MS);
-  }, [tab.id, isMd, view, onDirtyChange]);
+  }, [path, isMd, view]);
 
   const handleSave = useCallback((text: string) => {
     ipc.writeFile(path, tab.cwd, text)
@@ -152,10 +162,14 @@ export default function FileViewer({ tab, isVisible, onDirtyChange, onOpenFile }
         onDisk.current = text;
         setStaleOnDisk(false);
         setSaveError(null);
-        onDirtyChange(tab.id, false);
+        const draft = draftOf(path);
+        // Typed on while it was being written: that part isn't saved yet.
+        if (draft && draft.text !== text) { keepDraft(path, { text: draft.text, base: text }); return; }
+        dropDraft(path);
+        setDirty(false);
       })
       .catch((e) => setSaveError(typeof e === 'string' ? e : 'Could not save this file'));
-  }, [path, tab.cwd, tab.id, onDirtyChange]);
+  }, [path, tab.cwd]);
 
   return (
     <div className="absolute inset-0 flex flex-col bg-background" style={{ display: isVisible ? 'flex' : 'none' }}>
@@ -176,7 +190,7 @@ export default function FileViewer({ tab, isVisible, onDirtyChange, onOpenFile }
               </button>
               <span className="text-muted-foreground">or Ctrl+S to keep yours</span>
             </span>
-          ) : tab.dirty ? (
+          ) : dirty ? (
             <span className="text-muted-foreground">Unsaved changes · Ctrl+S to save</span>
           ) : (
             <span className="flex items-center gap-1 text-muted-foreground"><Check size={12} className="text-success" />Saved</span>

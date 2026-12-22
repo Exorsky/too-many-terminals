@@ -24,19 +24,18 @@ row in `GROUPS` and its own page, not more fields on a shared one.
 
 ## Interface
 
-Two switches, persisted in `settings.json`:
+Switches, persisted in `settings.json`:
 
-- **Show Markdown Preview** (`showMarkdownToggle`, default `true`, opt-out) —
-  gates [`SessionControls`](session-reader.md#session-controls), the
-  Preview/Split controls docked to the tab strip.
+- **New sessions keep your layout** (`newSessionKeepsView`, default `true`) — a
+  session shown for the first time takes the arrangement of
+  [tabs](session-workspace.md#what-is-remembered) last used; off, it starts with
+  Claude alone.
+- **Bar when Claude needs you** (`claudeBar`, default `true`) — while another tab
+  hides Claude and it waits for an answer, a bar shows what it asks.
 - **Compact session list** (`compactList`, default `false`) — drops the
   sidebar's search field and status chips, leaving the session list under a 4px
   [spectrum](attention-inbox.md#the-compact-list). Not a second sidebar: it is
   the same layout with `SidebarSearch` and `LedgerStrip` simply not rendered.
-- **New tabs open** (`newTabPosition`, default `start`) — at the left edge of
-  the session tab strip (newest first, ⌘1 is the one you just opened) or
-  `afterCurrent`, as most terminals do. See
-  [session-workspace.md](session-workspace.md#tabs-and-splits).
 
 ## Notifications
 
@@ -72,8 +71,7 @@ Three switches and two dropdowns:
 ## Recap
 
 One switch — **Show recaps** (`recapEnabled`, default `true`) — for the
-recap section in the tab strip, left of Split. Off: no section, no model
-calls, and the controls below it are disabled.
+session's Recap tab. Off: no recaps, no model calls, and the controls below it are disabled.
 
 - **Use Claude Code's own recap** (`recapUseAwaySummary`, default `true`) —
   the summary Claude Code writes into the transcript when you come back.
@@ -144,7 +142,7 @@ in-memory mirror of `AppSettings` with `loadSettings` (once), `patchSettings`
 - `src/components/CustomizeTab.tsx` — theme picker/editor (Appearance page)
 - `src/lib/settings-store.ts` (+ tests) — shared settings state
 - Wiring: `App.tsx` (`showSettings` state, mutual exclusion with `showHistory`;
-  reads `showMarkdownToggle`/`autoSleepMinutes` via `useSettings`),
+  reads `claudeBar`/`autoSleepMinutes` via `useSettings`),
   `Sidebar.tsx` (`showSettings`/`onToggleSettings` props, the rail's Settings
   square, and `compactList` via `useSettings`)
 

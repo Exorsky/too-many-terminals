@@ -319,6 +319,11 @@ pub fn pty_resize(
 }
 
 #[tauri::command]
+pub fn pty_busy(ptys: State<'_, PtyManager>, tab_id: String) -> bool {
+    ptys.busy(&tab_id)
+}
+
+#[tauri::command]
 pub fn pty_kill(ptys: State<'_, PtyManager>, tab_id: String) {
     ptys.kill(&tab_id);
 }
@@ -390,6 +395,11 @@ pub fn search_transcripts(
         &query,
         limit.unwrap_or(60),
     ))
+}
+
+#[tauri::command(async)]
+pub fn transcript_stamp(project_dir: String, session_id: String) -> Option<String> {
+    crate::session_history::transcript_stamp(&projects_root()?, &project_dir, &session_id)
 }
 
 #[tauri::command(async)]

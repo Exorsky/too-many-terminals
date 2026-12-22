@@ -10,7 +10,7 @@ use serde_json::Value;
 const MAX_ENTRIES: usize = 50;
 const PREVIEW_MAX_CHARS: usize = 100;
 const PREVIEW_SCAN_LINE_LIMIT: usize = 300;
-/// Upper bound on turns returned by `read_transcript` — a guard against a
+/// Upper bound on turns returned by `read_transcript`, the latest ones — a guard against a
 /// pathologically long transcript, not a normal limit (few sessions approach it).
 const TRANSCRIPT_MAX_TURNS: usize = 4000;
 /// One-line tool argument summaries (e.g. a file path or command) are clipped
@@ -347,9 +347,6 @@ pub fn read_transcript(
     let mut turns = Vec::new();
     let mut prompts = 0;
     for line in reader.lines() {
-        if turns.len() >= TRANSCRIPT_MAX_TURNS {
-            break;
-        }
         let Ok(line) = line else { break };
         if line.trim().is_empty() {
             continue;
@@ -383,7 +380,20 @@ pub fn read_transcript(
             turn,
         });
     }
+    // The end is what a long session is opened for.
+    turns.drain(..turns.len().saturating_sub(TRANSCRIPT_MAX_TURNS));
     Ok(turns)
+}
+
+/// A transcript's size and time of writing: the same means nothing was added,
+/// so a reader that follows it needn't parse it again. None if there is none.
+pub fn transcript_stamp(root: &Path, project_dir: &str, session_id: &str) -> Option<String> {
+    if !valid_session_id(session_id) {
+        return None;
+    }
+    let meta = fs::metadata(root.join(encode_project_dir(project_dir)).join(format!("{session_id}.jsonl"))).ok()?;
+    let at = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+    Some(format!("{}:{}", meta.len(), at.as_nanos()))
 }
 
 /// One session whose transcript contains the query.
@@ -879,6 +889,24 @@ mod tests {
         assert_eq!(numbers, [1, 2]);
         assert_eq!(numbers.len(), crate::recap::turns(&text).len());
         assert_eq!(read.last().unwrap().turn, Some(2));
+    }
+
+    #[test]
+    fn a_very_long_transcript_gives_its_end_and_a_stamp_that_moves_with_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let lines: Vec<String> = (0..TRANSCRIPT_MAX_TURNS + 5).map(|i| msg("assistant", &format!("n{i}"), "/p")).collect();
+        let path = write_session(tmp.path(), "/p", "long", &lines.iter().map(String::as_str).collect::<Vec<_>>());
+        let turns = read_transcript(tmp.path(), "/p", "long").unwrap();
+        assert_eq!(turns.len(), TRANSCRIPT_MAX_TURNS);
+        let last = serde_json::to_string(turns.last().unwrap()).unwrap();
+        assert!(last.contains(&format!("n{}", TRANSCRIPT_MAX_TURNS + 4)), "{last}");
+
+        let stamp = transcript_stamp(tmp.path(), "/p", "long").unwrap();
+        assert_eq!(transcript_stamp(tmp.path(), "/p", "long").unwrap(), stamp);
+        writeln!(fs::OpenOptions::new().append(true).open(&path).unwrap(), "{}", msg("user", "more", "/p")).unwrap();
+        assert_ne!(transcript_stamp(tmp.path(), "/p", "long").unwrap(), stamp);
+        assert!(transcript_stamp(tmp.path(), "/p", "../evil").is_none());
+        assert!(transcript_stamp(tmp.path(), "/p", "none").is_none());
     }
 
     #[test]

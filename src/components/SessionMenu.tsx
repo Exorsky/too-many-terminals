@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import {
-  Archive, Code, Columns2, Folder, FolderInput, FolderOpen, Inbox, Moon, Pencil, Pin, PinOff, Plus, Upload, X,
+  Archive, Code, EyeOff, Folder, FolderInput, FolderOpen, Inbox, Moon, Pencil, Pin, PinOff, Plus, Upload, X,
 } from 'lucide-react';
 import * as ipc from '@/lib/ipc';
 import { folderName } from '@/lib/utils';
@@ -13,15 +13,15 @@ import {
 } from '@/components/ui/dropdown-menu';
 
 /** Everything a session can have done to it, keyed by its id. App builds this
- *  once; the sidebar row, the tab and the inspector all hand it to the same
+ *  once; the sidebar row, the title bar and the inspector all hand it to the same
  *  menu, so the three can't drift apart again. */
 export interface SessionActions {
   rename: (tabId: string, name: string) => void;
   setProject: (tabId: string, projectDir: string | null) => void;
   togglePin: (tabId: string) => void;
   createTask: (tabId: string) => void;
-  /** Put this session beside the one on screen. */
-  openBeside: (tabId: string) => void;
+  /** Take the session off the screen, back to the one before. It keeps running. */
+  hide: (tabId: string) => void;
   openDirectory: (dir: string) => void;
   openInVscode: (tabId: string) => void;
   /** Free its process now rather than after the auto-sleep wait. */
@@ -50,7 +50,7 @@ export default function SessionMenu({
   tab: Tab;
   projects: string[];
   actions: SessionActions;
-  /** The session on screen: "Open beside current" would put it next to itself. */
+  /** The session on screen: it can be taken off it, but not put to sleep. */
   current?: boolean;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -104,8 +104,8 @@ export default function SessionMenu({
           </DropdownMenuSub>
           <DropdownMenuItem onSelect={() => actions.createTask(id)}><Plus size={13} /><span>Create To-Do…</span></DropdownMenuItem>
           <DropdownMenuSeparator />
-          {!current && (
-            <DropdownMenuItem onSelect={() => actions.openBeside(id)}><Columns2 size={13} /><span>Open beside current</span></DropdownMenuItem>
+          {current && (
+            <DropdownMenuItem onSelect={() => actions.hide(id)}><EyeOff size={13} /><span>Take off screen</span></DropdownMenuItem>
           )}
           <DropdownMenuItem onSelect={() => actions.openDirectory(tab.cwd)}><FolderOpen size={13} /><span>Open directory</span></DropdownMenuItem>
           {tab.kind === 'claude' && tab.resumeSessionId && (

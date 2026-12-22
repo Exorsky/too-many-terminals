@@ -51,7 +51,9 @@ fn release(session: PtySession) {
 
 struct PtySession {
     master: Box<dyn MasterPty + Send>,
-    writer: Box<dyn Write + Send>,
+    /// Its own lock: a write waits for as long as the program in the pty doesn't
+    /// read its input, and must hold up nobody else meanwhile.
+    writer: Arc<Mutex<Box<dyn Write + Send>>>,
     // Held to keep the process handle alive; only read by non-Windows kill().
     #[cfg_attr(windows, allow(dead_code))]
     child: Box<dyn Child + Send + Sync>,
@@ -95,7 +97,7 @@ impl PtyManager {
 
         let replaced = self.sessions.lock().unwrap().insert(
             tab_id.clone(),
-            PtySession { master: pair.master, writer, child, pid },
+            PtySession { master: pair.master, writer: Arc::new(Mutex::new(writer)), child, pid },
         );
         if let Some(old) = replaced {
             release(old);
@@ -131,9 +133,29 @@ impl PtyManager {
     }
 
     pub fn write(&self, tab_id: &str, data: &str) -> Result<(), String> {
-        let mut sessions = self.sessions.lock().unwrap();
-        let session = sessions.get_mut(tab_id).ok_or("no such pty")?;
-        session.writer.write_all(data.as_bytes()).map_err(err)
+        // The map's lock is let go before the write.
+        let writer = Arc::clone(&self.sessions.lock().unwrap().get(tab_id).ok_or("no such pty")?.writer);
+        let result = writer.lock().unwrap().write_all(data.as_bytes()).map_err(err);
+        result
+    }
+
+    /// A command is running in this shell: the terminal's foreground process
+    /// group isn't the shell's own.
+    // ponytail: jobs sent to the background with `&` don't count, and Windows
+    // has no such notion, so there it is always false (walk the child
+    // processes if that is ever needed).
+    pub fn busy(&self, tab_id: &str) -> bool {
+        #[cfg(unix)]
+        {
+            let sessions = self.sessions.lock().unwrap();
+            let Some(s) = sessions.get(tab_id) else { return false };
+            matches!((s.master.process_group_leader(), s.pid), (Some(fg), Some(pid)) if fg as u32 != pid)
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = tab_id;
+            false
+        }
     }
 
     pub fn resize(&self, tab_id: &str, cols: u16, rows: u16) -> Result<(), String> {
@@ -206,6 +228,55 @@ mod tests {
         let sink = Arc::clone(&batches);
         coalesce(rx, move |batch| sink.lock().unwrap().push(batch));
         Arc::try_unwrap(batches).unwrap().into_inner().unwrap()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_write_nobody_reads_holds_up_no_other_pty() {
+        let ptys = PtyManager::default();
+        let mut cmd = CommandBuilder::new("/bin/sleep");
+        cmd.arg("30");
+        ptys.spawn("stuck".into(), cmd, 80, 24, |_| {}, || {}).unwrap();
+        ptys.spawn("other".into(), CommandBuilder::new("/bin/cat"), 80, 24, |_| {}, || {}).unwrap();
+        let writer = ptys.clone();
+        let blocked = std::thread::spawn(move || {
+            let _ = writer.write("stuck", &"line of text\n".repeat(20_000));
+        });
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(!blocked.is_finished(), "the write should be waiting");
+
+        let (tx, rx) = mpsc::channel();
+        let others = ptys.clone();
+        std::thread::spawn(move || {
+            others.write("other", "hi\n").unwrap();
+            others.busy("stuck");
+            others.kill("stuck");
+            others.kill("other");
+            let _ = tx.send(());
+        });
+        rx.recv_timeout(Duration::from_secs(5)).expect("the other pty waited for the stuck one");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_shell_is_busy_only_while_a_command_runs() {
+        let ptys = PtyManager::default();
+        let mut cmd = CommandBuilder::new("/bin/bash");
+        cmd.args(["--norc", "--noprofile", "-i"]);
+        ptys.spawn("s".into(), cmd, 80, 24, |_| {}, || {}).unwrap();
+        let becomes = |want: bool| {
+            (0..100).any(|_| {
+                std::thread::sleep(Duration::from_millis(50));
+                ptys.busy("s") == want
+            })
+        };
+        assert!(becomes(false));
+        ptys.write("s", "sleep 30\n").unwrap();
+        assert!(becomes(true));
+        ptys.write("s", "\x03").unwrap();
+        assert!(becomes(false));
+        ptys.kill("s");
+        assert!(!ptys.busy("gone"));
     }
 
     #[test]

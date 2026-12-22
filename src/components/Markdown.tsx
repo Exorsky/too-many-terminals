@@ -1,4 +1,4 @@
-import { Children, createContext, isValidElement, useContext, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { Children, createContext, memo, isValidElement, useContext, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import ReactMarkdown, { type Components, type ExtraProps } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { jiraOn, remarkIssueLinks } from '@/lib/jira';
@@ -102,7 +102,7 @@ function heading(level: 1 | 2 | 3 | 4 | 5 | 6) {
  *  (tables, task lists, strikethrough, autolinks) through `react-markdown`,
  *  which builds real elements rather than HTML, so nothing is injected as raw
  *  markup. Prose is proportional (the document voice); code stays monospace. */
-export default function Markdown({ source, onOpenLink, cwd }: MarkdownProps) {
+function Markdown({ source, onOpenLink, cwd }: MarkdownProps) {
   const rootRef = useRef<HTMLDivElement>(null);
 
   /** A `#anchor` scrolls inside this document. Scoped to this instance first —
@@ -255,3 +255,6 @@ export default function Markdown({ source, onOpenLink, cwd }: MarkdownProps) {
     </div>
   );
 }
+
+/** Memoised: a transcript is hundreds of these, and each new turn draws them all. */
+export default memo(Markdown);

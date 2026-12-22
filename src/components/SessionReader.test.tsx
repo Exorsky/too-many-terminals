@@ -53,20 +53,6 @@ describe('SessionReader', () => {
     expect(screen.getByText('2 turns')).toBeInTheDocument();
   });
 
-  it('switches to the raw Markdown source and back', async () => {
-    renderReader();
-    await screen.findByText('fix pty.rs');
-
-    await userEvent.click(screen.getByText('Raw'));
-    // raw view shows the serialized document, headings and all
-    const pre = document.querySelector('pre');
-    expect(pre?.textContent).toContain('## Claude');
-    expect(pre?.textContent).toContain('> Edit: src/pty.rs');
-
-    await userEvent.click(screen.getByText('Rendered'));
-    expect(screen.getByText('taskkill').tagName).toBe('CODE');
-  });
-
   it('copies the whole conversation as Markdown', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.assign(navigator, { clipboard: { writeText } });

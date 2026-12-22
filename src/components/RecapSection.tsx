@@ -1,35 +1,28 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown, Circle, CircleDashed, GitFork, Loader2, MessageCircleQuestion, RotateCw, ScrollText, X } from 'lucide-react';
+import { Check, ChevronDown, Circle, CircleDashed, GitFork, Loader2, MessageCircleQuestion, RotateCw } from 'lucide-react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { askPrompt, forkable, forkOf, lineBehind, nowLine, useRecap, type AskAbout, type ForkMode, type RecapPrefs } from '@/lib/recap';
+import { askPrompt, forkable, forkOf, useRecap, type AskAbout, type ForkMode, type RecapPrefs } from '@/lib/recap';
 import * as ipc from '@/lib/ipc';
-import { useDragValue } from '@/lib/use-drag-value';
 import { cn } from '@/lib/utils';
 import type { Recap, RecapTopic, SessionRecap, Tab } from '@/types';
-import Seam from './Seam';
 
-// Turns of a session the user has read the recap at — an unread dot until
-// they open it again after a new one. Kept for the app's run, not saved.
-const seenAt = new Map<string, number>();
-
-// Sessions whose panel is open, and how wide it is: the section remounts per
-// session, and coming back to one finds the panel as you left it.
-const openIn = new Set<string>();
-let panelWidth = 440;
-
-/** The tab strip's Recap section, left of Split: the current session's "now"
- *  line, a dot when there's a recap you haven't opened, the open topics. The
- *  button keeps the whole recap open in a panel right of the session, so you
- *  read it and answer in the terminal beside it. Absent when there's nothing to say — unless an
- *  explained recap can be had by opening it.
+/** A session's recap: keeps it up to date while the session is on screen, and
+ *  draws it in the Recap tab (`slot`) when that is up. Nothing anywhere else.
  *  See docs/features/recap.md. */
 export type OnFork = (topic: RecapTopic, mode: ForkMode) => Promise<void>;
 
-export default function RecapSection({ tab, prefs, slot, onFork, forks, onOpenFork, onAsk, onOpenTurn }: {
+export default function RecapSection({ tab, prefs, slot, open, onOpen, onFocus, onFork, forks, onOpenFork, onAsk, onOpenTurn }: {
   tab: Tab | undefined; prefs: RecapPrefs;
-  /** Where the panel goes: the window's column right of the session. */
+  /** The Recap tab, where the body goes. */
   slot?: HTMLElement | null;
+  /** The Recap tab is on screen: opening it is what writes an explained recap. */
+  open: boolean;
+  /** Show the Recap tab. */
+  onOpen: () => void;
+  /** Pressed inside it. It is drawn through a portal, so the tab's own panel
+   *  never hears of the press. */
+  onFocus?: () => void;
   onFork?: OnFork;
   /** Sessions forked from this tab's session, to link a forked topic to its fork. */
   forks?: Tab[];
@@ -39,14 +32,9 @@ export default function RecapSection({ tab, prefs, slot, onFork, forks, onOpenFo
   /** Shows a turn of this session in its transcript. */
   onOpenTurn?: (turn: number) => void;
 }) {
-  const [open, setOpenState] = useState(() => !!tab && openIn.has(tab.id));
-  const setOpen = (next: boolean) => {
-    setOpenState(next);
-    if (tab) openIn[next ? 'add' : 'delete'](tab.id);
-  };
   const { view, busy, error, working, reanalyze, canUpdate, update } = useRecap(tab, prefs, open);
-  // Here, not in the panel: a brief can take half a minute, and closing the
-  // panel meanwhile mustn't lose its error.
+  // Here, not in the tab's body: a brief can take half a minute, and looking
+  // at another tab meanwhile mustn't lose its error.
   const [forking, setForking] = useState<number | null>(null);
   const [forkError, setForkError] = useState<string | null>(null);
   const fork = onFork && (async (topic: RecapTopic, i: number, mode: ForkMode) => {
@@ -56,57 +44,32 @@ export default function RecapSection({ tab, prefs, slot, onFork, forks, onOpenFo
       await onFork(topic, mode);
     } catch (e) {
       setForkError(String(e));
-      setOpen(true);
+      if (!open) onOpen();
     } finally {
       setForking(null);
     }
   });
-  const covered = Math.max(view?.recap?.turns ?? 0, view?.away?.turn ?? 0);
-  useEffect(() => { if (open && tab) seenAt.set(tab.id, covered); }, [open, tab, covered]);
+  // Opened: catch up with the turns it lacks.
+  // Not when it was already open as the session came on screen: that costs a
+  // model call nobody asked for.
+  const updateRef = useRef(update);
+  updateRef.current = update;
+  const wasOpen = useRef(open);
+  useEffect(() => {
+    if (open && !wasOpen.current) updateRef.current();
+    wasOpen.current = open;
+  }, [open]);
 
-  const line = nowLine(view, prefs);
+  if (!tab) return null;
   const explain = prefs.recapDetail === 'explain' && prefs.recapOwn !== 'never';
-  if (!prefs.recapEnabled || !tab || (!line && !busy && !error && !(explain && view && view.turns > 0))) return null;
-  const behind = busy ? 0 : lineBehind(view, prefs);
-
-  const unread = covered > (seenAt.get(tab.id) ?? 0);
-  const openTopics = prefs.recapTopics ? (view?.recap?.topics ?? []).filter((t) => t.status === 'open').length : 0;
-
-  return (
-    <div className="flex items-center shrink-0 min-w-0 pr-2 mr-1 border-r border-border">
-      <button
-        type="button"
-        aria-label="Recap"
-        aria-pressed={open}
-        title="What this session did and where it stands"
-        onClick={() => { setOpen(!open); if (!open) update(); }}
-        className={cn(
-          'flex items-center gap-1.5 h-7 max-w-[340px] min-w-0 px-2 rounded-sm cursor-pointer border-none font-inherit text-[12px]',
-          open ? 'bg-secondary text-foreground' : 'bg-transparent text-muted-foreground hover:text-foreground hover:bg-selected',
-        )}
-      >
-        <ScrollText size={13} className="shrink-0" />
-        <span className="shrink-0 font-semibold">Recap</span>
-        {unread && !open && <span role="img" aria-label="new" className="w-1.5 h-1.5 shrink-0 rounded-full bg-primary" />}
-        {busy && !line ? (
-          <Loader2 size={12} className="shrink-0 animate-spin" />
-        ) : line ? (
-          <span className="truncate text-foreground/80">{line}</span>
-        ) : error ? (
-          <span className="truncate text-destructive">couldn’t write one</span>
-        ) : null}
-        {behind > 0 && (
-          <span title={`${newer(behind)} not in it yet`} className="shrink-0 font-mono text-[11px] tabular-nums">+{behind}</span>
-        )}
-        {openTopics > 1 && (
-          <span className="shrink-0 font-mono text-[11px] tabular-nums">{openTopics} topics</span>
-        )}
-      </button>
-      {open && slot && createPortal(
-        <RecapPanel
-          behind={view?.recap ? view.turns - view.recap.turns : 0}
-          busy={busy} onUpdate={canUpdate ? update : undefined} onClose={() => setOpen(false)}
-        >
+  return slot && createPortal(
+    !prefs.recapEnabled ? (
+      <p className="m-0 p-4 text-[12.5px] text-muted-foreground">Recaps are off: Settings › Recap.</p>
+    ) : (
+      <RecapPanel onFocus={onFocus} behind={view?.recap ? view.turns - view.recap.turns : 0} busy={busy} onUpdate={canUpdate ? update : undefined}>
+        {!busy && !error && !view?.recap && !view?.away && !(explain && view && view.turns > 0) ? (
+          <p className="m-0 text-muted-foreground">Nothing to recap yet.</p>
+        ) : (
           <RecapBody
             view={view} prefs={prefs} busy={busy} error={error} working={working} onReanalyze={reanalyze}
             // `/btw` is Claude Code's. Not mid-turn: a permission prompt can
@@ -118,57 +81,41 @@ export default function RecapSection({ tab, prefs, slot, onFork, forks, onOpenFo
             onFork={fork} forking={forking} forkError={forkError}
             forks={forks} onOpenFork={onOpenFork}
           />
-        </RecapPanel>,
-        slot,
-      )}
-    </div>
+        )}
+      </RecapPanel>
+    ),
+    slot,
   );
+
 }
 
 const newer = (n: number) => `${n} newer ${n === 1 ? 'turn' : 'turns'}`;
 
-/** The column right of the session: its own header, so what it lacks and
- *  Update stay in sight while you scroll. */
-function RecapPanel({ behind, busy, onUpdate, onClose, children }: {
-  behind: number; busy: boolean; onUpdate?: () => void; onClose: () => void; children: React.ReactNode;
+/** The Recap tab: a line of what it lacks and Update stay in sight while you
+ *  scroll. */
+function RecapPanel({ behind, busy, onUpdate, onFocus, children }: {
+  behind: number; busy: boolean; onUpdate?: () => void; onFocus?: () => void; children: React.ReactNode;
 }) {
-  const ref = useRef<HTMLElement>(null);
-  const [width, setWidth] = useState(panelWidth);
-  const [dragging, startSeam] = useDragValue(
-    (e) => (ref.current ? ref.current.getBoundingClientRect().right - e.clientX : null),
-    (w) => { panelWidth = Math.min(720, Math.max(300, w)); setWidth(panelWidth); },
-  );
   return (
-    <>
-      <Seam orientation="vertical" dragging={dragging} onStart={startSeam} className="relative shrink-0" />
-      <aside ref={ref} aria-label="Session recap" style={{ width }} className="flex flex-col max-w-[45vw] min-h-0 bg-card text-[12.5px]">
-        <div className="flex items-center gap-2 h-8 pl-4 pr-2 shrink-0 border-b border-border text-[11.5px] text-muted-foreground">
-          <span className="font-semibold text-foreground">Recap</span>
-          <span className="ml-auto flex items-center gap-1.5">
+    <section aria-label="Session recap" onMouseDownCapture={onFocus} className="flex flex-col flex-1 min-h-0 text-[12.5px]">
+      {(busy || behind > 0 || onUpdate) && (
+        <div className="flex items-center gap-2 h-8 px-3 shrink-0 border-b border-border text-[11.5px] text-muted-foreground">
+          <span className="flex items-center gap-1.5">
             {busy ? <><Loader2 size={11} className="animate-spin" />Writing…</> : behind > 0 && newer(behind)}
           </span>
           {onUpdate && (
             <button
               type="button"
               onClick={onUpdate}
-              className="h-6 px-2 rounded-sm border border-border bg-transparent font-inherit text-[11.5px] text-foreground cursor-pointer hover:bg-selected"
+              className="ml-auto h-6 px-2 rounded-sm border border-border bg-transparent font-inherit text-[11.5px] text-foreground cursor-pointer hover:bg-selected"
             >
               Update
             </button>
           )}
-          <button
-            type="button"
-            aria-label="Close recap"
-            onClick={onClose}
-            className="grid place-items-center w-6 h-6 rounded-sm border-none bg-transparent text-muted-foreground cursor-pointer hover:text-foreground hover:bg-selected"
-          >
-            <X size={13} />
-          </button>
         </div>
-        <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin p-4">{children}</div>
-      </aside>
-      {dragging && <div className="fixed inset-0 z-50 cursor-col-resize" />}
-    </>
+      )}
+      <div className="flex-1 min-h-0 overflow-y-auto scrollbar-thin p-4">{children}</div>
+    </section>
   );
 }
 
