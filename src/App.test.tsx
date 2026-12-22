@@ -1190,6 +1190,17 @@ describe('an agent using the app (tmt)', () => {
     expect(replies.filter((r) => r.error)).toEqual([{ error: expect.stringContaining('still working') }]);
   });
 
+  it('--cwd runs it in that folder, filed under the same project', async () => {
+    render(<App />);
+    await screen.findAllByText('Alpha');
+    await act(() => listener<ipc.CliStartRequest>(ipc.onCliStart)({
+      requestId: 'r', parentTabId: 'tab-alpha', agent: 'claude', model: null, name: 'job', branch: false, cwd: '/wt/fix', prompt: 'go',
+    }));
+    expect(lastCall(vi.mocked(ipc.cliReply).mock.calls)[1]).toMatchObject({ cwd: '/wt/fix' });
+    expect(lastCall(vi.mocked(ipc.spawnPty).mock.calls)[0]).toMatchObject({ cwd: '/wt/fix' });
+    expect(sessionRow('job')).toBeTruthy();
+  });
+
   it('keeps the prompt back while the folder waits to be trusted', async () => {
     render(<App />);
     await screen.findAllByText('Alpha');

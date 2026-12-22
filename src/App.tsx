@@ -509,7 +509,7 @@ export default function App() {
     dir: string | null, kind: NewSessionKind = 'claude', name = '', prompt?: string,
     agentOpts: NewSessionAgent = { agent: lastAgent(), model: lastQwenModel() ?? undefined },
     /** `note` goes before the prompt, but not into a branch named from it. */
-    extra: { submit?: boolean; background?: boolean; parentId?: string; note?: string } = {},
+    extra: { submit?: boolean; background?: boolean; parentId?: string; note?: string; cwd?: string } = {},
   ): Promise<Tab | undefined> => {
     // "Own branch": the session runs in a worktree of the project on a branch
     // of its own, filed under the project all the same — see docs/features/qwen.md.
@@ -524,7 +524,7 @@ export default function App() {
         return;
       }
     }
-    const cwd = worktree?.path ?? dir ?? await ipc.createScratchDir(crypto.randomUUID().slice(0, 8)).catch(() => null);
+    const cwd = worktree?.path ?? extra.cwd ?? dir ?? await ipc.createScratchDir(crypto.randomUUID().slice(0, 8)).catch(() => null);
     if (!cwd) return;
 
     if (kind === 'shell') {
@@ -567,7 +567,7 @@ export default function App() {
       try {
         const tab = await newSession(dir, 'claude', req.name ?? '', req.prompt,
           { agent: req.agent, model: req.model ?? undefined, worktree: req.branch },
-          { submit: true, background: true, parentId: parent.id, note: agentNote(parent) });
+          { submit: true, background: true, parentId: parent.id, note: agentNote(parent), cwd: req.cwd ?? undefined });
         if (!tab) return reply({ error: 'couldn’t open the session' });
         openedRef.current.push(tab);
         return reply({ session: tab.id, agent: req.agent, branch: tab.worktree?.branch ?? null, cwd: tab.cwd });

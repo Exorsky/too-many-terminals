@@ -14,6 +14,7 @@ listed here; see `git log` for the full history.
 ### Added
 
 - **All of a session's shells in one Shell tab**, as many as you like: ⌘D splits right and ⌘⇧D down (Ctrl+Shift+D / Ctrl+Shift+Alt+D on Windows/Linux), from another tab too. Drag a shell by its header to any side of another, double-click its name to rename it, × ends it, asking first while a command is running in it (macOS and Linux). A shell that has exited stays readable until you close it.
+- **Agents can search your past sessions**: `tmt search <text>` finds the conversations that mention it, in every project (not from a Qwen session). `tmt start --cwd <folder>` opens a session in a folder of the agent's choice, such as a worktree it made, and `tmt wait` now brings the session's answer with it.
 - **A bar when Claude needs you and is off screen**: what it asks, and "Go to Claude". It never answers for you. Settings › Interface turns it off.
 
 ### Changed

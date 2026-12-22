@@ -315,6 +315,8 @@ export interface CliStartRequest {
   model: string | null;
   name: string | null;
   branch: boolean;
+  /** `--cwd`: an existing folder to run in, checked by the CLI. */
+  cwd?: string | null;
   prompt: string;
 }
 
@@ -329,7 +331,7 @@ export interface CliRequest {
   requestId: string;
   /** The session whose agent asks. */
   tabId: string;
-  op: 'list' | 'todo' | 'recap' | 'access' | 'caller' | 'approve';
+  op: 'list' | 'todo' | 'recap' | 'search' | 'access' | 'caller' | 'approve';
   data: Record<string, unknown> | null;
 }
 

@@ -23,7 +23,7 @@ dependable rule. To stop being asked about the commands that only read, add to
 `permissions.allow` in `~/.claude/settings.json`:
 
 ```json
-"Bash(tmt list:*)", "Bash(tmt recap:*)", "Bash(tmt read:*)", "Bash(tmt wait:*)", "Bash(tmt todo list:*)"
+"Bash(tmt list:*)", "Bash(tmt recap:*)", "Bash(tmt search:*)", "Bash(tmt read:*)", "Bash(tmt wait:*)", "Bash(tmt todo list:*)"
 ```
 
 ## Commands
@@ -32,6 +32,7 @@ dependable rule. To stop being asked about the commands that only read, add to
 |---|---|
 | `tmt list [--grep TEXT] [--all]` | sessions, latest first: id, name, state, when last active, what each is doing or asking, its project and branch |
 | `tmt recap [<session> \| --grep TEXT \| --all]` | where those sessions stand, or all that is known of one |
+| `tmt search <text>` | past conversations that contain it, in every project: snippet, session, transcript file |
 | `tmt todo list [--all]` | open To-Dos, or all |
 | `tmt todo add <title> [--note] [--due] [--priority] [--tag]` | a To-Do in the session's project, linked to the session |
 | `tmt todo edit <id> …` | changes only the fields given |
@@ -46,7 +47,19 @@ only written when you open the panel, so many sessions have none.
 latest others. Hundreds pile up over the months, and the agent pays for each
 line; unfiltered, `list` and `recap` came to 127 KB on a real workspace. `more`
 says how many were left out. `--grep` looks through names, projects and folders,
-the archived ones too; it doesn't search what was said.
+the archived ones too; `search` looks through what was said.
+
+**`search` is History's search** (`session_history::search_transcripts`): one
+phrase, any case, in prompts and answers but not in what tools printed. 20 hits,
+latest first, without the caller's own conversation. Before it, agents grepped
+`~/.claude/projects` by hand. A session restricted to its own can't use it.
+
+**`start --cwd DIR`** runs the new session in a folder that exists, a worktree
+the agent made for instance, filed under the caller's project. Not with
+`--branch`, which makes a folder of its own.
+
+**`wait` brings the answer** when the turn is done (`answer`), so `read` is for
+sessions nobody waited for.
 
 ### `tmt models`, `tmt ask`
 
@@ -84,7 +97,7 @@ opened is at work, and a finished one while its opener is awake, for a follow-up
   an agent opened can't open more.
 - **Look around from Qwen.** A Qwen session's model can be any server,
   OpenRouter included, so it sees only itself, the sessions it opened and the
-  To-Dos linked to those. The same holds for a Claude session a Qwen one
+  To-Dos linked to those, and can't `search`. The same holds for a Claude session a Qwen one
   opened, whose answers it reads.
 - **Answer a permission prompt.** You do, in the app.
 
