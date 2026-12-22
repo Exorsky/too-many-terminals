@@ -18,7 +18,7 @@ listed here; see `git log` for the full history.
 
 ### Changed
 
-- **One strip of tabs per session: Claude · Transcript · Shell · Changes · Files · Recap · Details.** A click shows a view at full width. ⌥/Alt-click, or dragging the tab to the left, right or bottom, puts it beside Claude, with a seam to resize the two; dragging along the strip reorders. Each session keeps its arrangement, across restarts too, and a new session starts with the one last used (Settings › Interface: always start with Claude alone).
+- **One strip of tabs per session: Claude · Transcript · Shell · Changes · Files · Recap · Details, and as many of them on screen as fit.** Drag a tab to a side of any view to split it, to the content's outer edge for a full row or column, or onto a view's middle to replace it; for instance Claude top left, Shell under it and Transcript on the right. ⌥/Alt-click opens a tab beside, and a tab's right-click menu has Open right, Open below and Take off screen. A click opens a tab in place of the view you were last in, never of Claude. With several up each view has a header to drag it by, with an × that takes it off the screen without ending anything. Dragging along the strip reorders. Each session keeps its arrangement, across restarts too, and a new session starts with the one last used (Settings › Interface: always start with Claude alone).
 - The session's status, name, ticket and menu are in the title bar. Sessions are switched in the sidebar and with ⌘K.
 - **⌘1…⌘7 pick the session's tabs** (Ctrl+Shift+1…7 on Windows/Linux) instead of switching sessions.
 - Files and diffs open inside the Files and Changes tabs, next to the tree and the list of changes.

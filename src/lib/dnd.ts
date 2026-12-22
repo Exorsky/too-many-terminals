@@ -1,8 +1,11 @@
-import type { Edge } from './shell-tree';
+import type { Edge } from './split-tree';
 
 /** Set on a tab or shell-header drag. The browser needs some payload to start
  *  one; what is dragged is React state, since a drag never leaves the session. */
 export const VIEW_MIME = 'application/x-tmt-view';
+
+/** The key that opens a tab beside instead of replacing. */
+export const ALT_KEY = typeof navigator !== 'undefined' && /Mac/i.test(navigator.userAgent) ? '⌥' : 'Alt';
 
 /** Which of `edges` the pointer is nearest to, each distance taken as a share
  *  of the box. Every point of the box answers, so a drop always means something. */

@@ -38,7 +38,7 @@ import { agentNote, answerCli, startRefusal, staysAwake } from '@/lib/agent-cli'
 import { addTask, linkSession, loadTasks, updateTask, useTasks } from '@/lib/tasks';
 import { askDetail, currentView, initialTabsState, tabsReducer } from '@/lib/tabs';
 import { arrangementOf, isShown, loadLastArrangement, saveLastArrangement, tabsOf, type OpenFile, type ViewAction } from '@/lib/session-view';
-import { shellsIn } from '@/lib/shell-tree';
+import { leavesOf } from '@/lib/split-tree';
 import { useDragValue } from '@/lib/use-drag-value';
 import { cn, folderName, ICON_BUTTON } from '@/lib/utils';
 import { projectHue } from '@/types';
@@ -172,6 +172,9 @@ export default function App() {
   // The logbook (HomeScreen's usage dashboard), opened from the usage meter:
   // a screen over the session you were in, left by its × or by any session.
   const [onLogbook, setOnLogbook] = useState(false);
+  /** The workspace's content area: what fits in it depends on its size. */
+  const viewsRef = useRef<HTMLDivElement>(null);
+  const viewsSize = () => viewsRef.current?.getBoundingClientRect();
   /** A file opened with no session on screen; shown in Home's place. */
   const [homeFile, setHomeFile] = useState<OpenFile | null>(null);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
@@ -450,6 +453,8 @@ export default function App() {
         submit?: boolean;
         /** Open it without switching to it — an agent opened it, not you. */
         background?: boolean;
+        /** Start with the agent alone, whatever the last arrangement. */
+        alone?: boolean;
         /** The session whose agent opened this one. */
         parentId?: string;
         /** A fork of a recap topic; `copy` starts it as a copy of
@@ -475,7 +480,7 @@ export default function App() {
       };
       if (opts.prompt) pendingPromptRef.current.set(tab.id, opts.prompt);
       if (opts.prompt && opts.submit) submitPromptRef.current.add(tab.id);
-      dispatch(opts.background ? { type: 'add', tab, select: false } : { type: 'add', tab, fresh: freshRef.current });
+      dispatch(opts.background ? { type: 'add', tab, select: false } : { type: 'add', tab, fresh: opts.alone || freshRef.current });
       // Where the repo stood when this session began — "This session" in the
       // Changes panel is everything after it. Outside a repo: nothing.
       void Promise.resolve().then(() => ipc.gitHead(atCwd)).then((oid) => { if (oid) dispatch({ type: 'gitStart', tabId: tab.id, oid }); }).catch(() => {});
@@ -532,11 +537,11 @@ export default function App() {
 
     // A name given up front sticks: the auto-namer only names unnamed sessions.
     const tab = spawnSessionAt(cwd, 'claude', null, name || (agentOpts.agent === 'qwen' ? UNNAMED_QWEN : UNNAMED_SESSION), {
-      projectDir: dir, prompt: prompt && `${extra.note ?? ''}${prompt}`, agent: agentOpts.agent, model: agentOpts.model, worktree, ...extra,
+      projectDir: dir, prompt: prompt && `${extra.note ?? ''}${prompt}`, agent: agentOpts.agent, model: agentOpts.model, worktree, alone: kind === 'both', ...extra,
     });
     // "Claude + Shell" is the layout decided up front: the Shell tab is beside
     // Claude from the start rather than something you go and add afterwards.
-    if (kind === 'both') dispatch({ type: 'view', action: { type: 'beside', tab: 'shell' } });
+    if (kind === 'both') dispatch({ type: 'view', action: { type: 'beside', tab: 'shell' }, size: viewsSize() });
     return tab;
   }, [spawnSessionAt, shellOptions, dispatch]);
 
@@ -968,7 +973,7 @@ export default function App() {
   const shellTree = activeView?.shells.tree ?? null;
   useEffect(() => {
     if (!activeTab) return;
-    for (const n of shellsIn(shellTree)) if (n > 0) startShell(activeTab, n);
+    for (const n of leavesOf(shellTree)) if (n > 0) startShell(activeTab, n);
   }, [activeTab, shellTree, startShell]);
 
   // --- keyboard -----------------------------------------------------------
@@ -980,7 +985,7 @@ export default function App() {
   /** Does something in the workspace on screen, then gives the keyboard to the
    *  terminal that should have it: a click on a tab leaves it on the tab. */
   const act = useCallback((action: ViewAction) => {
-    dispatch({ type: 'view', action });
+    dispatch({ type: 'view', action, size: viewsSize() });
     // Pressing the mouse in a view already put the keyboard there, maybe in a
     // field of its own; a seam moves on every pointer move.
     if (!/^(focus|focusShell|resize|resizeShells|reorder)$/.test(action.type)) requestAnimationFrame(() => refocusRef.current());
@@ -990,6 +995,11 @@ export default function App() {
     if (!onGrid || !activeTab || !activeView) return;
     if (activeView.focus === 'claude') focusTerminal(activeTab.id);
     else if (activeView.focus === 'shell') focusTerminal(shellPty(activeTab.id, activeView.shells.focused));
+    else {
+      // Off the terminal, so keys scroll what you opened; not out of a field in it.
+      const panel = viewsRef.current?.querySelector<HTMLElement>(`[data-view="${activeView.focus}"]`);
+      if (panel && !panel.contains(document.activeElement)) panel.focus({ preventScroll: true });
+    }
   };
   /** The same, from the key listener: only with the session on screen. A digit picks a tab. */
   const viewKeyRef = useRef<(action: ViewAction | number) => void>(() => {});
@@ -1077,7 +1087,7 @@ export default function App() {
     setView('sessions');
     setShowSettings(false);
     setShowArchive(false);
-    if (currentTabId) dispatch({ type: 'view', action: { type: 'openFile', file: { dir, path } } });
+    if (currentTabId) dispatch({ type: 'view', action: { type: 'openFile', file: { dir, path } }, size: viewsSize() });
     else { setOnLogbook(false); setHomeFile({ dir, path }); }
   }, [currentTabId, dispatch]);
 
@@ -1266,6 +1276,7 @@ export default function App() {
               key={activeTab.id}
               session={activeTab}
               view={activeView}
+              box={viewsRef}
               active={onGrid}
               changes={activeGit?.files.length ?? 0}
               claudeBar={settings.claudeBar}

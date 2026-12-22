@@ -239,7 +239,7 @@ describe('information architecture', () => {
     fireEvent.click(sessionRow('Beta'));
     await waitFor(() => expect(currentSession()).toBe('Beta'));
     expect(openTabs()).toEqual(['claude', 'files']);
-    await userEvent.click(screen.getByLabelText('Close Files, back to one view'));
+    await userEvent.click(screen.getByLabelText('Back to Claude alone'));
     expect(openTabs()).toEqual(['claude']);
     fireEvent.click(sessionRow('Alpha'));
     await waitFor(() => expect(openTabs()).toEqual(['claude', 'files']));
@@ -252,7 +252,7 @@ describe('information architecture', () => {
     fireEvent.click(await screen.findByRole('tab', { name: 'Changes' }), { altKey: true });
     const saved = await waitFor(() => {
       const state = lastCall(vi.mocked(ipc.saveWorkspace).mock.calls)[0];
-      expect(state.tabs.find((t) => t.name === 'Alpha')?.view).toMatchObject({ tab: 'changes', split: true, side: 'right' });
+      expect(state.tabs.find((t) => t.name === 'Alpha')?.view).toMatchObject({ tree: { dir: 'row', a: 'claude', b: 'changes' } });
       return state;
     });
     // Never shown, never written: it will take the last used one.

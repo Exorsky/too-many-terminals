@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { askDetail, currentView, initialTabsState, tabsReducer, type TabsState } from './tabs';
 import { onScreen, type ViewAction } from './session-view';
-import { shellsIn } from './shell-tree';
+import { leavesOf } from './split-tree';
 
 const activeTabId = (state: TabsState) => state.current;
 const act = (state: TabsState, action: ViewAction) => tabsReducer(state, { type: 'view', action });
@@ -77,7 +77,7 @@ describe('tabsReducer', () => {
     state = tabsReducer(state, { type: 'hide', tabId: 'b' });
     expect(activeTabId(state)).toBe('a');
     expect(state.tabs).toHaveLength(2);
-    expect(shellsIn(state.views.b.shells.tree)).toEqual([0, 1]);
+    expect(leavesOf(state.views.b.shells.tree)).toEqual([0, 1]);
     expect(activeTabId(tabsReducer(state, { type: 'hide', tabId: 'a' }))).toBeNull();
   });
 
@@ -214,10 +214,9 @@ describe('each session has its own workspace', () => {
   });
 
   it('a new one starts with the arrangement last used', () => {
-    let state = act(add(initialTabsState, 'a'), { type: 'place', tab: 'changes', side: 'left' });
+    let state = act(add(initialTabsState, 'a'), { type: 'place', tab: 'changes', drop: { at: 'claude', edge: 'left' } });
     state = add(state, 'b');
-    expect(shown(state)).toEqual(['claude', 'changes']);
-    expect(currentView(state)!.side).toBe('left');
+    expect(shown(state)).toEqual(['changes', 'claude']);
     // Unless Settings says to start with Claude alone.
     expect(shown(add(state, 'c', { fresh: true }))).toEqual(['claude']);
   });
@@ -226,7 +225,7 @@ describe('each session has its own workspace', () => {
     let state = act(add(initialTabsState, 'a'), { type: 'beside', tab: 'shell' });
     state = add(state, 'b');
     expect(shown(state)).toEqual(['claude', 'shell']);
-    expect(shellsIn(state.views.b.shells.tree)).toEqual([1]);
+    expect(leavesOf(state.views.b.shells.tree)).toEqual([1]);
   });
 
   it('a new one never opens on Recap: that may call a model', () => {
@@ -234,13 +233,13 @@ describe('each session has its own workspace', () => {
     expect(shown(state)).toEqual(['claude']);
   });
 
-  it('a restored one comes back as saved; one from an older file still loads', () => {
+  it('a restored one comes back as saved; ones from older files still load', () => {
     let state = add(initialTabsState, 'a', { select: false, view: { tab: 'files', split: true, side: 'bottom', frac: 0.4, order: [] } });
     state = add(state, 'old', { select: false });
     expect(state.current).toBeNull();
     state = tabsReducer(state, { type: 'select', tabId: 'a' });
     expect(shown(state)).toEqual(['claude', 'files']);
-    expect(currentView(state)).toMatchObject({ side: 'bottom', frac: 0.4 });
+    expect(currentView(state)!.tree).toEqual({ dir: 'col', frac: 0.6, a: 'claude', b: 'files' });
     expect(state.views.old).toBeUndefined();
     expect(shown(tabsReducer(state, { type: 'select', tabId: 'old', fresh: true }))).toEqual(['claude']);
   });

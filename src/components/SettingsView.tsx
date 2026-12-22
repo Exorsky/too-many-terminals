@@ -254,7 +254,7 @@ function InterfaceCategory() {
       </div>
       <SettingRow
         title="New sessions keep your layout"
-        description="A new session opens with the tabs as you last had them: which view is up, a second one beside Claude, its side and size. Off, it always starts with Claude alone. Recap never opens by itself."
+        description="A new session opens with the tabs as you last had them: which views are up, where each one is and its size. Off, it always starts with Claude alone. Recap never opens by itself."
         checked={settings.newSessionKeepsView}
         onChange={(v) => patchSettings({ newSessionKeepsView: v })}
       />

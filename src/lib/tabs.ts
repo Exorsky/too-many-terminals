@@ -2,6 +2,7 @@ import type { Tab, TabStatus } from '@/types';
 import {
   arrangementOf, DEFAULT_ARRANGEMENT, readArrangement, viewFor, viewReducer, type Arrangement, type SessionView, type ViewAction,
 } from './session-view';
+import type { Size } from './split-tree';
 import { isUnnamed } from './sessions';
 
 export interface TabsState {
@@ -11,7 +12,7 @@ export interface TabsState {
   recent: string[];
   /** The session on screen, or null for Home. */
   current: string | null;
-  /** Each session's own workspace: its tab, second view, shells, open files.
+  /** Each session's own workspace: the views on screen, shells, open files.
    *  Made when the session is first shown, then its own. */
   views: Record<string, SessionView>;
   /** The arrangement last used, which a session shown for the first time takes. */
@@ -57,8 +58,8 @@ function purge(state: TabsState, tabId: string): TabsState {
 export type TabsAction =
   /** `view`: its saved arrangement, for a session restored at startup. */
   | { type: 'add'; tab: Tab; select?: boolean; fresh?: boolean; view?: unknown }
-  /** Something done in the workspace on screen. */
-  | { type: 'view'; action: ViewAction }
+  /** Something done in the workspace on screen; `size` is its content area's. */
+  | { type: 'view'; action: ViewAction; size?: Size }
   /** Take a session off the screen. It keeps running. */
   | { type: 'hide'; tabId: string }
   | { type: 'close'; tabId: string }
@@ -139,7 +140,7 @@ export function tabsReducer(state: TabsState, action: TabsAction): TabsState {
     case 'view': {
       const view = currentView(state);
       if (!view) return state;
-      const next = viewReducer(view, action.action);
+      const next = viewReducer(view, action.action, action.size);
       return next === view ? state : { ...state, views: { ...state.views, [state.current!]: next }, last: arrangementOf(next) };
     }
 
