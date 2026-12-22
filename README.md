@@ -9,13 +9,37 @@
 All your Claude Code and Qwen Code sessions in one place: see which ones are working,
 which are done and which are waiting on you.
 
+**Runs on your Windows, Mac or Linux.**
+
 [**Download**](https://github.com/Exorsky/too-many-terminals/releases/latest) ·
 [Features](#features) ·
 [Docs](docs/)
 
 </div>
 
-https://github.com/user-attachments/assets/a6bcf677-890a-474a-8cd7-1411fa9ebd1d
+https://github.com/user-attachments/assets/befe53b0-17e4-4eec-9fe7-8c3484d78875
+
+## Multi-model orchestration, led by Claude
+
+Give Claude one task. It splits the work and hands each part to the model you choose: Claude on
+your plan, DeepSeek or Nano Banana via API, or Qwen running locally for free. You watch the
+helpers work, and get one answer back.
+
+https://github.com/user-attachments/assets/95817e11-9213-4bef-96ec-14bb0c3a8f39
+
+## Every session, at a glance
+
+The sidebar shows what each session is doing: working, done, or waiting for your permission.
+Answer it on the spot, and keep the terminal, a shell and the transcript side by side.
+
+https://github.com/user-attachments/assets/c271c379-986c-40dd-bd29-c5e82e33b1a8
+
+## You already did this. Find it.
+
+Search all your Claude sessions by a word you remember, then resume right where you left off.
+Or just ask Claude how you solved it last time.
+
+https://github.com/user-attachments/assets/d8258d35-ee8c-44ec-ba6b-69a9bd0b2370
 
 ## Why
 
